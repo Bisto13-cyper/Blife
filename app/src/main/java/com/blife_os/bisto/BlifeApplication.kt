@@ -3,7 +3,12 @@ package com.blife_os.bisto
 import android.app.Application
 import com.blife_os.bisto.data.BlifeDatabase
 import com.blife_os.bisto.data.repository.HabitRepository
+import com.blife_os.bisto.data.repository.AchievementsRepository
 import com.blife_os.bisto.data.repository.NotesRepository
+import com.blife_os.bisto.data.repository.BackupRepository
+import com.blife_os.bisto.data.repository.MoneyRepository
+import com.blife_os.bisto.data.repository.SleepRepository
+import com.blife_os.bisto.data.repository.TimeRepository
 import com.blife_os.bisto.data.vault.VaultRepository
 import com.blife_os.bisto.data.repository.SearchRepository
 import com.blife_os.bisto.data.repository.TaskRepository
@@ -22,6 +27,11 @@ class BlifeApplication : Application() {
     val habitRepository: HabitRepository by lazy { HabitRepository(database) }
     val vaultRepository: VaultRepository by lazy { VaultRepository(database) }
     val notesRepository: NotesRepository by lazy { NotesRepository(database) }
+    val timeRepository: TimeRepository by lazy { TimeRepository(database) }
+    val achievementsRepository: AchievementsRepository by lazy { AchievementsRepository(database) }
+    val sleepRepository: SleepRepository by lazy { SleepRepository(database) }
+    val moneyRepository: MoneyRepository by lazy { MoneyRepository(database) }
+    val backupRepository: BackupRepository by lazy { BackupRepository(database) }
 
     override fun onCreate() {
         super.onCreate()

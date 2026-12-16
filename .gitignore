@@ -21,3 +21,6 @@ release/
 
 # OS noise
 .DS_Store
+
+# Kotlin compiler cache
+.kotlin/

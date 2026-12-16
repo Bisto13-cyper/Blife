@@ -239,4 +239,134 @@
     <string name="note_markdown_help">Markdown: # heading, - bullet, 1. numbered, &gt; quote, ``` code, --- rule</string>
     <string name="notes_empty_title">No notes yet</string>
     <string name="notes_empty_body">Write the first one. Headings, lists, quotes and code render when you read it back.</string>
+
+    <!-- Time tracking -->
+    <string name="time_title">Time</string>
+    <string name="time_today_total">%1$s today</string>
+    <string name="time_timer">Timer</string>
+    <string name="time_label_hint">What are you working on?</string>
+    <string name="time_start">Start</string>
+    <string name="time_stop">Stop</string>
+    <string name="time_running">running</string>
+    <string name="time_untitled">Untitled session</string>
+    <string name="time_no_project">No project</string>
+    <string name="time_entries_today">Today</string>
+    <string name="time_empty_title">Nothing tracked today</string>
+    <string name="time_empty_body">Start a session above. The open session is stored in the database, so it keeps running even if the app is killed.</string>
+    <string name="time_by_project">This week by project</string>
+    <string name="time_last_seven">Last seven days</string>
+    <string name="time_delete">Delete session</string>
+    <string name="time_cycle_today">Today in the cycle</string>
+    <string name="time_cycle_line">%1$s: %2$s · step %3$d of %4$d</string>
+    <string name="time_cycle_repeats">Repeats, and tomorrow is %1$s</string>
+    <string name="time_cycle_once">This cycle does not repeat.</string>
+
+    <!-- Achievements -->
+    <string name="achievements_title">Achievements</string>
+    <string name="achievements_subtitle">What you finished, with the story of it</string>
+    <string name="achievement_add">Log one</string>
+    <string name="achievement_new">Log an achievement</string>
+    <string name="achievement_field_title">What did you finish?</string>
+    <string name="achievement_field_note">How did it go?</string>
+    <string name="achievement_link_label">Earned while working on</string>
+    <string name="achievement_no_link">Nothing in particular</string>
+    <string name="achievement_linked">for %1$s</string>
+    <string name="achievement_delete">Delete</string>
+    <string name="achievements_empty_title">Nothing logged yet</string>
+    <string name="achievements_empty_body">Log the next thing you finish, with a note on how it went. The list is a timeline, newest first.</string>
+
+    <!-- Sleep -->
+    <string name="sleep_title">Sleep</string>
+    <string name="sleep_average">average %1$s</string>
+    <string name="sleep_tonight">Tonight</string>
+    <string name="sleep_not_sleeping">Not sleeping yet.</string>
+    <string name="sleep_going">I am going to sleep</string>
+    <string name="sleep_since">Asleep since %1$s</string>
+    <string name="sleep_woke">I woke up</string>
+    <string name="sleep_chart">How long you slept</string>
+    <string name="sleep_days_7">7 days</string>
+    <string name="sleep_days_30">30 days</string>
+    <string name="sleep_recent">Recent nights</string>
+    <string name="sleep_empty_title">No nights recorded</string>
+    <string name="sleep_empty_body">Tap "I am going to sleep" tonight and "I woke up" in the morning. Two taps, nothing else.</string>
+    <string name="sleep_open">still asleep</string>
+    <string name="sleep_fix">Fix</string>
+    <string name="sleep_fix_title">Correct the times</string>
+    <string name="sleep_field_sleep">Fell asleep (yyyy-MM-dd HH:mm)</string>
+    <string name="sleep_field_wake">Woke up (leave empty if still asleep)</string>
+    <string name="sleep_field_note">Note</string>
+    <string name="sleep_bad_time">Use the format yyyy-MM-dd HH:mm.</string>
+    <string name="sleep_delete">Delete night</string>
+
+    <!-- Expenses -->
+    <string name="expenses_title">Expenses</string>
+    <string name="expenses_spent">%1$s spent this month</string>
+    <string name="expenses_budget">Monthly budget</string>
+    <string name="expenses_budget_amount">Budget</string>
+    <string name="expenses_remaining">%1$s left</string>
+    <string name="expenses_pots">Pots</string>
+    <string name="expenses_add_pot">Add a pot</string>
+    <string name="expenses_pot_line">allocated %1$s · %2$s left</string>
+    <string name="expenses_by_category">Actual by category</string>
+    <string name="expenses_month_list">This month</string>
+    <string name="expenses_empty_title">Nothing spent yet</string>
+    <string name="expenses_empty_body">Add an expense. Set a monthly budget first and every pot shows what it was given and what is left.</string>
+    <string name="expense_add">Add expense</string>
+    <string name="expense_new">New expense</string>
+    <string name="expense_amount">Amount</string>
+    <string name="expense_category">Category</string>
+    <string name="expense_no_pot">No pot</string>
+    <string name="expense_pot_name">Pot name</string>
+    <string name="expense_pot_percent">Share of the budget, %</string>
+    <string name="expense_delete">Delete expense</string>
+
+    <!-- Ideas and goals -->
+    <string name="ideas_title">Ideas and plans</string>
+    <string name="ideas_subtitle">Side ideas, and goals cut into milestones</string>
+    <string name="ideas_section">Ideas</string>
+    <string name="ideas_empty_title">No ideas yet</string>
+    <string name="ideas_empty_body">Drop the idea here. Tap it later to move it from idea to planned to started.</string>
+    <string name="idea_add">New idea</string>
+    <string name="idea_field_title">The idea</string>
+    <string name="idea_delete">Delete idea</string>
+    <string name="idea_status_idea">idea</string>
+    <string name="idea_status_planned">planned</string>
+    <string name="idea_status_started">started</string>
+    <string name="idea_status_parked">parked</string>
+    <string name="goals_section">Goals</string>
+    <string name="goal_add">New goal</string>
+    <string name="goal_field_title">The goal</string>
+    <string name="goal_progress">%1$d of %2$d milestones</string>
+    <string name="goal_delete">Delete goal</string>
+    <string name="milestone_add">Add milestone</string>
+    <string name="milestone_field_title">The milestone</string>
+
+    <!-- Pomodoro -->
+    <string name="pomodoro_title">Focus</string>
+    <string name="pomodoro_subtitle">%1$d minute block</string>
+    <string name="pomodoro_default_label">Focus block</string>
+    <string name="pomodoro_today">%1$dh %2$dm tracked today</string>
+    <string name="pomodoro_label">What are you focusing on?</string>
+    <string name="pomodoro_start">Start the block</string>
+    <string name="pomodoro_stop">Stop</string>
+
+    <!-- Insights -->
+    <string name="insights_title">Insights</string>
+    <string name="insights_subtitle">Twelve weeks, and this week</string>
+    <string name="insights_heatmap">Tasks finished, last 12 weeks</string>
+    <string name="insights_week">This week</string>
+    <string name="insights_tasks_done">Tasks done</string>
+    <string name="insights_rolled">Rolled over</string>
+    <string name="insights_tracked">Time tracked</string>
+    <string name="insights_sleep">Average sleep</string>
+    <string name="insights_spent">Spent this month</string>
+    <string name="insights_achievements">Achievements logged</string>
+    <string name="insights_backup">Backup</string>
+    <string name="insights_backup_body">Export writes a JSON file you can import back, or a Markdown file to read. Import adds everything in the file as new rows and never overwrites what you have.</string>
+    <string name="insights_export_json">Export JSON</string>
+    <string name="insights_export_md">Export Markdown</string>
+    <string name="insights_import">Import JSON</string>
+    <string name="insights_export_ready">File ready</string>
+    <string name="insights_import_done">Import finished</string>
+    <string name="insights_import_empty">Nothing to import in that file</string>
 </resources>

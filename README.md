@@ -5,7 +5,7 @@ what you did not finish to tomorrow by itself.
 
 Kotlin, Jetpack Compose, Room, Material 3, WorkManager. Package `com.blife_os.bisto`.
 
-## What is in this build (0.5.0: phases 0-3 plus the vault)
+## What is in this build (0.8.0: every block of the plan)
 
 - **Today**: today's tasks, habits and everything rolled over, in one screen.
 - **Tasks**: add, edit, complete, skip, delete. Title, notes, date, priority, status, checklist.
@@ -31,6 +31,19 @@ Kotlin, Jetpack Compose, Room, Material 3, WorkManager. Package `com.blife_os.bi
   and can be turned into a task or a project with one tap.
 - **Projects and notes**: a project has a status and a description, and holds Markdown notes.
   Headings, lists, quotes, code fences and rules render when you read them back.
+- **Time tracking**: start and stop a session on a label or a project. The open session is a database
+  row, so it keeps counting across an app kill or a reboot. Totals for today, per project this week,
+  and the last seven days, plus a card showing which cycle step today is and what comes next.
+- **Achievements**: a timeline of what you finished, with a note on how it went and an optional link
+  to the project it came from.
+- **Sleep**: one tap to sleep, one tap to wake, a correction dialog for either time, a seven or
+  thirty day chart drawn by hand, and the average.
+- **Expenses**: a monthly budget split into pots by percentage, each showing allocated, spent and
+  left, plus the actual breakdown by category and the month's entries.
+- **Ideas and goals**: ideas with a status you move by tapping, goals cut into milestones.
+- **Focus**: a 25 or 50 minute pomodoro that records real time against a project.
+- **Insights**: a twelve week heatmap, this week's numbers, and export to JSON or Markdown with a
+  JSON import that adds rows back without overwriting anything.
 - **Search**: one box in the top bar on the main screens, across every block that has rows.
 - **Blocks**: every block from the plan is listed with its phase. The password vault is listed and
   deliberately not clickable: its table exists, the screen does not, and it does not pretend to.

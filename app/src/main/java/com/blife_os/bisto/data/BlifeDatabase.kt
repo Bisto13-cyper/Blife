@@ -70,7 +70,7 @@ import com.blife_os.bisto.data.entity.VaultEntryEntity
         AchievementEntity::class,
         VaultEntryEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 @TypeConverters(Converters::class)

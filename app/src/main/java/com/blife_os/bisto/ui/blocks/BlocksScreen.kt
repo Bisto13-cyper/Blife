@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -47,17 +48,23 @@ fun BlocksScreen(
     onOpenPlanner: () -> Unit,
     onOpenVault: () -> Unit,
     onOpenNotes: () -> Unit,
-    onOpenProjects: () -> Unit
+    onOpenProjects: () -> Unit,
+    onOpenTime: () -> Unit,
+    onOpenAchievements: () -> Unit,
+    onOpenSleep: () -> Unit,
+    onOpenExpenses: () -> Unit,
+    onOpenIdeas: () -> Unit,
+    onOpenInsights: () -> Unit
 ) {
     val rows = listOf(
         BlockRow(BlockId.PLANNER, R.string.block_planner_title, R.string.block_planner_desc, BlockPhase.PHASE_1, true),
-        BlockRow(BlockId.SLEEP, R.string.block_sleep_title, R.string.block_sleep_desc, BlockPhase.PHASE_4, false),
+        BlockRow(BlockId.SLEEP, R.string.block_sleep_title, R.string.block_sleep_desc, BlockPhase.PHASE_4, true),
         BlockRow(BlockId.PROJECTS, R.string.block_projects_title, R.string.block_projects_desc, BlockPhase.PHASE_3, true),
         BlockRow(BlockId.QUICK_NOTES, R.string.block_quick_notes_title, R.string.block_quick_notes_desc, BlockPhase.PHASE_3, true),
-        BlockRow(BlockId.IDEAS, R.string.block_ideas_title, R.string.block_ideas_desc, BlockPhase.PHASE_5, false),
-        BlockRow(BlockId.EXPENSES, R.string.block_expenses_title, R.string.block_expenses_desc, BlockPhase.PHASE_4, false),
-        BlockRow(BlockId.TIME_TRACKING, R.string.block_time_title, R.string.block_time_desc, BlockPhase.LATER, false),
-        BlockRow(BlockId.ACHIEVEMENTS, R.string.block_achievements_title, R.string.block_achievements_desc, BlockPhase.LATER, false),
+        BlockRow(BlockId.IDEAS, R.string.block_ideas_title, R.string.block_ideas_desc, BlockPhase.PHASE_5, true),
+        BlockRow(BlockId.EXPENSES, R.string.block_expenses_title, R.string.block_expenses_desc, BlockPhase.PHASE_4, true),
+        BlockRow(BlockId.TIME_TRACKING, R.string.block_time_title, R.string.block_time_desc, BlockPhase.PHASE_5, true),
+        BlockRow(BlockId.ACHIEVEMENTS, R.string.block_achievements_title, R.string.block_achievements_desc, BlockPhase.PHASE_5, true),
         BlockRow(BlockId.VAULT, R.string.block_vault_title, R.string.block_vault_desc, BlockPhase.PHASE_3, true)
     )
 
@@ -67,7 +74,12 @@ fun BlocksScreen(
                 title = stringResource(R.string.blocks_title),
                 subtitle = stringResource(R.string.blocks_subtitle),
                 onBack = onBack,
-                onSearch = onOpenSearch
+                onSearch = onOpenSearch,
+                extraActions = {
+                    TextButton(onClick = onOpenInsights) {
+                        Text(stringResource(R.string.insights_title))
+                    }
+                }
             )
         },
         containerColor = MaterialTheme.colorScheme.background
@@ -89,6 +101,11 @@ fun BlocksScreen(
                         BlockId.VAULT -> onOpenVault
                         BlockId.QUICK_NOTES -> onOpenNotes
                         BlockId.PROJECTS -> onOpenProjects
+                        BlockId.TIME_TRACKING -> onOpenTime
+                        BlockId.ACHIEVEMENTS -> onOpenAchievements
+                        BlockId.SLEEP -> onOpenSleep
+                        BlockId.EXPENSES -> onOpenExpenses
+                        BlockId.IDEAS -> onOpenIdeas
                         else -> null
                     }
                 )

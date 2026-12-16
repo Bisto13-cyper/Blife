@@ -22,6 +22,9 @@ interface ProjectDao {
     @Query("SELECT * FROM projects WHERE id = :id")
     suspend fun byId(id: Long): ProjectEntity?
 
+    @Query("SELECT * FROM projects ORDER BY id ASC")
+    suspend fun listAll(): List<ProjectEntity>
+
     @Query("SELECT * FROM projects WHERE name LIKE '%' || :query || '%' OR description LIKE '%' || :query || '%' LIMIT 20")
     suspend fun search(query: String): List<ProjectEntity>
 
@@ -47,6 +50,9 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE id = :id")
     suspend fun byId(id: Long): NoteEntity?
 
+    @Query("SELECT * FROM notes ORDER BY id ASC")
+    suspend fun listAll(): List<NoteEntity>
+
     @Query("SELECT * FROM notes WHERE title LIKE '%' || :query || '%' OR bodyMarkdown LIKE '%' || :query || '%' LIMIT 20")
     suspend fun search(query: String): List<NoteEntity>
 
@@ -69,6 +75,9 @@ interface QuickNoteDao {
     @Query("SELECT * FROM quick_notes WHERE text LIKE '%' || :query || '%' LIMIT 20")
     suspend fun search(query: String): List<QuickNoteEntity>
 
+    @Query("SELECT * FROM quick_notes ORDER BY id ASC")
+    suspend fun listAll(): List<QuickNoteEntity>
+
     @Insert
     suspend fun insert(note: QuickNoteEntity): Long
 
@@ -84,6 +93,9 @@ interface IdeaDao {
 
     @Query("SELECT * FROM ideas ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<IdeaEntity>>
+
+    @Query("SELECT * FROM ideas ORDER BY id ASC")
+    suspend fun listAll(): List<IdeaEntity>
 
     @Query("SELECT * FROM ideas WHERE title LIKE '%' || :query || '%' OR notes LIKE '%' || :query || '%' LIMIT 20")
     suspend fun search(query: String): List<IdeaEntity>
@@ -104,6 +116,9 @@ interface GoalDao {
     @Query("SELECT * FROM goals ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<GoalEntity>>
 
+    @Query("SELECT * FROM goals ORDER BY id ASC")
+    suspend fun listAll(): List<GoalEntity>
+
     @Insert
     suspend fun insert(goal: GoalEntity): Long
 
@@ -119,6 +134,12 @@ interface MilestoneDao {
 
     @Query("SELECT * FROM milestones WHERE goalId = :goalId ORDER BY position ASC, id ASC")
     fun observeForGoal(goalId: Long): Flow<List<MilestoneEntity>>
+
+    @Query("SELECT * FROM milestones ORDER BY id ASC")
+    suspend fun listAll(): List<MilestoneEntity>
+
+    @Query("SELECT * FROM milestones WHERE goalId = :goalId ORDER BY position ASC, id ASC")
+    suspend fun forGoal(goalId: Long): List<MilestoneEntity>
 
     @Insert
     suspend fun insert(milestone: MilestoneEntity): Long

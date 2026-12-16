@@ -25,6 +25,9 @@ interface SleepLogDao {
     @Query("SELECT * FROM sleep_logs ORDER BY date DESC LIMIT 1")
     suspend fun latest(): SleepLogEntity?
 
+    @Query("SELECT * FROM sleep_logs WHERE date BETWEEN :start AND :end ORDER BY date DESC")
+    suspend fun listBetween(start: LocalDate, end: LocalDate): List<SleepLogEntity>
+
     @Insert
     suspend fun insert(log: SleepLogEntity): Long
 
@@ -43,6 +46,9 @@ interface ExpenseDao {
 
     @Query("SELECT COALESCE(SUM(amountMinor), 0) FROM expenses WHERE date BETWEEN :start AND :end")
     suspend fun totalBetween(start: LocalDate, end: LocalDate): Long
+
+    @Query("SELECT * FROM expenses WHERE date BETWEEN :start AND :end ORDER BY date DESC, id DESC")
+    suspend fun listBetween(start: LocalDate, end: LocalDate): List<ExpenseEntity>
 
     @Query("SELECT COALESCE(SUM(amountMinor), 0) FROM expenses WHERE potId = :potId AND date BETWEEN :start AND :end")
     suspend fun totalForPot(potId: Long, start: LocalDate, end: LocalDate): Long
@@ -63,6 +69,9 @@ interface PotDao {
     @Query("SELECT * FROM pots WHERE month = :month ORDER BY sortOrder ASC, id ASC")
     fun observeForMonth(month: String): Flow<List<PotEntity>>
 
+    @Query("SELECT * FROM pots WHERE month = :month ORDER BY sortOrder ASC, id ASC")
+    suspend fun listForMonth(month: String): List<PotEntity>
+
     @Insert
     suspend fun insert(pot: PotEntity): Long
 
@@ -78,6 +87,9 @@ interface BudgetDao {
 
     @Query("SELECT * FROM budgets WHERE month = :month")
     fun observeMonth(month: String): Flow<BudgetEntity?>
+
+    @Query("SELECT * FROM budgets WHERE month = :month")
+    suspend fun byMonth(month: String): BudgetEntity?
 
     @Upsert
     suspend fun upsert(budget: BudgetEntity)
@@ -97,6 +109,15 @@ interface TimeEntryDao {
 
     @Query("SELECT * FROM time_entries WHERE projectId = :projectId ORDER BY startedAt DESC")
     fun observeForProject(projectId: Long): Flow<List<TimeEntryEntity>>
+
+    @Query("SELECT * FROM time_entries WHERE date BETWEEN :from AND :to ORDER BY startedAt DESC")
+    suspend fun listBetween(from: LocalDate, to: LocalDate): List<TimeEntryEntity>
+
+    @Query("SELECT * FROM time_entries ORDER BY id ASC")
+    suspend fun listAll(): List<TimeEntryEntity>
+
+    @Query("SELECT * FROM time_entries WHERE endedAt IS NULL ORDER BY startedAt DESC LIMIT 1")
+    suspend fun running(): TimeEntryEntity?
 
     @Insert
     suspend fun insert(entry: TimeEntryEntity): Long
@@ -119,6 +140,9 @@ interface AchievementDao {
 
     @Query("SELECT * FROM achievements WHERE title LIKE '%' || :query || '%' OR note LIKE '%' || :query || '%' LIMIT 20")
     suspend fun search(query: String): List<AchievementEntity>
+
+    @Query("SELECT * FROM achievements ORDER BY date DESC, id DESC")
+    suspend fun listAll(): List<AchievementEntity>
 
     @Insert
     suspend fun insert(achievement: AchievementEntity): Long

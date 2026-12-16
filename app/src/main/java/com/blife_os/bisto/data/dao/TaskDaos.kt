@@ -17,6 +17,9 @@ import com.blife_os.bisto.data.entity.TaskEntity
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 
+/** A day and how many tasks were completed on it, for the heatmap. */
+data class DayCountRow(val date: LocalDate, val total: Int)
+
 @Dao
 interface TaskDao {
 
@@ -43,6 +46,15 @@ interface TaskDao {
 
     @Query("SELECT * FROM tasks WHERE date = :date ORDER BY sortOrder ASC, id ASC")
     suspend fun listForDate(date: LocalDate): List<TaskEntity>
+
+    @Query("SELECT * FROM tasks ORDER BY date ASC, id ASC")
+    suspend fun listAll(): List<TaskEntity>
+
+    @Query("SELECT date AS date, COUNT(*) AS total FROM tasks WHERE status = :status AND date >= :from GROUP BY date ORDER BY date ASC")
+    suspend fun countsPerDay(status: TaskStatus, from: LocalDate): List<DayCountRow>
+
+    @Query("SELECT COUNT(*) FROM tasks WHERE status = :status AND rolloverCount > 0 AND date BETWEEN :from AND :to")
+    suspend fun rolledBetween(status: TaskStatus, from: LocalDate, to: LocalDate): Int
 
     @Query("SELECT DISTINCT date FROM tasks WHERE ruleId = :ruleId AND status = :status ORDER BY date ASC")
     suspend fun completedDatesForRule(ruleId: Long, status: TaskStatus): List<LocalDate>

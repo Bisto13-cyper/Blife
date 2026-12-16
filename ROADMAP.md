@@ -60,16 +60,35 @@ else is listed with what already exists underneath it.
 Still missing from this block: the home-screen widget, and converting a note into an idea (the ideas
 screen arrives with Phase 5).
 
-## Phase 4 — Sleep and expenses
+## Phase 4 — Sleep and expenses (done, 0.7.0)
 
-- Sleep tracker (`sleep_logs`), charts.
-- Expenses with percentage pots and the real-vs-planned breakdown (`expenses`, `pots`, `budgets`).
+| Item | State |
+|---|---|
+| One tap to sleep, one tap to wake | done |
+| Manual correction of either time | done, with a note field |
+| Seven and thirty day chart | done, drawn with Compose Canvas, no chart library |
+| Average and recent nights | done, `core/SleepStats.kt`, tested |
+| Monthly budget | done |
+| Pots by percentage with allocated / spent / left and a progress bar | done, `core/BudgetMath.kt`, tested to the piastre |
+| Planned versus actual by category | done |
+| Expense entry with amount, category, pot, date | done |
 
-## Phase 5 — Future and insights
+Not done: subscriptions and renewal reminders (still backlog), and a month-over-month comparison.
 
-- Ideas and goals with milestones (`ideas`, `goals`, `milestones`).
-- Pomodoro on top of `time_entries`.
-- Stats, heatmap, weekly review, export.
+## Phase 5 — Future and insights (done, 0.8.0)
+
+| Item | State |
+|---|---|
+| Ideas with a status you cycle by tapping | done |
+| Goals cut into milestones with a done count | done |
+| Pomodoro tied to a project, recorded as real time | done, it writes a time entry so it survives a kill |
+| Twelve week heatmap of finished tasks | done, Compose Canvas |
+| Weekly review: done, rolled, tracked, sleep, spend, achievements | done, `core/WeeklyReview.kt`, tested |
+| Export JSON and Markdown | done |
+| Import the JSON back | done, adds rows, never overwrites |
+
+Not done: the home-screen widgets, cross-device sync (both still backlog), and editing an existing
+goal's title.
 
 ## Vault (0.4.0, done)
 
@@ -88,15 +107,29 @@ Threat model, stated plainly: this protects the ciphertext in the database and t
 unlocked phone. It does not defend against a rooted device with the app running, because the Keystore
 will decrypt for that process too.
 
+## Time tracking and achievements (0.6.0, done)
+
+| Item | State |
+|---|---|
+| Start and stop a session | done |
+| The open session lives in the database, so it survives the app being killed | done |
+| Time today, per project for the week, and the last seven days | done, `core/TimeAggregator`, tested |
+| Sessions that cross midnight split between the days | done, tested |
+| The cycle-aware view: which step today is, and whether it repeats | done, `core/CycleToday`, tested |
+| Achievements with title, note, date and an optional project link | done, shown as a timeline |
+
 ## His additions, and where they stand
 
 | Addition | State |
 |---|---|
-| Time tracking | `time_entries` table, `core/TimeMath.kt` tested; screen in a later phase |
+| Time tracking | done in 0.6.0 |
 | Cycles with a day and repetition | done in Phase 1 (cycle rules, rest steps) |
-| Achievements with notes | `achievements` table with a `note` column; screen later |
+| Achievements with notes | done in 0.6.0, with an optional link to the project that earned it |
 | Password vault | done in 0.4.0, see the vault table above |
 
 ## Deliberately not built yet
 
-Nothing from the backlog: no sync, no subscriptions, no shopping lists, no energy-based planning.
+- Widgets (Today and quick capture).
+- Cross-device sync.
+- Subscriptions and renewal reminders, shopping lists.
+- Energy-based planning, which the plan rules out for good.

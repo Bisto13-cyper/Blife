@@ -29,5 +29,13 @@ object BlifeMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
+    /** 2 -> 3: an achievement can point at the project or task that earned it. */
+    val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `achievements` ADD COLUMN `sourceType` TEXT")
+            db.execSQL("ALTER TABLE `achievements` ADD COLUMN `sourceId` INTEGER")
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 }

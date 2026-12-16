@@ -61,6 +61,9 @@ data class AchievementEntity(
     val note: String = "",
     val category: String = "",
     val date: LocalDate,
+    /** What earned it: "project" or "task", with its id. Optional. */
+    val sourceType: String? = null,
+    val sourceId: Long? = null,
     val createdAt: Long = System.currentTimeMillis()
 )
 
