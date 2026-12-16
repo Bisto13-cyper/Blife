@@ -31,18 +31,34 @@ else is listed with what already exists underneath it.
 | Reminders with WorkManager and the permission flow | done |
 | Logic separated from Compose and Room | `core/`, 30 unit tests |
 
-## Phase 2 — Smart habits (next)
+## Phase 2 — Smart habits (done, 0.3.0)
 
-- Habit streaks on top of `HabitEntity` (table exists, nothing writes it yet; habits today are
-  tasks with `kind = HABIT` and a rule).
-- Cycle editor that lets each step hold its own task list, not only a label.
-- Daily review screen and a weekly summary.
+| Item | State |
+|---|---|
+| Habits as their own row, created from the Habits screen | done |
+| Streaks and adherence computed from real history | `core/HabitStreak.kt`, tested |
+| Cycle steps with their own task lists | `cycle_step_tasks` table, schema v2 with a migration |
+| Rotating templates driven by CycleState | done |
+| "Why not today?" for habits = missed, not rolled | `MissedPolicy`, tested |
+| Daily review: done, missed, open, rolled, tomorrow | `core/DailyReview.kt`, tested |
 
-## Phase 3 — Capture and notes
+## Phase 2b — Weekly review
 
-- Quick notes inbox (`quick_notes` table is ready), home-screen widget.
-- Projects and Markdown notes (`projects`, `notes` ready).
-- Convert a quick note into a task, project or idea.
+- The same review aggregated over seven days, once the daily one has been used.
+
+## Phase 3 — Capture and notes (done, 0.5.0)
+
+| Item | State |
+|---|---|
+| Capture in the inbox screen: type, send, done | done |
+| Inbox in time order | done |
+| Convert a note into a task or a project | done, the note records what it became |
+| Projects with status and description | done |
+| Markdown notes inside a project | done, with a small renderer (`core/MarkdownLite.kt`, tested) |
+| Search across notes, quick notes, projects | already in the global search from 0.2.0 |
+
+Still missing from this block: the home-screen widget, and converting a note into an idea (the ideas
+screen arrives with Phase 5).
 
 ## Phase 4 — Sleep and expenses
 
@@ -55,6 +71,23 @@ else is listed with what already exists underneath it.
 - Pomodoro on top of `time_entries`.
 - Stats, heatmap, weekly review, export.
 
+## Vault (0.4.0, done)
+
+| Item | State |
+|---|---|
+| AES-GCM encryption under an Android Keystore key | done, `core/vault/` + `data/vault/` |
+| Biometric unlock with device credential fallback | done, `ui/vault/VaultUnlock.kt` |
+| Auto-lock: 3 idle minutes, and on leaving the app | done |
+| Clipboard cleared 30 seconds after a copy | done |
+| Password generator with entropy estimate | done, tested |
+| Folders and search inside the vault | done |
+| Encrypted export under its own passphrase | done, PBKDF2 210k + AES-GCM, tested |
+| Screenshot blocking on vault screens | done, `FLAG_SECURE` |
+
+Threat model, stated plainly: this protects the ciphertext in the database and the person holding an
+unlocked phone. It does not defend against a rooted device with the app running, because the Keystore
+will decrypt for that process too.
+
 ## His additions, and where they stand
 
 | Addition | State |
@@ -62,7 +95,7 @@ else is listed with what already exists underneath it.
 | Time tracking | `time_entries` table, `core/TimeMath.kt` tested; screen in a later phase |
 | Cycles with a day and repetition | done in Phase 1 (cycle rules, rest steps) |
 | Achievements with notes | `achievements` table with a `note` column; screen later |
-| Password vault | `vault_entries` table with ciphertext columns; screen deliberately disabled until the encryption layer exists |
+| Password vault | done in 0.4.0, see the vault table above |
 
 ## Deliberately not built yet
 

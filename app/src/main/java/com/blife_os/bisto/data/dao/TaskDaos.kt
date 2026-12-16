@@ -10,6 +10,7 @@ import com.blife_os.bisto.core.model.TaskKind
 import com.blife_os.bisto.core.model.TaskStatus
 import com.blife_os.bisto.data.entity.ChecklistItemEntity
 import com.blife_os.bisto.data.entity.CycleStateEntity
+import com.blife_os.bisto.data.entity.CycleStepTaskEntity
 import com.blife_os.bisto.data.entity.HabitEntity
 import com.blife_os.bisto.data.entity.RecurrenceRuleEntity
 import com.blife_os.bisto.data.entity.TaskEntity
@@ -37,8 +38,14 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE date <= :day AND status = :status ORDER BY date ASC, id ASC")
     suspend fun unfinishedUpTo(day: LocalDate, status: TaskStatus): List<TaskEntity>
 
-    @Query("SELECT * FROM tasks WHERE ruleId = :ruleId AND date = :date LIMIT 1")
-    suspend fun forRuleOnDate(ruleId: Long, date: LocalDate): TaskEntity?
+    @Query("SELECT * FROM tasks WHERE ruleId = :ruleId AND date = :date ORDER BY sortOrder ASC, id ASC")
+    suspend fun forRuleOnDate(ruleId: Long, date: LocalDate): List<TaskEntity>
+
+    @Query("SELECT * FROM tasks WHERE date = :date ORDER BY sortOrder ASC, id ASC")
+    suspend fun listForDate(date: LocalDate): List<TaskEntity>
+
+    @Query("SELECT DISTINCT date FROM tasks WHERE ruleId = :ruleId AND status = :status ORDER BY date ASC")
+    suspend fun completedDatesForRule(ruleId: Long, status: TaskStatus): List<LocalDate>
 
     @Query("SELECT * FROM tasks WHERE projectId = :projectId ORDER BY date DESC")
     fun observeForProject(projectId: Long): Flow<List<TaskEntity>>
@@ -117,6 +124,9 @@ interface HabitDao {
     @Query("SELECT * FROM habits WHERE id = :id")
     suspend fun byId(id: Long): HabitEntity?
 
+    @Query("SELECT * FROM habits WHERE active = 1 ORDER BY title ASC")
+    suspend fun activeHabits(): List<HabitEntity>
+
     @Insert
     suspend fun insert(habit: HabitEntity): Long
 
@@ -150,6 +160,19 @@ interface RecurrenceRuleDao {
 
     @Delete
     suspend fun delete(rule: RecurrenceRuleEntity)
+}
+
+@Dao
+interface CycleStepTaskDao {
+
+    @Query("SELECT * FROM cycle_step_tasks WHERE ruleId = :ruleId ORDER BY stepIndex ASC, position ASC")
+    suspend fun forRule(ruleId: Long): List<CycleStepTaskEntity>
+
+    @Insert
+    suspend fun insert(item: CycleStepTaskEntity): Long
+
+    @Query("DELETE FROM cycle_step_tasks WHERE ruleId = :ruleId")
+    suspend fun deleteForRule(ruleId: Long)
 }
 
 @Dao

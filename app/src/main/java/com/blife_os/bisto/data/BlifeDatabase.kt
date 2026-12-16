@@ -9,6 +9,7 @@ import com.blife_os.bisto.data.dao.AchievementDao
 import com.blife_os.bisto.data.dao.BudgetDao
 import com.blife_os.bisto.data.dao.ChecklistItemDao
 import com.blife_os.bisto.data.dao.CycleStateDao
+import com.blife_os.bisto.data.dao.CycleStepTaskDao
 import com.blife_os.bisto.data.dao.ExpenseDao
 import com.blife_os.bisto.data.dao.GoalDao
 import com.blife_os.bisto.data.dao.HabitDao
@@ -27,6 +28,7 @@ import com.blife_os.bisto.data.entity.AchievementEntity
 import com.blife_os.bisto.data.entity.BudgetEntity
 import com.blife_os.bisto.data.entity.ChecklistItemEntity
 import com.blife_os.bisto.data.entity.CycleStateEntity
+import com.blife_os.bisto.data.entity.CycleStepTaskEntity
 import com.blife_os.bisto.data.entity.ExpenseEntity
 import com.blife_os.bisto.data.entity.GoalEntity
 import com.blife_os.bisto.data.entity.HabitEntity
@@ -53,6 +55,7 @@ import com.blife_os.bisto.data.entity.VaultEntryEntity
         HabitEntity::class,
         RecurrenceRuleEntity::class,
         CycleStateEntity::class,
+        CycleStepTaskEntity::class,
         ProjectEntity::class,
         NoteEntity::class,
         QuickNoteEntity::class,
@@ -67,7 +70,7 @@ import com.blife_os.bisto.data.entity.VaultEntryEntity
         AchievementEntity::class,
         VaultEntryEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -78,6 +81,7 @@ abstract class BlifeDatabase : RoomDatabase() {
     abstract fun habitDao(): HabitDao
     abstract fun recurrenceRuleDao(): RecurrenceRuleDao
     abstract fun cycleStateDao(): CycleStateDao
+    abstract fun cycleStepTaskDao(): CycleStepTaskDao
     abstract fun projectDao(): ProjectDao
     abstract fun noteDao(): NoteDao
     abstract fun quickNoteDao(): QuickNoteDao

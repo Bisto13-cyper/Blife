@@ -27,8 +27,8 @@ android {
         applicationId = "com.blife_os.bisto"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.5.0"
     }
 
     signingConfigs {
@@ -75,7 +75,7 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
         unitTests.all {
-            it.maxHeapSize = "512m"
+            it.maxHeapSize = "320m"
         }
     }
 }
@@ -103,6 +103,8 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.biometric)
+    implementation(libs.androidx.fragment.ktx)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

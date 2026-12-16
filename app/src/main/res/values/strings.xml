@@ -137,4 +137,106 @@
     <string name="reminder_channel_name">Task reminders</string>
     <string name="reminder_channel_desc">Blife reminds you about tasks you set a time for.</string>
     <string name="reminder_title">Reminder</string>
+
+    <!-- Habits -->
+    <string name="habits_title">Habits</string>
+    <string name="habits_subtitle">Streaks, cycles and the days that repeat</string>
+    <string name="habit_add">New habit</string>
+    <string name="habit_new_title">New habit</string>
+    <string name="habit_title_label">What is the habit?</string>
+    <string name="habit_streak_format">%1$d in a row</string>
+    <string name="habit_best_format">Best %1$d</string>
+    <string name="habit_adherence_format">%1$d%% of 30 days</string>
+    <string name="habit_delete">Delete habit</string>
+    <string name="habit_none_title">No habits yet</string>
+    <string name="habit_none_body">Add one habit. It shows up on Today every scheduled day, and its streak is computed from what you actually did, not from a number the app keeps.</string>
+
+    <!-- Daily review -->
+    <string name="review_title">Daily review</string>
+    <string name="review_subtitle">What got done, what moved, what tomorrow holds</string>
+    <string name="review_done">Done</string>
+    <string name="review_missed">Missed</string>
+    <string name="review_open">Still open</string>
+    <string name="review_rolled">Rolled over</string>
+    <string name="review_tomorrow">Tomorrow</string>
+    <string name="review_loading">Loading</string>
+    <string name="review_nothing_title">An empty day</string>
+    <string name="review_nothing_body">Nothing was planned, done or moved today.</string>
+    <string name="review_refresh">Refresh</string>
+
+    <!-- Vault -->
+    <string name="vault_title">Password vault</string>
+    <string name="vault_subtitle">Encrypted on this device</string>
+    <string name="vault_locked_title">Vault is locked</string>
+    <string name="vault_locked_body">Unlock with your fingerprint or your device PIN. The vault locks itself after three idle minutes, and whenever you leave the app.</string>
+    <string name="vault_unlock">Unlock</string>
+    <string name="vault_unlock_title">Unlock Blife vault</string>
+    <string name="vault_unlock_subtitle">Fingerprint or device PIN</string>
+    <string name="vault_threat_note">What this protects: someone holding your phone, and anything reading the database file. It does not protect against a rooted device with the app running.</string>
+    <string name="vault_search_hint">Search the vault</string>
+    <string name="vault_all">All</string>
+    <string name="vault_add">New entry</string>
+    <string name="vault_new_title">New entry</string>
+    <string name="vault_edit_title">Edit entry</string>
+    <string name="vault_field_title">Title</string>
+    <string name="vault_field_username">Username</string>
+    <string name="vault_field_password">Password</string>
+    <string name="vault_field_url">URL</string>
+    <string name="vault_field_category">Folder</string>
+    <string name="vault_field_notes">Notes</string>
+    <string name="vault_generate">Generate</string>
+    <string name="vault_entropy">about %1$d bits</string>
+    <string name="vault_copy">Copy</string>
+    <string name="vault_copied">Copied. It is cleared from the clipboard in 30 seconds.</string>
+    <string name="vault_reveal">Show password</string>
+    <string name="vault_delete">Delete entry</string>
+    <string name="vault_deleted">Entry deleted</string>
+    <string name="vault_saved">Saved</string>
+    <string name="vault_lock">Lock now</string>
+    <string name="vault_export">Export</string>
+    <string name="vault_export_title">Export the vault</string>
+    <string name="vault_export_body">The file is encrypted with a key derived from this passphrase. Without the passphrase it cannot be read, so store it somewhere you will not lose it.</string>
+    <string name="vault_export_passphrase">Export passphrase</string>
+    <string name="vault_export_confirm">Create file</string>
+    <string name="vault_empty_title">Nothing saved yet</string>
+    <string name="vault_empty_body">Add an entry. Passwords and notes are encrypted; titles and folders stay readable so you can search without unlocking a field.</string>
+    <string name="vault_error_open">Could not decrypt that entry.</string>
+    <string name="vault_error_save">Could not save that entry.</string>
+    <string name="vault_error_title">An entry needs a title.</string>
+    <string name="vault_error_passphrase">Use at least 8 characters.</string>
+    <string name="vault_error_export">Could not export the vault.</string>
+    <string name="vault_hide">Hide</string>
+
+    <!-- Capture and notes -->
+    <string name="inbox_title">Quick notes</string>
+    <string name="inbox_subtitle">Capture now, sort later</string>
+    <string name="capture_hint">Type it and send. No categories.</string>
+    <string name="capture_save">Save</string>
+    <string name="capture_saved">Saved to the inbox</string>
+    <string name="inbox_empty_title">The inbox is empty</string>
+    <string name="inbox_empty_body">Anything you type above lands here in time order. Later you can turn it into a task or a project.</string>
+    <string name="note_converted">converted</string>
+    <string name="note_to_task">Task</string>
+    <string name="note_to_project">Project</string>
+    <string name="note_to_task_done">Turned into a task for today</string>
+    <string name="note_to_project_done">Turned into a project</string>
+
+    <!-- Projects -->
+    <string name="projects_title">Projects</string>
+    <string name="projects_subtitle">What you are building, and the notes inside it</string>
+    <string name="project_add">New project</string>
+    <string name="project_name">Name</string>
+    <string name="project_description">Description</string>
+    <string name="projects_empty_title">No projects yet</string>
+    <string name="projects_empty_body">Add one. Inside it you get Markdown notes and a status you can change as it moves.</string>
+    <string name="project_active">Active</string>
+    <string name="project_paused">Paused</string>
+    <string name="project_done">Done</string>
+    <string name="note_add">New note</string>
+    <string name="note_title">Note</string>
+    <string name="note_field_title">Title</string>
+    <string name="note_field_body">Body</string>
+    <string name="note_markdown_help">Markdown: # heading, - bullet, 1. numbered, &gt; quote, ``` code, --- rule</string>
+    <string name="notes_empty_title">No notes yet</string>
+    <string name="notes_empty_body">Write the first one. Headings, lists, quotes and code render when you read it back.</string>
 </resources>

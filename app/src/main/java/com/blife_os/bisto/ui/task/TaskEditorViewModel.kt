@@ -5,6 +5,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.blife_os.bisto.BlifeApplication
 import com.blife_os.bisto.R
+import com.blife_os.bisto.core.CyclePlanParser
+import com.blife_os.bisto.core.CycleStepTemplate
 import com.blife_os.bisto.core.model.Priority
 import com.blife_os.bisto.core.model.RecurrenceSpec
 import com.blife_os.bisto.core.model.RecurrenceType
@@ -144,7 +146,7 @@ class TaskEditorViewModel(application: Application) : AndroidViewModel(applicati
             _state.value = current.copy(errorRes = R.string.error_pick_weekday)
             return
         }
-        if (current.recurrenceType == RecurrenceType.CYCLE && parseSteps(current.cycleSteps).isEmpty()) {
+        if (current.recurrenceType == RecurrenceType.CYCLE && parseCycle(current.cycleSteps).isEmpty()) {
             _state.value = current.copy(errorRes = R.string.error_cycle_steps)
             return
         }
@@ -168,7 +170,8 @@ class TaskEditorViewModel(application: Application) : AndroidViewModel(applicati
                     recurrence = buildSpec(current),
                     reminderAt = reminderAt,
                     existingRuleId = current.ruleId,
-                    checklist = current.checklist
+                    checklist = current.checklist,
+                    cyclePlanRaw = current.cycleSteps
                 )
             )
             if (reminderAt != null) {
@@ -189,7 +192,7 @@ class TaskEditorViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun buildSpec(state: EditorState): RecurrenceSpec {
         val policy = defaultMissedPolicy(state.kind)
-        val steps = parseSteps(state.cycleSteps)
+        val steps = parseCycle(state.cycleSteps).map { it.label }
         return when (state.recurrenceType) {
             RecurrenceType.NONE -> RecurrenceSpec(RecurrenceType.NONE, missedPolicy = policy)
             RecurrenceType.DAILY -> RecurrenceSpec(RecurrenceType.DAILY, missedPolicy = policy)
@@ -213,8 +216,8 @@ class TaskEditorViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    private fun parseSteps(raw: String): List<String> =
-        raw.split(",", "،").map { it.trim() }.filter { it.isNotEmpty() }
+    /** "Push: bench, ohp; Rest" -> two steps, the first carrying its own task list. */
+    private fun parseCycle(raw: String): List<CycleStepTemplate> = CyclePlanParser.parse(raw)
 
     private fun update(block: (EditorState) -> EditorState) {
         _state.value = block(_state.value)

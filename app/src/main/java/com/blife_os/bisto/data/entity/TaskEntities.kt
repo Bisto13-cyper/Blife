@@ -86,3 +86,13 @@ data class CycleStateEntity(
     val startedAt: LocalDate? = null,
     val updatedAt: Long = System.currentTimeMillis()
 )
+
+/** The task list that belongs to one step of a cycle rule, e.g. Push day: bench, ohp, dips. */
+@Entity(tableName = "cycle_step_tasks", indices = [Index("ruleId")])
+data class CycleStepTaskEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val ruleId: Long,
+    val stepIndex: Int,
+    val title: String,
+    val position: Int = 0
+)

@@ -13,9 +13,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -48,6 +50,7 @@ fun TodayScreen(
     onOpenTask: (Long) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenBlocks: () -> Unit,
+    onOpenReview: () -> Unit,
     viewModel: TodayViewModel = viewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -71,7 +74,12 @@ fun TodayScreen(
                 title = stringResource(R.string.today_title),
                 subtitle = dateLabel,
                 onSearch = onOpenSearch,
-                onBlocks = onOpenBlocks
+                onBlocks = onOpenBlocks,
+                extraActions = {
+                    IconButton(onClick = onOpenReview) {
+                        Icon(Icons.Filled.CheckCircle, contentDescription = stringResource(R.string.review_title))
+                    }
+                }
             )
         },
         floatingActionButton = {

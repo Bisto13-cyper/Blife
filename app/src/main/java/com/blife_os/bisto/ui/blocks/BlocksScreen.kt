@@ -2,6 +2,7 @@ package com.blife_os.bisto.ui.blocks
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -40,17 +41,24 @@ private data class BlockRow(
  * The password vault appears here but is not clickable yet: no fake screen, no placeholder data.
  */
 @Composable
-fun BlocksScreen(onBack: () -> Unit, onOpenSearch: () -> Unit) {
+fun BlocksScreen(
+    onBack: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenPlanner: () -> Unit,
+    onOpenVault: () -> Unit,
+    onOpenNotes: () -> Unit,
+    onOpenProjects: () -> Unit
+) {
     val rows = listOf(
         BlockRow(BlockId.PLANNER, R.string.block_planner_title, R.string.block_planner_desc, BlockPhase.PHASE_1, true),
         BlockRow(BlockId.SLEEP, R.string.block_sleep_title, R.string.block_sleep_desc, BlockPhase.PHASE_4, false),
-        BlockRow(BlockId.PROJECTS, R.string.block_projects_title, R.string.block_projects_desc, BlockPhase.PHASE_3, false),
-        BlockRow(BlockId.QUICK_NOTES, R.string.block_quick_notes_title, R.string.block_quick_notes_desc, BlockPhase.PHASE_3, false),
+        BlockRow(BlockId.PROJECTS, R.string.block_projects_title, R.string.block_projects_desc, BlockPhase.PHASE_3, true),
+        BlockRow(BlockId.QUICK_NOTES, R.string.block_quick_notes_title, R.string.block_quick_notes_desc, BlockPhase.PHASE_3, true),
         BlockRow(BlockId.IDEAS, R.string.block_ideas_title, R.string.block_ideas_desc, BlockPhase.PHASE_5, false),
         BlockRow(BlockId.EXPENSES, R.string.block_expenses_title, R.string.block_expenses_desc, BlockPhase.PHASE_4, false),
         BlockRow(BlockId.TIME_TRACKING, R.string.block_time_title, R.string.block_time_desc, BlockPhase.LATER, false),
         BlockRow(BlockId.ACHIEVEMENTS, R.string.block_achievements_title, R.string.block_achievements_desc, BlockPhase.LATER, false),
-        BlockRow(BlockId.VAULT, R.string.block_vault_title, R.string.block_vault_desc, BlockPhase.LATER, false)
+        BlockRow(BlockId.VAULT, R.string.block_vault_title, R.string.block_vault_desc, BlockPhase.PHASE_3, true)
     )
 
     Scaffold(
@@ -74,18 +82,28 @@ fun BlocksScreen(onBack: () -> Unit, onOpenSearch: () -> Unit) {
             )
         ) {
             items(items = rows, key = { it.id.name }) { row ->
-                BlockCard(row)
+                BlockCard(
+                    row = row,
+                    onClick = when (row.id) {
+                        BlockId.PLANNER -> onOpenPlanner
+                        BlockId.VAULT -> onOpenVault
+                        BlockId.QUICK_NOTES -> onOpenNotes
+                        BlockId.PROJECTS -> onOpenProjects
+                        else -> null
+                    }
+                )
             }
         }
     }
 }
 
 @Composable
-private fun BlockCard(row: BlockRow) {
+private fun BlockCard(row: BlockRow, onClick: (() -> Unit)? = null) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 5.dp)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surface)
             .padding(horizontal = 14.dp, vertical = 14.dp)

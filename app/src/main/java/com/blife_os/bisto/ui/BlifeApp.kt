@@ -7,17 +7,31 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.blife_os.bisto.ui.blocks.BlocksScreen
+import com.blife_os.bisto.ui.habits.HabitsScreen
+import com.blife_os.bisto.ui.review.ReviewScreen
 import com.blife_os.bisto.ui.search.SearchScreen
 import com.blife_os.bisto.ui.task.TaskEditorScreen
 import com.blife_os.bisto.ui.today.TodayScreen
+import com.blife_os.bisto.ui.notes.InboxScreen
+import com.blife_os.bisto.ui.projects.ProjectDetailScreen
+import com.blife_os.bisto.ui.projects.ProjectsScreen
+import com.blife_os.bisto.ui.vault.VaultScreen
 
 object Routes {
     const val TODAY = "today"
     const val BLOCKS = "blocks"
     const val SEARCH = "search"
+    const val HABITS = "habits"
+    const val REVIEW = "review"
+    const val VAULT = "vault"
+    const val NOTES = "notes"
+    const val PROJECTS = "projects"
+    const val PROJECT_DETAIL = "project/{projectId}"
     const val TASK_EDITOR = "task/{taskId}"
 
     fun taskEditor(taskId: Long): String = "task/$taskId"
+
+    fun project(projectId: Long): String = "project/$projectId"
 }
 
 @Composable
@@ -30,13 +44,52 @@ fun BlifeApp() {
                 onAddTask = { navController.navigate(Routes.taskEditor(0L)) },
                 onOpenTask = { id -> navController.navigate(Routes.taskEditor(id)) },
                 onOpenSearch = { navController.navigate(Routes.SEARCH) },
-                onOpenBlocks = { navController.navigate(Routes.BLOCKS) }
+                onOpenBlocks = { navController.navigate(Routes.BLOCKS) },
+                onOpenReview = { navController.navigate(Routes.REVIEW) }
             )
         }
         composable(Routes.BLOCKS) {
             BlocksScreen(
                 onBack = { navController.popBackStack() },
+                onOpenSearch = { navController.navigate(Routes.SEARCH) },
+                onOpenPlanner = { navController.navigate(Routes.HABITS) },
+                onOpenVault = { navController.navigate(Routes.VAULT) },
+                onOpenNotes = { navController.navigate(Routes.NOTES) },
+                onOpenProjects = { navController.navigate(Routes.PROJECTS) }
+            )
+        }
+        composable(Routes.HABITS) {
+            HabitsScreen(
+                onBack = { navController.popBackStack() },
                 onOpenSearch = { navController.navigate(Routes.SEARCH) }
+            )
+        }
+        composable(Routes.REVIEW) {
+            ReviewScreen(onBack = { navController.popBackStack() })
+        }
+        composable(Routes.VAULT) {
+            VaultScreen(onBack = { navController.popBackStack() })
+        }
+        composable(Routes.NOTES) {
+            InboxScreen(
+                onBack = { navController.popBackStack() },
+                onOpenSearch = { navController.navigate(Routes.SEARCH) },
+                onOpenProjects = { navController.navigate(Routes.PROJECTS) }
+            )
+        }
+        composable(Routes.PROJECTS) {
+            ProjectsScreen(
+                onBack = { navController.popBackStack() },
+                onOpenProject = { id -> navController.navigate(Routes.project(id)) }
+            )
+        }
+        composable(
+            route = Routes.PROJECT_DETAIL,
+            arguments = listOf(navArgument("projectId") { type = NavType.LongType })
+        ) { entry ->
+            ProjectDetailScreen(
+                projectId = entry.arguments?.getLong("projectId") ?: 0L,
+                onBack = { navController.popBackStack() }
             )
         }
         composable(Routes.SEARCH) {

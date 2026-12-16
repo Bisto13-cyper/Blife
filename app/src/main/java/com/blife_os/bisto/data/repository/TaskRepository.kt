@@ -1,6 +1,9 @@
 package com.blife_os.bisto.data.repository
 
 import androidx.room.withTransaction
+import com.blife_os.bisto.core.CyclePlanParser
+import com.blife_os.bisto.core.CyclePlanner
+import com.blife_os.bisto.core.CycleStepTemplate
 import com.blife_os.bisto.core.RecurrenceEngine
 import com.blife_os.bisto.core.RolloverDecision
 import com.blife_os.bisto.core.RolloverEngine
@@ -15,6 +18,7 @@ import com.blife_os.bisto.core.model.TaskStatus
 import com.blife_os.bisto.data.BlifeDatabase
 import com.blife_os.bisto.data.defaultSpecFor
 import com.blife_os.bisto.data.entity.ChecklistItemEntity
+import com.blife_os.bisto.data.entity.CycleStepTaskEntity
 import com.blife_os.bisto.data.entity.TaskEntity
 import com.blife_os.bisto.data.specToRule
 import com.blife_os.bisto.data.toCycleState
@@ -38,7 +42,9 @@ data class TaskDraft(
     val reminderAt: Long? = null,
     val existingRuleId: Long? = null,
     val projectId: Long? = null,
-    val checklist: List<ChecklistDraft> = emptyList()
+    val checklist: List<ChecklistDraft> = emptyList(),
+    /** The raw cycle line the person typed, so each step keeps its own task list. */
+    val cyclePlanRaw: String = ""
 )
 
 /**
@@ -51,6 +57,7 @@ class TaskRepository(private val db: BlifeDatabase) {
     private val rules = db.recurrenceRuleDao()
     private val cycles = db.cycleStateDao()
     private val checklist = db.checklistItemDao()
+    private val cycleSteps = db.cycleStepTaskDao()
 
     fun observeForDate(date: LocalDate): Flow<List<TaskEntity>> = tasks.observeForDate(date)
 
@@ -98,7 +105,28 @@ class TaskRepository(private val db: BlifeDatabase) {
             ruleId = if (ruleId == null) rules.insert(rule) else { rules.update(rule); ruleId }
         } else if (ruleId != null) {
             rules.byId(ruleId)?.let { rules.update(it.copy(active = false)) }
+            cycleSteps.deleteForRule(ruleId)
             ruleId = null
+        }
+
+        if (ruleId != null && (draft.recurrence.type == RecurrenceType.CYCLE ||
+                draft.recurrence.type == RecurrenceType.ROTATING_TEMPLATE)
+        ) {
+            val templates = CyclePlanParser.parse(draft.cyclePlanRaw)
+                .ifEmpty { draft.recurrence.steps.map { CycleStepTemplate(it) } }
+            cycleSteps.deleteForRule(ruleId)
+            templates.forEachIndexed { stepIndex, template ->
+                template.tasks.forEachIndexed { position, taskTitle ->
+                    cycleSteps.insert(
+                        CycleStepTaskEntity(
+                            ruleId = ruleId,
+                            stepIndex = stepIndex,
+                            title = taskTitle,
+                            position = position
+                        )
+                    )
+                }
+            }
         }
 
         val entity = TaskEntity(
@@ -217,33 +245,43 @@ class TaskRepository(private val db: BlifeDatabase) {
                 currentStepIndex = stored?.currentStepIndex ?: 0,
                 startedAt = anchor
             )
+            val stepTasks = if (spec.isCycle) cycleSteps.forRule(rule.id) else emptyList()
+
             for (offset in 0L..1L) {
                 val date = today.plusDays(offset)
                 if (!RecurrenceEngine.occursOn(spec, date)) continue
-                val title = if (spec.isCycle) {
-                    val step = RecurrenceEngine.cycleStepFor(spec, state, date)
-                    if (step == null || step.isRest) continue
-                    "${rule.title} - ${step.label}"
+                val titles: List<String> = if (spec.isCycle) {
+                    val step = RecurrenceEngine.cycleStepFor(spec, state, date) ?: continue
+                    val listed = stepTasks.filter { it.stepIndex == step.index }
+                        .sortedBy { it.position }
+                        .map { it.title }
+                    CyclePlanner.tasksFor(CycleStepTemplate(step.label, listed))
                 } else {
-                    rule.title
+                    listOf(rule.title)
                 }
-                if (tasks.forRuleOnDate(rule.id, date) == null) {
-                    tasks.insert(
-                        TaskEntity(
-                            title = title,
-                            notes = rule.notes,
-                            date = date,
-                            priority = rule.priority,
-                            status = TaskStatus.TODO,
-                            kind = rule.kind,
-                            ruleId = rule.id,
-                            projectId = rule.projectId,
-                            createdAt = System.currentTimeMillis(),
-                            updatedAt = System.currentTimeMillis()
+                if (titles.isEmpty()) continue
+                if (tasks.forRuleOnDate(rule.id, date).isEmpty()) {
+                    val now = System.currentTimeMillis()
+                    titles.forEachIndexed { index, title ->
+                        tasks.insert(
+                            TaskEntity(
+                                title = title,
+                                notes = rule.notes,
+                                date = date,
+                                priority = rule.priority,
+                                status = TaskStatus.TODO,
+                                kind = rule.kind,
+                                ruleId = rule.id,
+                                projectId = rule.projectId,
+                                sortOrder = index,
+                                createdAt = now,
+                                updatedAt = now
+                            )
                         )
-                    )
+                    }
                 }
             }
+
             if (spec.isCycle) {
                 val advanced = RecurrenceEngine.advance(state, spec, today)
                 cycles.upsert(advanced.toEntity(rule.id))

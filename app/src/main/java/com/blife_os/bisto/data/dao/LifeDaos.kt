@@ -136,6 +136,9 @@ interface VaultEntryDao {
     @Query("SELECT * FROM vault_entries ORDER BY title ASC")
     fun observeAll(): Flow<List<VaultEntryEntity>>
 
+    @Query("SELECT * FROM vault_entries ORDER BY title ASC")
+    suspend fun observeAllOnce(): List<VaultEntryEntity>
+
     @Query("SELECT * FROM vault_entries WHERE id = :id")
     suspend fun byId(id: Long): VaultEntryEntity?
 

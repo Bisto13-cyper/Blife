@@ -5,7 +5,7 @@ what you did not finish to tomorrow by itself.
 
 Kotlin, Jetpack Compose, Room, Material 3, WorkManager. Package `com.blife_os.bisto`.
 
-## What is in this build (Phase 0 + Phase 1)
+## What is in this build (0.5.0: phases 0-3 plus the vault)
 
 - **Today**: today's tasks, habits and everything rolled over, in one screen.
 - **Tasks**: add, edit, complete, skip, delete. Title, notes, date, priority, status, checklist.
@@ -16,6 +16,21 @@ Kotlin, Jetpack Compose, Room, Material 3, WorkManager. Package `com.blife_os.bi
   than dragged along, because pushing leg day to tomorrow is not always what you meant.
 - **Why not today?**: at three rollovers the app asks, and offers cancel, pin or split.
 - **Reminders**: WorkManager plus notifications, with the Android 13 permission flow.
+- **Habits**: their own screen with a streak, best streak and a 30 day adherence figure, all
+  computed from what you actually completed. Daily or chosen weekdays.
+- **Cycle days with their own lists**: write `Push: bench, ohp; Pull: rows; Legs: squat; Rest`
+  and each day arrives with its own tasks; a Rest day creates nothing.
+- **Daily review**: what got done, what was missed, what is still open, what moved, and what
+  tomorrow already holds.
+- **Password vault**: unlocked with fingerprint or the device PIN, entries encrypted with AES-GCM
+  under a key held in the Android Keystore, auto-lock after three idle minutes and on leaving the
+  app, clipboard cleared 30 seconds after a copy, a generator, folders, search inside the vault, and
+  an export file encrypted under its own passphrase. Screenshots and the recents thumbnail are
+  blocked while the vault is open.
+- **Quick capture**: one field at the top of the inbox. Type, send, done; the note lands in time order
+  and can be turned into a task or a project with one tap.
+- **Projects and notes**: a project has a status and a description, and holds Markdown notes.
+  Headings, lists, quotes, code fences and rules render when you read them back.
 - **Search**: one box in the top bar on the main screens, across every block that has rows.
 - **Blocks**: every block from the plan is listed with its phase. The password vault is listed and
   deliberately not clickable: its table exists, the screen does not, and it does not pretend to.
@@ -87,7 +102,7 @@ app/src/main/java/com/blife_os/bisto/
   ui/              Compose: theme, today, blocks, search, task editor, shared components.
   work/            WorkManager jobs: daily maintenance, reminders.
   notifications/   channel and notification builder.
-app/src/test/      unit tests for core/ (no device, no Robolectric).
+app/src/test/      46 unit tests for core/ (no device, no Robolectric).
 docs/ARCHITECTURE.md  why the code is split this way, and the rules a change must keep.
 ROADMAP.md         his phases, what exists, what is next.
 ```
