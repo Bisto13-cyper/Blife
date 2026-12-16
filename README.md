@@ -106,6 +106,25 @@ No keystore is committed. Without these four, the release job still builds, unsi
 The Gradle side reads them as `-Pblife.storeFile`, `-Pblife.storePassword`, `-Pblife.keyAlias`,
 `-Pblife.keyPassword` or the matching `BLIFE_*` environment variables.
 
+## Troubleshooting
+
+**The Actions run fails at "Check out" with `couldn't find remote ref <sha>:refs/remotes/origin/main`.**
+
+Look at the commit id in that message. If it is 64 characters long, the repository uses the SHA-256
+object format (GitHub creates these when the repo is made with `git init --object-format=sha256`).
+`actions/checkout` before v6.0.3 initialises a plain SHA-1 repository and then tries to fetch a
+SHA-256 commit, which git refuses. The fix is already in the workflows here: `actions/checkout@v7`
+with `fetch-depth: 0`, plus `GIT_DEFAULT_HASH: sha256` in the job environment. GitHub also does not
+serve fetch-by-commit-SHA for SHA-256 repositories, which is why the full fetch by branch ref is
+required rather than a shallow checkout.
+
+If you copied these workflows into an older project, make the same three changes: bump the checkout
+action to v7, set `fetch-depth: 0`, and set `GIT_DEFAULT_HASH: sha256` on the job.
+
+**The run is red but the log has no error.** Open the failing job, not the summary. `check.yml` runs
+two independent jobs (tests, lint) and a red run usually means one of them; the reports are uploaded
+as artifacts even when a job fails.
+
 ## Where things live
 
 ```
