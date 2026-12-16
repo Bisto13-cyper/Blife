@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Blife</string>
+
+    <!-- Navigation -->
+    <string name="nav_today">Today</string>
+    <string name="nav_search">Search</string>
+    <string name="blocks_title">Blocks</string>
+    <string name="blocks_subtitle">Every part of Blife, one at a time</string>
+
+    <!-- Common -->
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="later">Later</string>
+    <string name="add_task">Add task</string>
+    <string name="edit_task">Edit task</string>
+    <string name="delete_task">Delete</string>
+    <string name="delete_task_title">Delete this task?</string>
+    <string name="delete_task_body">This removes the task and its checklist. It cannot be undone.</string>
+
+    <!-- Today -->
+    <string name="today_title">Today</string>
+    <string name="section_overdue">Rolled over</string>
+    <string name="section_tasks">Tasks</string>
+    <string name="section_habits">Habits</string>
+    <string name="today_empty_title">Nothing for today</string>
+    <string name="today_empty_body">Add one task. Tomorrow it will still be here if you do not finish it.</string>
+    <string name="rolled_over">Rolled %1$d×</string>
+    <string name="pinned_label">Pinned</string>
+    <string name="recurring_label">Repeats</string>
+    <string name="close_day">Close my day</string>
+    <string name="close_day_help">Moves everything unfinished to tomorrow and counts it as rolled over.</string>
+    <string name="close_day_done">Day closed. Unfinished tasks moved to tomorrow.</string>
+
+    <!-- Why not today -->
+    <string name="why_not_today_title">Why not today?</string>
+    <string name="why_not_today_body">This task has been moved forward %1$d times. What do you want to do with it?</string>
+    <string name="why_not_today_cancel">Cancel it</string>
+    <string name="why_not_today_pin">Pin it to its day</string>
+    <string name="why_not_today_split">Split it in two</string>
+    <string name="why_not_today_split_confirm">Create the second half</string>
+    <string name="split_hint">What is the second half?</string>
+
+    <!-- Task editor -->
+    <string name="task_title_label">Title</string>
+    <string name="task_notes_label">Notes</string>
+    <string name="task_date_label">Date</string>
+    <string name="task_priority_label">Priority</string>
+    <string name="task_kind_label">Type</string>
+    <string name="task_status_label">Status</string>
+    <string name="task_recurrence_label">Repeats</string>
+    <string name="task_reminder_label">Reminder</string>
+    <string name="task_checklist_label">Checklist</string>
+    <string name="reminder_off">No reminder</string>
+    <string name="reminder_time_title">Reminder time</string>
+    <string name="checklist_add_hint">Add a step</string>
+    <string name="checklist_add">Add</string>
+    <string name="cycle_steps_label">Cycle steps</string>
+    <string name="cycle_steps_hint">Workout A, Workout B, Workout C, Rest</string>
+    <string name="cycle_steps_help">One step per day, in order, then it starts again. A step named Rest creates no task.</string>
+    <string name="error_title_required">A task needs a title.</string>
+    <string name="error_pick_weekday">Pick at least one day.</string>
+    <string name="error_cycle_steps">Add at least one cycle step.</string>
+
+    <!-- Priority -->
+    <string name="priority_low">Low</string>
+    <string name="priority_normal">Normal</string>
+    <string name="priority_high">High</string>
+    <string name="priority_urgent">Urgent</string>
+
+    <!-- Status -->
+    <string name="status_todo">To do</string>
+    <string name="status_done">Done</string>
+    <string name="status_skipped">Skipped</string>
+    <string name="status_canceled">Canceled</string>
+
+    <!-- Kinds -->
+    <string name="kind_task">Task</string>
+    <string name="kind_habit">Habit</string>
+    <string name="kind_cycle">Cycle</string>
+
+    <!-- Recurrence -->
+    <string name="recurrence_none">Once</string>
+    <string name="recurrence_daily">Daily</string>
+    <string name="recurrence_weekly">Weekly</string>
+    <string name="recurrence_cycle">Cycle</string>
+    <string name="recurrence_rotating">Rotating</string>
+    <string name="weekday_mon">Mon</string>
+    <string name="weekday_tue">Tue</string>
+    <string name="weekday_wed">Wed</string>
+    <string name="weekday_thu">Thu</string>
+    <string name="weekday_fri">Fri</string>
+    <string name="weekday_sat">Sat</string>
+    <string name="weekday_sun">Sun</string>
+
+    <!-- Search -->
+    <string name="search_hint">Search tasks, notes, ideas</string>
+    <string name="search_prompt_title">Search everything</string>
+    <string name="search_prompt_body">Type at least two letters. Tasks, notes, quick notes, ideas, projects and achievements are searched.</string>
+    <string name="search_empty_title">No matches</string>
+    <string name="search_empty_body">Nothing in the blocks you have filled so far matches that.</string>
+    <string name="search_kind_task">Task</string>
+    <string name="search_kind_note">Note</string>
+    <string name="search_kind_quick_note">Quick note</string>
+    <string name="search_kind_idea">Idea</string>
+    <string name="search_kind_project">Project</string>
+    <string name="search_kind_achievement">Achievement</string>
+
+    <!-- Blocks -->
+    <string name="block_planner_title">Daily planner</string>
+    <string name="block_planner_desc">Tasks, habits, recurrence and the automatic rollover.</string>
+    <string name="block_sleep_title">Sleep tracker</string>
+    <string name="block_sleep_desc">When you slept, when you woke, how long and how it trends.</string>
+    <string name="block_projects_title">Projects and work</string>
+    <string name="block_projects_desc">What you are building, its notes and the time you put into it.</string>
+    <string name="block_quick_notes_title">Quick notes</string>
+    <string name="block_quick_notes_desc">Capture in under three seconds, sort it out later.</string>
+    <string name="block_ideas_title">Ideas and plans</string>
+    <string name="block_ideas_desc">Side ideas and big goals broken into milestones.</string>
+    <string name="block_expenses_title">Expenses</string>
+    <string name="block_expenses_desc">Spending, budget pots by percentage, and the real breakdown.</string>
+    <string name="block_time_title">Time tracking</string>
+    <string name="block_time_desc">Start and stop sessions on a task or a project, and see where the hours went.</string>
+    <string name="block_achievements_title">Achievements</string>
+    <string name="block_achievements_desc">What you finished, with a note on how it went.</string>
+    <string name="block_vault_title">Password vault</string>
+    <string name="block_vault_desc">Encrypted entries kept on this device. The table exists; the vault screen is not built yet.</string>
+    <string name="phase_1">Phase 1</string>
+    <string name="phase_2">Phase 2</string>
+    <string name="phase_3">Phase 3</string>
+    <string name="phase_4">Phase 4</string>
+    <string name="phase_5">Phase 5</string>
+    <string name="phase_later">Later</string>
+    <string name="coming_later">Coming in a later phase</string>
+
+    <!-- Notifications -->
+    <string name="reminder_channel_name">Task reminders</string>
+    <string name="reminder_channel_desc">Blife reminds you about tasks you set a time for.</string>
+    <string name="reminder_title">Reminder</string>
+</resources>

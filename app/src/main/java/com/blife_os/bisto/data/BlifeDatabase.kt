@@ -1,0 +1,113 @@
+package com.blife_os.bisto.data
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.TypeConverters
+import com.blife_os.bisto.data.dao.AchievementDao
+import com.blife_os.bisto.data.dao.BudgetDao
+import com.blife_os.bisto.data.dao.ChecklistItemDao
+import com.blife_os.bisto.data.dao.CycleStateDao
+import com.blife_os.bisto.data.dao.ExpenseDao
+import com.blife_os.bisto.data.dao.GoalDao
+import com.blife_os.bisto.data.dao.HabitDao
+import com.blife_os.bisto.data.dao.IdeaDao
+import com.blife_os.bisto.data.dao.MilestoneDao
+import com.blife_os.bisto.data.dao.NoteDao
+import com.blife_os.bisto.data.dao.PotDao
+import com.blife_os.bisto.data.dao.ProjectDao
+import com.blife_os.bisto.data.dao.QuickNoteDao
+import com.blife_os.bisto.data.dao.RecurrenceRuleDao
+import com.blife_os.bisto.data.dao.SleepLogDao
+import com.blife_os.bisto.data.dao.TaskDao
+import com.blife_os.bisto.data.dao.TimeEntryDao
+import com.blife_os.bisto.data.dao.VaultEntryDao
+import com.blife_os.bisto.data.entity.AchievementEntity
+import com.blife_os.bisto.data.entity.BudgetEntity
+import com.blife_os.bisto.data.entity.ChecklistItemEntity
+import com.blife_os.bisto.data.entity.CycleStateEntity
+import com.blife_os.bisto.data.entity.ExpenseEntity
+import com.blife_os.bisto.data.entity.GoalEntity
+import com.blife_os.bisto.data.entity.HabitEntity
+import com.blife_os.bisto.data.entity.IdeaEntity
+import com.blife_os.bisto.data.entity.MilestoneEntity
+import com.blife_os.bisto.data.entity.NoteEntity
+import com.blife_os.bisto.data.entity.PotEntity
+import com.blife_os.bisto.data.entity.ProjectEntity
+import com.blife_os.bisto.data.entity.QuickNoteEntity
+import com.blife_os.bisto.data.entity.RecurrenceRuleEntity
+import com.blife_os.bisto.data.entity.SleepLogEntity
+import com.blife_os.bisto.data.entity.TaskEntity
+import com.blife_os.bisto.data.entity.TimeEntryEntity
+import com.blife_os.bisto.data.entity.VaultEntryEntity
+
+/**
+ * Every block of the plan has its table here, including the blocks that ship later,
+ * so a later phase adds screens and DAOs, not a schema rewrite.
+ */
+@Database(
+    entities = [
+        TaskEntity::class,
+        ChecklistItemEntity::class,
+        HabitEntity::class,
+        RecurrenceRuleEntity::class,
+        CycleStateEntity::class,
+        ProjectEntity::class,
+        NoteEntity::class,
+        QuickNoteEntity::class,
+        IdeaEntity::class,
+        GoalEntity::class,
+        MilestoneEntity::class,
+        SleepLogEntity::class,
+        ExpenseEntity::class,
+        PotEntity::class,
+        BudgetEntity::class,
+        TimeEntryEntity::class,
+        AchievementEntity::class,
+        VaultEntryEntity::class
+    ],
+    version = 1,
+    exportSchema = true
+)
+@TypeConverters(Converters::class)
+abstract class BlifeDatabase : RoomDatabase() {
+
+    abstract fun taskDao(): TaskDao
+    abstract fun checklistItemDao(): ChecklistItemDao
+    abstract fun habitDao(): HabitDao
+    abstract fun recurrenceRuleDao(): RecurrenceRuleDao
+    abstract fun cycleStateDao(): CycleStateDao
+    abstract fun projectDao(): ProjectDao
+    abstract fun noteDao(): NoteDao
+    abstract fun quickNoteDao(): QuickNoteDao
+    abstract fun ideaDao(): IdeaDao
+    abstract fun goalDao(): GoalDao
+    abstract fun milestoneDao(): MilestoneDao
+    abstract fun sleepLogDao(): SleepLogDao
+    abstract fun expenseDao(): ExpenseDao
+    abstract fun potDao(): PotDao
+    abstract fun budgetDao(): BudgetDao
+    abstract fun timeEntryDao(): TimeEntryDao
+    abstract fun achievementDao(): AchievementDao
+    abstract fun vaultEntryDao(): VaultEntryDao
+
+    companion object {
+        const val NAME = "blife.db"
+
+        @Volatile
+        private var instance: BlifeDatabase? = null
+
+        fun get(context: Context): BlifeDatabase =
+            instance ?: synchronized(this) {
+                instance ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    BlifeDatabase::class.java,
+                    NAME
+                )
+                    .addMigrations(*BlifeMigrations.ALL)
+                    .build()
+                    .also { instance = it }
+            }
+    }
+}

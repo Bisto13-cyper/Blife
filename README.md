@@ -1,0 +1,99 @@
+# Blife
+
+A personal life OS for Android: one dark, quiet app that tells you what today is, and moves
+what you did not finish to tomorrow by itself.
+
+Kotlin, Jetpack Compose, Room, Material 3, WorkManager. Package `com.blife_os.bisto`.
+
+## What is in this build (Phase 0 + Phase 1)
+
+- **Today**: today's tasks, habits and everything rolled over, in one screen.
+- **Tasks**: add, edit, complete, skip, delete. Title, notes, date, priority, status, checklist.
+- **Recurrence**: once, daily, weekly (pick the days), and cycle (`Workout A, Workout B, Workout C, Rest`).
+  A cycle walks one step per day and a step named `Rest` produces no task.
+- **Auto-rollover**: anything unfinished when a day closes moves to tomorrow and its counter goes up.
+  Habits and cycle tasks follow their own rule instead: by default they are marked *missed* rather
+  than dragged along, because pushing leg day to tomorrow is not always what you meant.
+- **Why not today?**: at three rollovers the app asks, and offers cancel, pin or split.
+- **Reminders**: WorkManager plus notifications, with the Android 13 permission flow.
+- **Search**: one box in the top bar on the main screens, across every block that has rows.
+- **Blocks**: every block from the plan is listed with its phase. The password vault is listed and
+  deliberately not clickable: its table exists, the screen does not, and it does not pretend to.
+
+## Build it
+
+Requirements: JDK 17, Android SDK with platform 35 and build-tools 35.
+
+```bash
+./gradlew assembleDebug          # APK at app/build/outputs/apk/debug/app-debug.apk
+./gradlew testDebugUnitTest      # unit tests for the logic
+./gradlew lintDebug              # Android lint
+```
+
+Or open the folder in Android Studio (Ladybug or newer), let it sync, and press Run.
+`local.properties` is not in the package; Android Studio writes it with your SDK path, and CI
+uses the SDK that the runner already has.
+
+## Put it on GitHub
+
+1. Create an empty repository (no README, no .gitignore).
+2. From the unzipped folder:
+
+```bash
+git init
+git add .
+git commit -m "Blife Phase 0 + Phase 1"
+git branch -M main
+git remote add origin https://github.com/<you>/blife.git
+git push -u origin main
+```
+
+3. Open the **Actions** tab. `Build debug APK` runs on the push.
+4. Open the run, scroll to **Artifacts**, download `blife-debug-<short sha>`.
+   Inside it is `app-debug.apk`, which you can install on the phone directly.
+
+### Workflows
+
+| File | When | What it does |
+|---|---|---|
+| `.github/workflows/build.yml` | every push, every pull request, manual | JDK 17, cached Gradle, `assembleDebug`, uploads the APK (and `mapping.txt` when it exists) as `blife-debug-<short sha>` |
+| `.github/workflows/check.yml` | every push, every pull request, manual | `testDebugUnitTest` and `lintDebug` as two jobs; both reports are uploaded even when the job fails |
+| `.github/workflows/release.yml` | tag `v*` or manual | signed release APK when the four secrets exist, otherwise an unsigned release APK plus a warning in the run summary |
+
+All three pin their actions, set `permissions: contents: read`, and use a `concurrency` group that
+cancels superseded runs.
+
+### Signing secrets (only for the release workflow)
+
+Add these under **Settings → Secrets and variables → Actions**:
+
+| Secret | What it is |
+|---|---|
+| `BLIFE_KEYSTORE_BASE64` | `base64 -w 0 blife-release.jks` |
+| `BLIFE_KEYSTORE_PASSWORD` | the keystore password |
+| `BLIFE_KEY_ALIAS` | the key alias inside the keystore |
+| `BLIFE_KEY_PASSWORD` | the key password |
+
+No keystore is committed. Without these four, the release job still builds, unsigned, and says so.
+The Gradle side reads them as `-Pblife.storeFile`, `-Pblife.storePassword`, `-Pblife.keyAlias`,
+`-Pblife.keyPassword` or the matching `BLIFE_*` environment variables.
+
+## Where things live
+
+```
+app/src/main/java/com/blife_os/bisto/
+  core/            pure Kotlin: recurrence, rollover, time math. No Android imports at all.
+  data/            Room entities, DAOs, database, mappers, repositories.
+  ui/              Compose: theme, today, blocks, search, task editor, shared components.
+  work/            WorkManager jobs: daily maintenance, reminders.
+  notifications/   channel and notification builder.
+app/src/test/      unit tests for core/ (no device, no Robolectric).
+docs/ARCHITECTURE.md  why the code is split this way, and the rules a change must keep.
+ROADMAP.md         his phases, what exists, what is next.
+```
+
+## Notes
+
+- `docs/` and `ROADMAP.md` are the map for the next phase; read them before changing the schema.
+- The database schema of version 1 is exported to `app/schemas/` by Room. Commit it with any schema
+  change, and write the migration next to it. Destructive fallback is not enabled.

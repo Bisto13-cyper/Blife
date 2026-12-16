@@ -1,0 +1,23 @@
+# Gradle and IDE
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+local.properties
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Signing material: never commit a keystore
+*.jks
+*.keystore
+keystore.properties
+release/
+
+# Build output
+*.apk
+*.aab
+
+# OS noise
+.DS_Store

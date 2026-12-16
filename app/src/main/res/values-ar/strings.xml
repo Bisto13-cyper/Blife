@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Blife</string>
+
+    <string name="nav_today">النهارده</string>
+    <string name="nav_search">بحث</string>
+    <string name="blocks_title">الأقسام</string>
+    <string name="blocks_subtitle">كل جزء في Blife، واحد ورا التاني</string>
+
+    <string name="save">حفظ</string>
+    <string name="cancel">إلغاء</string>
+    <string name="later">بعدين</string>
+    <string name="add_task">تاسك جديد</string>
+    <string name="edit_task">تعديل التاسك</string>
+    <string name="delete_task">مسح</string>
+    <string name="delete_task_title">تمسح التاسك ده؟</string>
+    <string name="delete_task_body">هيتمسح مع الـ checklist بتاعته، ومش هينفع ترجع تاني.</string>
+
+    <string name="today_title">النهارده</string>
+    <string name="section_overdue">اتأجل</string>
+    <string name="section_tasks">تاسكات</string>
+    <string name="section_habits">عادات</string>
+    <string name="today_empty_title">مفيش حاجة النهارده</string>
+    <string name="today_empty_body">ضيف تاسك واحد. لو مخلصتوش هيتنقل لبكرة لوحده.</string>
+    <string name="rolled_over">اتأجل %1$d×</string>
+    <string name="pinned_label">مثبت</string>
+    <string name="recurring_label">متكرر</string>
+    <string name="close_day">اقفل يومي</string>
+    <string name="close_day_help">أي حاجة مخلصتش بتتنقل لبكرة وبيتحسب عليها تأجيل.</string>
+    <string name="close_day_done">اليوم اتقفل. اللي مخلصش اتنقل لبكرة.</string>
+
+    <string name="why_not_today_title">ليه مش النهارده؟</string>
+    <string name="why_not_today_body">التاسك ده اتأجل %1$d مرات. عايز تعمل فيه إيه؟</string>
+    <string name="why_not_today_cancel">الغيه</string>
+    <string name="why_not_today_pin">ثبته في يومه</string>
+    <string name="why_not_today_split">قسمه نصين</string>
+    <string name="why_not_today_split_confirm">اعمل النص التاني</string>
+    <string name="split_hint">النص التاني إيه؟</string>
+
+    <string name="task_title_label">العنوان</string>
+    <string name="task_notes_label">نوتس</string>
+    <string name="task_date_label">التاريخ</string>
+    <string name="task_priority_label">الأولوية</string>
+    <string name="task_kind_label">النوع</string>
+    <string name="task_status_label">الحالة</string>
+    <string name="task_recurrence_label">التكرار</string>
+    <string name="task_reminder_label">تنبيه</string>
+    <string name="task_checklist_label">Checklist</string>
+    <string name="reminder_off">مفيش تنبيه</string>
+    <string name="reminder_time_title">وقت التنبيه</string>
+    <string name="checklist_add_hint">ضيف خطوة</string>
+    <string name="checklist_add">ضيف</string>
+    <string name="cycle_steps_label">خطوات الـ cycle</string>
+    <string name="cycle_steps_hint">تمرين A، تمرين B، تمرين C، راحة</string>
+    <string name="cycle_steps_help">خطوة كل يوم بالترتيب وبعدين يرجع من الأول. أي خطوة اسمها راحة مش بتعمل تاسك.</string>
+    <string name="error_title_required">التاسك محتاج عنوان.</string>
+    <string name="error_pick_weekday">اختار يوم واحد على الأقل.</string>
+    <string name="error_cycle_steps">ضيف خطوة واحدة على الأقل.</string>
+
+    <string name="priority_low">منخفضة</string>
+    <string name="priority_normal">عادية</string>
+    <string name="priority_high">عالية</string>
+    <string name="priority_urgent">مستعجلة</string>
+
+    <string name="status_todo">لسه</string>
+    <string name="status_done">خلص</string>
+    <string name="status_skipped">فات</string>
+    <string name="status_canceled">ملغي</string>
+
+    <string name="kind_task">تاسك</string>
+    <string name="kind_habit">عادة</string>
+    <string name="kind_cycle">cycle</string>
+
+    <string name="recurrence_none">مرة واحدة</string>
+    <string name="recurrence_daily">كل يوم</string>
+    <string name="recurrence_weekly">أيام معينة</string>
+    <string name="recurrence_cycle">cycle</string>
+    <string name="recurrence_rotating">بالتبادل</string>
+    <string name="weekday_mon">الاتنين</string>
+    <string name="weekday_tue">التلات</string>
+    <string name="weekday_wed">الأربع</string>
+    <string name="weekday_thu">الخميس</string>
+    <string name="weekday_fri">الجمعة</string>
+    <string name="weekday_sat">السبت</string>
+    <string name="weekday_sun">الحد</string>
+
+    <string name="search_hint">ابحث في التاسكات والنوتس والأفكار</string>
+    <string name="search_prompt_title">ابحث في كل حاجة</string>
+    <string name="search_prompt_body">اكتب حرفين على الأقل. البحث بيشمل التاسكات والنوتس والـ quick notes والأفكار والمشاريع والإنجازات.</string>
+    <string name="search_empty_title">مفيش نتايج</string>
+    <string name="search_empty_body">مفيش حاجة في الأقسام اللي مليتها بتطابق البحث ده.</string>
+    <string name="search_kind_task">تاسك</string>
+    <string name="search_kind_note">نوتة</string>
+    <string name="search_kind_quick_note">quick note</string>
+    <string name="search_kind_idea">فكرة</string>
+    <string name="search_kind_project">مشروع</string>
+    <string name="search_kind_achievement">إنجاز</string>
+
+    <string name="block_planner_title">البلانر اليومي</string>
+    <string name="block_planner_desc">تاسكات وعادات وتكرار والتأجيل التلقائي.</string>
+    <string name="block_sleep_title">تتبع النوم</string>
+    <string name="block_sleep_desc">نمت امتى وصحيت امتى، ومدة النوم واتجاهها.</string>
+    <string name="block_projects_title">المشاريع والشغل</string>
+    <string name="block_projects_desc">اللي بتشتغل عليه، نوتساته، والوقت اللي بتحطه فيه.</string>
+    <string name="block_quick_notes_title">quick notes</string>
+    <string name="block_quick_notes_desc">سجّل الفكرة في أقل من 3 ثواني ورتبها بعدين.</string>
+    <string name="block_ideas_title">أفكار وخطط</string>
+    <string name="block_ideas_desc">أفكار جانبية وأهداف كبيرة مقسمة لمراحل.</string>
+    <string name="block_expenses_title">المصاريف</string>
+    <string name="block_expenses_desc">الصرف، توزيع الميزانية بالنسب، والنسب الفعلية.</string>
+    <string name="block_time_title">تتبع الوقت</string>
+    <string name="block_time_desc">ابدأ واقفل جلسة على تاسك أو مشروع، وشوف الساعات راحت فين.</string>
+    <string name="block_achievements_title">الإنجازات</string>
+    <string name="block_achievements_desc">اللي خلصته، مع نوتة عن إزاي كان.</string>
+    <string name="block_vault_title">خزنة الباسوردات</string>
+    <string name="block_vault_desc">مدخلات مشفرة على الجهاز. الجدول موجود، لكن الشاشة لسه مش متعملة.</string>
+    <string name="phase_1">مرحلة 1</string>
+    <string name="phase_2">مرحلة 2</string>
+    <string name="phase_3">مرحلة 3</string>
+    <string name="phase_4">مرحلة 4</string>
+    <string name="phase_5">مرحلة 5</string>
+    <string name="phase_later">بعدين</string>
+    <string name="coming_later">هتيجي في مرحلة جاية</string>
+
+    <string name="reminder_channel_name">تنبيهات التاسكات</string>
+    <string name="reminder_channel_desc">Blife بيفكرك بالتاسكات اللي حطيتلها وقت.</string>
+    <string name="reminder_title">تنبيه</string>
+</resources>
