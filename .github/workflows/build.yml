@@ -41,6 +41,21 @@ jobs:
       - name: Make the Gradle wrapper executable
         run: chmod +x ./gradlew
 
+      - name: Show the toolchain and make sure the SDK platform is there
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME"
+          java -version
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME/platforms" || true
+          ls "$ANDROID_HOME/build-tools" || true
+          SDKMANAGER=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" > /dev/null 2>&1 || true
+          fi
+          echo "after:"
+          ls "$ANDROID_HOME/platforms" || true
+
       - name: Assemble debug APK
         run: ./gradlew assembleDebug --stacktrace --console=plain
 
