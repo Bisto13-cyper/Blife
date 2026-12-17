@@ -1,7 +1,9 @@
 package com.blife_os.bisto.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -143,19 +145,21 @@ fun priorityColor(priority: Priority): Color = when (priority) {
     Priority.URGENT -> BlifePalette.Danger
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TaskRow(
     task: TaskEntity,
     meta: List<String>,
     onToggle: () -> Unit,
     onClick: () -> Unit,
-    trailing: (@Composable () -> Unit)? = null
+    trailing: (@Composable () -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null
 ) {
     val done = task.status == com.blife_os.bisto.core.model.TaskStatus.DONE
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

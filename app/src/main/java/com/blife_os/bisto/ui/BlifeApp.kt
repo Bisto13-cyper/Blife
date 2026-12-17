@@ -10,6 +10,7 @@ import com.blife_os.bisto.ui.blocks.BlocksScreen
 import com.blife_os.bisto.ui.habits.HabitsScreen
 import com.blife_os.bisto.ui.review.ReviewScreen
 import com.blife_os.bisto.ui.search.SearchScreen
+import com.blife_os.bisto.ui.settings.SettingsScreen
 import com.blife_os.bisto.ui.task.TaskEditorScreen
 import com.blife_os.bisto.ui.today.TodayScreen
 import com.blife_os.bisto.ui.achievements.AchievementsScreen
@@ -42,6 +43,7 @@ object Routes {
     const val POMODORO = "pomodoro"
     const val INSIGHTS = "insights"
     const val TASK_EDITOR = "task/{taskId}"
+    const val SETTINGS = "settings"
 
     fun taskEditor(taskId: Long): String = "task/$taskId"
 
@@ -59,8 +61,12 @@ fun BlifeApp() {
                 onOpenTask = { id -> navController.navigate(Routes.taskEditor(id)) },
                 onOpenSearch = { navController.navigate(Routes.SEARCH) },
                 onOpenBlocks = { navController.navigate(Routes.BLOCKS) },
-                onOpenReview = { navController.navigate(Routes.REVIEW) }
+                onOpenReview = { navController.navigate(Routes.REVIEW) },
+                onOpenSettings = { navController.navigate(Routes.SETTINGS) }
             )
+        }
+        composable(Routes.SETTINGS) {
+            SettingsScreen(onBack = { navController.popBackStack() })
         }
         composable(Routes.BLOCKS) {
             BlocksScreen(
@@ -75,7 +81,8 @@ fun BlifeApp() {
                 onOpenSleep = { navController.navigate(Routes.SLEEP) },
                 onOpenExpenses = { navController.navigate(Routes.EXPENSES) },
                 onOpenIdeas = { navController.navigate(Routes.IDEAS) },
-                onOpenInsights = { navController.navigate(Routes.INSIGHTS) }
+                onOpenInsights = { navController.navigate(Routes.INSIGHTS) },
+                onOpenSettings = { navController.navigate(Routes.SETTINGS) }
             )
         }
         composable(Routes.HABITS) {

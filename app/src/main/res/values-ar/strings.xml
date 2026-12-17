@@ -345,4 +345,27 @@
     <string name="insights_export_ready">الملف جاهز</string>
     <string name="insights_import_done">الاستيراد خلص</string>
     <string name="insights_import_empty">مفيش حاجة تستورد في الملف ده</string>
+
+    <string name="settings_title">الإعدادات</string>
+    <string name="settings_subtitle">كل حاجة زيادة تقدر تقفلها</string>
+    <string name="settings_note">دي إضافات فوق 0.8.0. قفل أي واحدة بيخفيها وبيسيب بياناتك زي ما هي، وفتحها تاني بيرجّعها زي ما كانت.</string>
+    <string name="settings_action">الإعدادات</string>
+    <string name="feature_quick_capture_title">إضافة سريعة</string>
+    <string name="feature_quick_capture_body">سطر واحد في النهارده: «بكرة 3 العصر مراجعة #دراسة !مهم» يتحوّل تاسك بالتاريخ والوقت والتاج والأولوية.</string>
+    <string name="feature_one_thing_title">حاجة واحدة</string>
+    <string name="feature_one_thing_body">تاسك واحد مثبّت فوق يومك. دوس مطوّل على أي تاسك في النهارده يبقى هو التركيز.</string>
+    <string name="feature_smart_search_title">بحث عربي ذكي</string>
+    <string name="feature_smart_search_body">البحث بيلاقي أ/ا/إ و ة/ه و ى/ي، فـ«احمد» بتلاقي «أحمد».</string>
+    <string name="feature_day_copy_title">انسخ يومك</string>
+    <string name="feature_day_copy_body">بينسخ لستة النهارده كـ checklist نص تقدر تلزقها في أي رسالة.</string>
+    <string name="quick_capture_hint">سطر واحد: بكرة 3 العصر مراجعة #دراسة !مهم</string>
+    <string name="quick_capture_add">ضيف</string>
+    <string name="quick_capture_added">اتضافت: %1$s</string>
+    <string name="quick_capture_empty">اكتب حاجة الأول</string>
+    <string name="one_thing_section">تركيز النهارده</string>
+    <string name="one_thing_empty">دوس مطوّل على تاسك يبقى هو التركيز</string>
+    <string name="one_thing_unpin">شيل التثبيت</string>
+    <string name="copy_day">انسخ يومي</string>
+    <string name="copy_day_done">اليوم اتنسخ checklist</string>
+    <string name="copy_day_empty">مفيش حاجة في اللستة تنسخها</string>
 </resources>

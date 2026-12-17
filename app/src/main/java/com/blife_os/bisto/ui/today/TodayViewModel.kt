@@ -5,9 +5,17 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.blife_os.bisto.BlifeApplication
 import com.blife_os.bisto.R
+import com.blife_os.bisto.core.DayText
+import com.blife_os.bisto.core.Feature
+import com.blife_os.bisto.core.FocusPick
+import com.blife_os.bisto.core.QuickCaptureParser
 import com.blife_os.bisto.core.WhyNotTodayAction
+import com.blife_os.bisto.core.model.Priority
 import com.blife_os.bisto.core.model.TaskKind
+import com.blife_os.bisto.core.model.TaskStatus
 import com.blife_os.bisto.data.entity.TaskEntity
+import com.blife_os.bisto.data.repository.TaskDraft
+import com.blife_os.bisto.work.ReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -15,6 +23,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 data class TodayUiState(
     val today: LocalDate,
@@ -22,20 +33,27 @@ data class TodayUiState(
     val habits: List<TaskEntity> = emptyList(),
     val overdue: List<TaskEntity> = emptyList(),
     val asking: TaskEntity? = null,
-    val loading: Boolean = true
+    val loading: Boolean = true,
+    val features: Map<Feature, Boolean> = Feature.entries.associateWith { it.defaultOn },
+    val focus: TaskEntity? = null,
+    val focusPinned: Boolean = false
 )
 
 class TodayViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = (application as BlifeApplication).taskRepository
+    private val preferences = (application as BlifeApplication).preferences
     val today: LocalDate = LocalDate.now()
 
     private val _message = MutableStateFlow<Int?>(null)
     val message: StateFlow<Int?> = _message
 
+    private val _messageText = MutableStateFlow<String?>(null)
+    val messageText: StateFlow<String?> = _messageText
+
     private val dismissed = MutableStateFlow<Set<Long>>(emptySet())
 
-    val uiState: StateFlow<TodayUiState> = combine(
+    private val base: StateFlow<TodayUiState> = combine(
         repository.observeForDate(today),
         repository.observeOverdue(today),
         repository.observeHabits(today),
@@ -48,6 +66,41 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
             overdue = overdue,
             asking = asking.firstOrNull { it.id !in dismissed.value },
             loading = false
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = TodayUiState(today = today)
+    )
+
+    /** The base day, plus the two switches that change what Today shows on top of it. */
+    val uiState: StateFlow<TodayUiState> = combine(
+        base,
+        preferences.features,
+        preferences.oneThing
+    ) { state, features, pinned ->
+        val open = (state.overdue + state.tasks)
+        val pinnedId = pinned?.takeIf { it.day == today }?.taskId
+        val focusEnabled = features[Feature.ONE_THING] == true
+        val focusId = if (focusEnabled) {
+            FocusPick.pick(
+                open.map {
+                    FocusPick.Candidate(
+                        id = it.id,
+                        priority = it.priority,
+                        done = it.status == TaskStatus.DONE,
+                        sortOrder = it.sortOrder
+                    )
+                },
+                pinnedId
+            )
+        } else {
+            null
+        }
+        state.copy(
+            features = features,
+            focus = open.firstOrNull { it.id == focusId },
+            focusPinned = focusId != null && focusId == pinnedId
         )
     }.stateIn(
         scope = viewModelScope,
@@ -72,8 +125,69 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * One line in, one task out. Everything the parser did not understand stays in the title,
+     * so the worst case is a task with an odd name, never a lost thought.
+     */
+    fun quickAdd(text: String) {
+        val result = QuickCaptureParser.parse(text, today, java.time.LocalTime.now())
+        if (result.title.isBlank()) {
+            _message.value = R.string.quick_capture_empty
+            return
+        }
+        viewModelScope.launch {
+            val notes = buildList {
+                if (result.tags.isNotEmpty()) add(result.tags.joinToString(" ") { "#$it" })
+                result.durationMinutes?.let { add("~${it}m") }
+            }.joinToString("\n")
+            val reminderAt = result.time?.let { time ->
+                result.date.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            }
+            val id = repository.save(
+                TaskDraft(
+                    title = result.title,
+                    notes = notes,
+                    date = result.date,
+                    priority = result.priority,
+                    reminderAt = reminderAt
+                )
+            )
+            if (reminderAt != null) {
+                ReminderScheduler.enqueueReminder(getApplication(), id, reminderAt)
+            }
+            _messageText.value = describe(result)
+        }
+    }
+
+    fun pinOneThing(task: TaskEntity) {
+        preferences.pinOneThing(task.id, today)
+    }
+
+    fun unpinOneThing() {
+        preferences.clearOneThing()
+    }
+
+    /** Today as a pasteable checklist. Empty when there is nothing to copy. */
+    fun dayText(): String {
+        val state = uiState.value
+        val lines = (state.overdue + state.tasks + state.habits)
+            .distinctBy { it.id }
+            .map { DayText.Line(it.title, it.status == TaskStatus.DONE) }
+        if (lines.isEmpty()) return ""
+        val label = today.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))
+        return DayText.build(label, lines)
+    }
+
+    fun reportEmptyCopy() {
+        _message.value = R.string.copy_day_empty
+    }
+
     fun consumeMessage() {
         _message.value = null
+    }
+
+    fun consumeMessageText() {
+        _messageText.value = null
     }
 
     fun answerWhyNotToday(task: TaskEntity, action: WhyNotTodayAction, splitTitle: String? = null) {
@@ -83,5 +197,17 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissWhyNotToday(task: TaskEntity) {
         dismissed.value = dismissed.value + task.id
+    }
+
+    private fun describe(result: com.blife_os.bisto.core.QuickCaptureResult): String {
+        val app = getApplication<Application>()
+        val parts = mutableListOf(
+            result.date.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))
+        )
+        result.time?.let { parts += it.format(DateTimeFormatter.ofPattern("HH:mm")) }
+        if (result.priority != Priority.NORMAL) parts += result.priority.name
+        if (result.tags.isNotEmpty()) parts += result.tags.joinToString(" ") { "#$it" }
+        result.durationMinutes?.let { parts += "${it}m" }
+        return app.getString(R.string.quick_capture_added, parts.joinToString(" · "))
     }
 }

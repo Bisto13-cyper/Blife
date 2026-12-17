@@ -369,4 +369,28 @@
     <string name="insights_export_ready">File ready</string>
     <string name="insights_import_done">Import finished</string>
     <string name="insights_import_empty">Nothing to import in that file</string>
+
+    <!-- 0.9.0: settings and the switches for everything added on top of 0.8.0 -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_subtitle">Every extra can be switched off</string>
+    <string name="settings_note">These are additions on top of 0.8.0. Switching one off hides it and leaves your data untouched; switching it back on brings it exactly as it was.</string>
+    <string name="settings_action">Settings</string>
+    <string name="feature_quick_capture_title">Quick capture</string>
+    <string name="feature_quick_capture_body">One line on Today: "tomorrow 3pm review #study !high" becomes a task with the date, the time, the tag and the priority.</string>
+    <string name="feature_one_thing_title">One thing</string>
+    <string name="feature_one_thing_body">One task pinned at the top of the day. Long-press any task on Today to make it the focus.</string>
+    <string name="feature_smart_search_title">Arabic-aware search</string>
+    <string name="feature_smart_search_body">Search matches alef, ta marbuta and alef maqsura shapes, so "احمد" finds "أحمد".</string>
+    <string name="feature_day_copy_title">Copy my day</string>
+    <string name="feature_day_copy_body">Copies today\'s list as a plain checklist you can paste into a message.</string>
+    <string name="quick_capture_hint">One line: tomorrow 3pm review #study !high</string>
+    <string name="quick_capture_add">Add</string>
+    <string name="quick_capture_added">Added: %1$s</string>
+    <string name="quick_capture_empty">Type something first</string>
+    <string name="one_thing_section">Today\'s one thing</string>
+    <string name="one_thing_empty">Long-press a task to make it the focus</string>
+    <string name="one_thing_unpin">Unpin</string>
+    <string name="copy_day">Copy my day</string>
+    <string name="copy_day_done">Day copied as a checklist</string>
+    <string name="copy_day_empty">Nothing on the list to copy</string>
 </resources>
