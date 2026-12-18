@@ -2,7 +2,9 @@ package com.blife_os.bisto
 
 import android.app.Application
 import com.blife_os.bisto.data.BlifeDatabase
+import com.blife_os.bisto.core.ThemeResolution
 import com.blife_os.bisto.data.prefs.Preferences
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.blife_os.bisto.data.repository.HabitRepository
 import com.blife_os.bisto.data.repository.AchievementsRepository
 import com.blife_os.bisto.data.repository.NotesRepository
@@ -24,6 +26,9 @@ class BlifeApplication : Application() {
 
     val database: BlifeDatabase by lazy { BlifeDatabase.get(this) }
     val preferences: Preferences by lazy { Preferences(this) }
+
+    /** Set from the settings screen while he is trying a slot on; never persisted. */
+    val themePreview = MutableStateFlow<ThemeResolution?>(null)
     val taskRepository: TaskRepository by lazy { TaskRepository(database) }
     val searchRepository: SearchRepository by lazy { SearchRepository(database) }
     val habitRepository: HabitRepository by lazy { HabitRepository(database) }

@@ -5,12 +5,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.blife_os.bisto.core.AccentChoice
+import com.blife_os.bisto.core.ThemeMode
 
 /**
  * The whole look of Blife lives in this file: near-black surfaces, one accent, no gradients.
@@ -28,7 +31,73 @@ object BlifePalette {
     val Danger = Color(0xFFFF6B6B)
     val Success = Color(0xFF57C88A)
     val Warning = Color(0xFFE7B24B)
+
+    // Light grounds, for the day slots. Same structure, inverted weight.
+    val LightBackground = Color(0xFFF5F6F8)
+    val LightSurface = Color(0xFFFFFFFF)
+    val LightSurfaceRaised = Color(0xFFEDEFF3)
+    val LightOutline = Color(0xFFD5D9E0)
+    val LightTextPrimary = Color(0xFF14171C)
+    val LightTextSecondary = Color(0xFF5C6470)
+
+    /** The accents offered in the theme settings. Silver is the one the mark is drawn in. */
+    fun accent(choice: AccentChoice): Color = when (choice) {
+        AccentChoice.SILVER -> Color(0xFFC9D1DC)
+        AccentChoice.BLUE -> Color(0xFF7AA2FF)
+        AccentChoice.GREEN -> Color(0xFF57C88A)
+        AccentChoice.AMBER -> Color(0xFFE7B24B)
+        AccentChoice.RED -> Color(0xFFFF6B6B)
+    }
+
+    fun accentContainer(choice: AccentChoice, dark: Boolean): Color {
+        val base = accent(choice)
+        return if (dark) base.copy(alpha = 0.18f) else base.copy(alpha = 0.22f)
+    }
 }
+
+private fun darkScheme(accent: Color, accentContainer: Color, background: Color, surface: Color, surfaceRaised: Color) = darkColorScheme(
+    primary = accent,
+    onPrimary = BlifePalette.Background,
+    primaryContainer = accentContainer,
+    onPrimaryContainer = BlifePalette.TextPrimary,
+    secondary = BlifePalette.TextSecondary,
+    onSecondary = BlifePalette.Background,
+    background = background,
+    onBackground = BlifePalette.TextPrimary,
+    surface = surface,
+    onSurface = BlifePalette.TextPrimary,
+    surfaceVariant = surfaceRaised,
+    onSurfaceVariant = BlifePalette.TextSecondary,
+    surfaceContainer = surface,
+    surfaceContainerHigh = surfaceRaised,
+    outline = BlifePalette.Outline,
+    outlineVariant = BlifePalette.Outline,
+    error = BlifePalette.Danger,
+    onError = BlifePalette.Background,
+    scrim = Color(0xCC000000)
+)
+
+private fun lightScheme(accent: Color, accentContainer: Color) = lightColorScheme(
+    primary = accent,
+    onPrimary = Color(0xFF0A0B0D),
+    primaryContainer = accentContainer,
+    onPrimaryContainer = BlifePalette.LightTextPrimary,
+    secondary = BlifePalette.LightTextSecondary,
+    onSecondary = Color(0xFFFFFFFF),
+    background = BlifePalette.LightBackground,
+    onBackground = BlifePalette.LightTextPrimary,
+    surface = BlifePalette.LightSurface,
+    onSurface = BlifePalette.LightTextPrimary,
+    surfaceVariant = BlifePalette.LightSurfaceRaised,
+    onSurfaceVariant = BlifePalette.LightTextSecondary,
+    surfaceContainer = BlifePalette.LightSurface,
+    surfaceContainerHigh = BlifePalette.LightSurfaceRaised,
+    outline = BlifePalette.LightOutline,
+    outlineVariant = BlifePalette.LightOutline,
+    error = BlifePalette.Danger,
+    onError = Color(0xFFFFFFFF),
+    scrim = Color(0xCC000000)
+)
 
 private val BlifeColorScheme = darkColorScheme(
     primary = BlifePalette.Accent,
@@ -68,10 +137,51 @@ private val BlifeShapes = Shapes(
     large = RoundedCornerShape(20.dp)
 )
 
+/**
+ * The default look, unchanged: the same near-black ground and blue accent the app has always had.
+ * Every call site that does not care about themes keeps calling BlifeTheme() and gets exactly this.
+ */
 @Composable
 fun BlifeTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = BlifeColorScheme,
+        typography = BlifeTypography,
+        shapes = BlifeShapes,
+        content = content
+    )
+}
+
+/** The themed variant, used by the shell once the schedule or a pinned theme is in play. */
+@Composable
+fun BlifeTheme(
+    mode: ThemeMode,
+    accent: AccentChoice,
+    content: @Composable () -> Unit
+) {
+    val accentColor = BlifePalette.accent(accent)
+    val container = BlifePalette.accentContainer(accent, dark = mode != ThemeMode.LIGHT)
+    val scheme = when {
+        // The exact scheme the app shipped with, so "schedule off, dark, blue" is byte-for-byte
+        // the look of 0.8.0 and nothing about today's screens moves.
+        mode == ThemeMode.DARK && accent == AccentChoice.BLUE -> BlifeColorScheme
+        mode == ThemeMode.DARK -> darkScheme(
+            accent = accentColor,
+            accentContainer = container,
+            background = BlifePalette.Background,
+            surface = BlifePalette.Surface,
+            surfaceRaised = BlifePalette.SurfaceRaised
+        )
+        mode == ThemeMode.AMOLED -> darkScheme(
+            accent = accentColor,
+            accentContainer = container,
+            background = Color(0xFF000000),
+            surface = Color(0xFF07080A),
+            surfaceRaised = Color(0xFF0E1014)
+        )
+        else -> lightScheme(accent = accentColor, accentContainer = container)
+    }
+    MaterialTheme(
+        colorScheme = scheme,
         typography = BlifeTypography,
         shapes = BlifeShapes,
         content = content

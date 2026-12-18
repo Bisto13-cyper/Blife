@@ -393,4 +393,31 @@
     <string name="copy_day">Copy my day</string>
     <string name="copy_day_done">Day copied as a checklist</string>
     <string name="copy_day_empty">Nothing on the list to copy</string>
+
+    <!-- Themes: a schedule of slots that changes the app by the clock -->
+    <string name="settings_themes_section">Themes</string>
+    <string name="theme_schedule_switch">Schedule by time of day</string>
+    <string name="theme_schedule_body">The app changes its look on its own at the times you set.</string>
+    <string name="theme_add_slot">Add a slot</string>
+    <string name="theme_follow_sun">Follow the sun</string>
+    <string name="theme_follow_sun_body">Move the morning and evening slots to sunrise and sunset, computed on the phone.</string>
+    <string name="theme_dim_night">Dim the night slot</string>
+    <string name="theme_dim_night_body">A slight dim on top of the black theme, for reading in bed.</string>
+    <string name="theme_pinned_title">PINNED THEME</string>
+    <string name="theme_mode_dark">Dark</string>
+    <string name="theme_mode_light">Light</string>
+    <string name="theme_mode_amoled">AMOLED</string>
+    <string name="theme_accent_silver">Silver</string>
+    <string name="theme_accent_blue">Blue</string>
+    <string name="theme_accent_green">Green</string>
+    <string name="theme_accent_amber">Amber</string>
+    <string name="theme_accent_red">Red</string>
+    <string name="theme_preview">Preview</string>
+    <string name="theme_previewing">Previewing the %1$s slot</string>
+    <string name="theme_back_to_schedule">Back to schedule</string>
+    <string name="theme_duplicate_warning">Two slots start at the same time. Move one of them.</string>
+    <string name="theme_slot_start">START TIME</string>
+    <string name="theme_slot_mode">THEME</string>
+    <string name="theme_slot_accent">ACCENT</string>
+    <string name="theme_delete_slot">Delete slot</string>
 </resources>

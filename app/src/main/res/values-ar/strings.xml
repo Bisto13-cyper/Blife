@@ -368,4 +368,30 @@
     <string name="copy_day">انسخ يومي</string>
     <string name="copy_day_done">اليوم اتنسخ checklist</string>
     <string name="copy_day_empty">مفيش حاجة في اللستة تنسخها</string>
+
+    <string name="settings_themes_section">الثيمات</string>
+    <string name="theme_schedule_switch">غيّر الشكل بالوقت</string>
+    <string name="theme_schedule_body">التطبيق بيغيّر شكله لوحده في الأوقات اللي تحددها.</string>
+    <string name="theme_add_slot">ضيف فترة</string>
+    <string name="theme_follow_sun">امشي مع الشمس</string>
+    <string name="theme_follow_sun_body">فترة الصبح والمسا يبدأوا مع الشروق والغروب، محسوبين على التليفون.</string>
+    <string name="theme_dim_night">خفّف الإضاءة بالليل</string>
+    <string name="theme_dim_night_body">تعتيم خفيف فوق الثيم الأسود، للقراية قبل النوم.</string>
+    <string name="theme_pinned_title">ثيم ثابت</string>
+    <string name="theme_mode_dark">غامق</string>
+    <string name="theme_mode_light">فاتح</string>
+    <string name="theme_mode_amoled">أسود</string>
+    <string name="theme_accent_silver">فضي</string>
+    <string name="theme_accent_blue">أزرق</string>
+    <string name="theme_accent_green">أخضر</string>
+    <string name="theme_accent_amber">عسلي</string>
+    <string name="theme_accent_red">أحمر</string>
+    <string name="theme_preview">معاينة</string>
+    <string name="theme_previewing">بتشوف شكل فترة %1$s</string>
+    <string name="theme_back_to_schedule">ارجع للجدول</string>
+    <string name="theme_duplicate_warning">فترتين بيبدأوا في نفس الوقت. حرّك واحدة منهم.</string>
+    <string name="theme_slot_start">وقت البداية</string>
+    <string name="theme_slot_mode">الثيم</string>
+    <string name="theme_slot_accent">اللون</string>
+    <string name="theme_delete_slot">امسح الفترة</string>
 </resources>

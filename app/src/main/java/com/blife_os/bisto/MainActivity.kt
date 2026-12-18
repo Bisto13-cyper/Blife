@@ -13,8 +13,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import com.blife_os.bisto.ui.BlifeApp
-import com.blife_os.bisto.ui.theme.BlifeTheme
+import com.blife_os.bisto.ui.theme.BlifeThemeHost
 
 class MainActivity : FragmentActivity() {
 
@@ -24,8 +26,11 @@ class MainActivity : FragmentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
+        val app = application as BlifeApplication
+
         setContent {
-            BlifeTheme {
+            val preview by app.themePreview.collectAsState()
+            BlifeThemeHost(preferences = app.preferences, preview = preview) {
                 val context = LocalContext.current
                 val permissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()

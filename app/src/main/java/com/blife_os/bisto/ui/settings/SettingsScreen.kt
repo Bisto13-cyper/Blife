@@ -2,6 +2,7 @@ package com.blife_os.bisto.ui.settings
 
 import android.app.Application
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,13 +28,25 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.blife_os.bisto.BlifeApplication
 import com.blife_os.bisto.R
 import com.blife_os.bisto.core.Feature
+import com.blife_os.bisto.core.ThemeResolution
+import com.blife_os.bisto.data.prefs.Preferences
 import com.blife_os.bisto.ui.components.BlifeTopBar
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = (application as BlifeApplication).preferences
+    private val app = application as BlifeApplication
+
     val features = prefs.features
+    val theme = prefs.theme
+    val preview = app.themePreview
 
     fun toggle(feature: Feature, on: Boolean) = prefs.set(feature, on)
+
+    fun updateTheme(block: (Preferences.ThemeSettings) -> Preferences.ThemeSettings) = prefs.updateTheme(block)
+
+    fun preview(resolution: ThemeResolution) { app.themePreview.value = resolution }
+
+    fun clearPreview() { app.themePreview.value = null }
 }
 
 private data class FeatureCopy(val feature: Feature, val title: Int, val body: Int)
@@ -48,6 +61,8 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = viewModel()
 ) {
     val state by viewModel.features.collectAsStateWithLifecycle()
+    val themeSettings by viewModel.theme.collectAsStateWithLifecycle()
+    val previewing by viewModel.preview.collectAsStateWithLifecycle()
 
     val rows = listOf(
         FeatureCopy(Feature.QUICK_CAPTURE, R.string.feature_quick_capture_title, R.string.feature_quick_capture_body),
@@ -91,6 +106,17 @@ fun SettingsScreen(
                     checked = state[row.feature] ?: row.feature.defaultOn,
                     onChange = { viewModel.toggle(row.feature, it) }
                 )
+            }
+            item {
+                Column {
+                    ThemeSettingsSection(
+                        settings = themeSettings,
+                        previewing = previewing,
+                        onUpdate = { block -> viewModel.updateTheme(block) },
+                        onPreview = { resolution -> viewModel.preview(resolution) },
+                        onClearPreview = { viewModel.clearPreview() }
+                    )
+                }
             }
         }
     }
