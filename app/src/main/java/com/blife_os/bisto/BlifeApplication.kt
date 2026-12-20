@@ -14,6 +14,7 @@ import com.blife_os.bisto.data.repository.SleepRepository
 import com.blife_os.bisto.data.repository.TimeRepository
 import com.blife_os.bisto.data.vault.VaultRepository
 import com.blife_os.bisto.data.repository.SearchRepository
+import com.blife_os.bisto.data.repository.SideRepository
 import com.blife_os.bisto.data.repository.TaskRepository
 import com.blife_os.bisto.notifications.Notifications
 import com.blife_os.bisto.work.ReminderScheduler
@@ -39,6 +40,7 @@ class BlifeApplication : Application() {
     val sleepRepository: SleepRepository by lazy { SleepRepository(database) }
     val moneyRepository: MoneyRepository by lazy { MoneyRepository(database) }
     val backupRepository: BackupRepository by lazy { BackupRepository(database) }
+    val sideRepository: SideRepository by lazy { SideRepository(database) }
 
     override fun onCreate() {
         super.onCreate()

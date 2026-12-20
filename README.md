@@ -1,5 +1,117 @@
 # Blife
 
+## What is in this build (0.14.0: the side bar)
+
+Three lines at the top right of every tab open a side bar with eight rooms:
+
+1. **General settings** - the app-wide screen (feature switches, themes, writing shortcuts). It is a
+   different thing from a tab's own settings, which stay behind that tab's gear.
+2. **Edit profile** - the same picture, emoji, name and line as the profile strip.
+3. **More features** - everything that is not one of the five tabs.
+4. **Roadmap** - an empty page on purpose. He said he would describe it later, so nothing was
+   invented; the entry is in place and ready.
+5. **Memorization** - groups of cards. A card is a thing to memorise with a *required* amount and a
+   *done* amount; the card shows its own percentage and the group shows everything done over
+   everything required. The done number is edited straight on the card.
+6. **Ranking** - groups of rows with a score. Rows are shown in order with their place (`#1`, `#2`,
+   and equal scores share a place). Each row has two collapsed toggles, **Pros** and **Cons**, which
+   open a text box only when tapped, so a row stays one line tall.
+7. **Important** - cards with a title, the thing itself, and an importance percentage with a slider.
+   The list is sorted by importance.
+8. **Debts** - both directions of every debt: what is owed to him, what he owes, the net, and a
+   running total per person. A debt is marked settled with the checkbox. From a person's page in the
+   people book, a debt can be added straight to that person with the direction chosen.
+
+Schema: version 7, migrated from 6 by adding five tables (`mem_groups`, `mem_cards`,
+`rank_groups`, `rank_rows`, `important_cards`, `debts`). Additive only: no existing table changes.
+
+### Honest state of this build
+
+Compiled and unit tested (177 tests). No device or emulator ran it, so nothing here has been seen
+running. The side bar is drawn over the page rather than through a drawer layout, which means the
+scrim and the slide are mine to get right; the slide comes from the right whatever the phone's
+language direction is.
+
+
+## What is in this build (0.13.0: Works, with people and steps)
+
+### The project card, from the outside
+
+- Bigger: a 150 dp cover, the name in a larger weight, the status as a chip, and a line that says
+  how many people are on it.
+- The crew shows as small overlapping circles, three at most, and a `...` circle when there are
+  more, the way a group chat shows its members.
+
+### Inside a project
+
+- **Steps**: a numbered list under the status row. Each step has a square button with the four
+  states a task checkbox has: nothing, correct, wrong, on hold. One tap moves to the next state,
+  and the square carries its colour.
+- **Workers**: a circle floating over the page. Tapping it drops the whole crew down as circles
+  with the name under each one; tapping a circle opens that person's details.
+- **People** section and **Work** section stay as they were, and **Notes** is last.
+
+### The people book
+
+- A person button at the top left of the Works tab opens the book: everyone he knows, with a name,
+  a line about them, a picture, a number, a note and a tag.
+- From a person's page, any project can take them on with one tap, and a project that already has
+  them says so.
+- Adding someone to a project carries their name, picture and tag across, and keeps the link, so
+  their details stay in one place.
+
+Schema: version 6, migrated from 5 by adding the `people` and `project_steps` tables and one
+nullable `personId` column on `project_members`. Nothing is dropped and no row is rewritten.
+
+### Honest state of this build
+
+Compiled and unit tested (170 tests). No device or emulator ran it, so none of this has been seen
+running. The floating workers circle is positioned from the top bar height, which is the kind of
+thing that can land a few pixels off on a phone with a tall status bar.
+
+
+## What is in this build (0.12.0: the sheet is a grid, the notebook formats itself)
+
+### Sheets
+
+- The sheet is a real grid now. Columns scroll sideways together, the header row stays put while
+  the rows move under it, and the row numbers run down the left edge.
+- A new sheet opens with **ten rows**. `Simple` has three plain columns and no header row;
+  `Exames` has five columns (subject, exam, mark, out of, percentage) with the percentage worked
+  out; `Ber` has a label, a value and each row's share of the total.
+- The `+` in the top bar adds a column, and the long bar under the last row adds a row.
+- Hold a row number and drag to move the row; hold a column title and drag to move the column.
+  The row number or column lifts while it is being dragged.
+- On an Exames sheet the **whole row** is tinted by its percentage, not just the number, using the
+  bands set in the sheet's settings.
+- Sheet settings moved off the page and behind the gear in the top bar: title, note, cover picture,
+  colour bands, column names and deleting the sheet all live there.
+- A sheet made in 0.11.1 opens unchanged: old column lists read as plain editable columns, an
+  Exames sheet gains its percentage column on first open, and an empty sheet is given ten rows.
+
+### Ideas and Notes: the editor formats as you type
+
+- There is no toolbar. Typing `1.`, `3.`, `I.`, `•`, `°` or `٭` at the start of a line turns it into
+  a list item with the words pushed in from the margin.
+- Return carries the marker to the next line: a bullet repeats, `3.` becomes `4.`, `IV.` becomes `V.`.
+- Return on an empty item ends the list, so Return twice leaves a plain line.
+- `---` draws one thin long line in place.
+- Both editors are a full page: the title sits in the top bar next to the way out, and the body fills
+  the rest of the screen.
+- Settings now has a **Writing shortcuts** page that lists every one of these and what it does.
+
+### Covers on the shelf
+
+- A sheet cover and a project cover now show on the card in the list, the way a profile picture does,
+  not only inside the sheet or the project.
+
+### Honest state of this build
+
+Compiled and unit tested (167 tests). No device and no emulator ran it, so nothing here has been
+seen running. The riskiest parts on a real phone are the shared horizontal scroll between the frozen
+header and the rows, and the long-press drag thresholds.
+
+
 ## What is in this build (0.11.1: five rooms, notes and works)
 
 The home screen is now five tabs, with a profile strip above them. Nothing from earlier releases

@@ -4,6 +4,9 @@ import com.blife_os.bisto.core.BandColor
 import com.blife_os.bisto.core.ColorBand
 import com.blife_os.bisto.core.SheetCodec
 import com.blife_os.bisto.core.SheetMath
+import com.blife_os.bisto.core.ColumnKind
+import com.blife_os.bisto.core.SheetColumn
+import com.blife_os.bisto.core.SheetGrid
 import com.blife_os.bisto.core.SheetType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -102,8 +105,49 @@ class SheetMathTest {
 
     @Test
     fun `the default columns match the sheet type`() {
-        assertEquals(3, SheetCodec.defaultColumns(SheetType.SIMPLE, "s", "e", "m", "o").size)
-        assertEquals(4, SheetCodec.defaultColumns(SheetType.EXAMES, "s", "e", "m", "o").size)
-        assertEquals(2, SheetCodec.defaultColumns(SheetType.BER, "s", "e", "m", "o").size)
+        assertEquals(3, SheetCodec.defaultColumns(SheetType.SIMPLE, "s", "e", "m", "o", "p").size)
+        assertEquals(5, SheetCodec.defaultColumns(SheetType.EXAMES, "s", "e", "m", "o", "p").size)
+        assertEquals(3, SheetCodec.defaultColumns(SheetType.BER, "s", "e", "m", "o", "p").size)
+    }
+
+    @Test
+    fun `a column survives a round trip with its kind`() {
+        val columns = listOf(
+            SheetColumn("المادة", ColumnKind.TEXT),
+            SheetColumn("الدرجة", ColumnKind.NUMBER),
+            SheetColumn("النسبة", ColumnKind.PERCENT)
+        )
+        assertEquals(columns, SheetCodec.decodeColumns(SheetCodec.encodeColumns(columns)))
+    }
+
+    @Test
+    fun `a column list saved before kinds existed still opens`() {
+        val legacy = SheetCodec.encodeStrings(listOf("one", "two"))
+        assertEquals(listOf("one", "two"), SheetCodec.decodeColumns(legacy).map { it.name })
+        assertEquals(ColumnKind.TEXT, SheetCodec.decodeColumns(legacy).first().kind)
+    }
+
+    @Test
+    fun `moving a row or a column keeps everything`() {
+        assertEquals(listOf("b", "c", "a"), SheetGrid.moved(listOf("a", "b", "c"), 0, 2))
+        assertEquals(listOf("c", "a", "b"), SheetGrid.moved(listOf("a", "b", "c"), 2, 0))
+        assertEquals(listOf("a", "b", "c"), SheetGrid.moved(listOf("a", "b", "c"), 1, 1))
+        assertEquals(listOf("a", "b", "c"), SheetGrid.moved(listOf("a", "b", "c"), 0, 9))
+    }
+
+    @Test
+    fun `a new sheet opens with ten rows of empty cells`() {
+        assertEquals(10, SheetGrid.DEFAULT_ROWS)
+        assertEquals(listOf("", "", ""), SheetGrid.emptyCells(3))
+        assertEquals(listOf("x", "", ""), SheetGrid.fit(listOf("x"), 3))
+        assertEquals(listOf("x", "y"), SheetGrid.fit(listOf("x", "y", "z"), 2))
+    }
+
+    @Test
+    fun `a drag moves one row per row height`() {
+        assertEquals(0, SheetGrid.steps(20f, 40f))
+        assertEquals(1, SheetGrid.steps(45f, 40f))
+        assertEquals(2, SheetGrid.steps(100f, 40f))
+        assertEquals(0, SheetGrid.steps(10f, 0f))
     }
 }

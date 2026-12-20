@@ -28,6 +28,36 @@ data class ProjectMemberEntity(
     val name: String,
     val role: String = "",
     val photoUri: String? = null,
+    /** Set when this worker came from the people book; null for a name typed straight in. */
+    val personId: Long? = null,
+    val position: Int = 0,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+/**
+ * A person he knows, kept once and lent to as many projects as he likes: name, a line about them,
+ * a face, a number, a note and a tag.
+ */
+@Entity(tableName = "people")
+data class PersonEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val name: String,
+    val description: String = "",
+    val photoUri: String? = null,
+    val phone: String = "",
+    val note: String = "",
+    val tag: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+/** One numbered step of a project, with the same four states a task checkbox has. */
+@Entity(tableName = "project_steps", indices = [Index("projectId")])
+data class ProjectStepEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val projectId: Long,
+    val title: String,
+    val state: String = "NONE",
     val position: Int = 0,
     val createdAt: Long = System.currentTimeMillis()
 )

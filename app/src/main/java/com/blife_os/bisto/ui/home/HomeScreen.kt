@@ -16,18 +16,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,6 +51,8 @@ import com.blife_os.bisto.ui.ideas.IdeasTabScreen
 import com.blife_os.bisto.ui.notes.NotesTabScreen
 import com.blife_os.bisto.ui.projects.ProjectsScreen
 import com.blife_os.bisto.ui.sheets.SheetsScreen
+import com.blife_os.bisto.ui.side.SideBar
+import com.blife_os.bisto.ui.side.SideEntry
 import com.blife_os.bisto.ui.today.TodayScreen
 
 /** The five rooms of the app. Everything else stays reachable from the list on the first one. */
@@ -62,9 +69,17 @@ fun HomeScreen(
     onOpenIdea: (Long) -> Unit,
     onOpenSheet: (Long) -> Unit,
     onOpenNote: (Long) -> Unit,
-    onOpenProject: (Long) -> Unit
+    onOpenProject: (Long) -> Unit,
+    onOpenPeople: () -> Unit,
+    onOpenMemorization: () -> Unit,
+    onOpenRanking: () -> Unit,
+    onOpenImportant: () -> Unit,
+    onOpenDebts: () -> Unit,
+    onOpenRoadmap: () -> Unit
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var sideOpen by rememberSaveable { mutableStateOf(false) }
+    var profileOpen by rememberSaveable { mutableStateOf(false) }
     val tabs = HomeTab.entries
 
     Scaffold(
@@ -97,13 +112,14 @@ fun HomeScreen(
     ) { padding ->
         // The outer scaffold owns the status bar and the tab bar, so the screens inside must not
         // pad for those insets a second time.
+        Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
                 .consumeWindowInsets(padding)
         ) {
-            ProfileStrip()
+            ProfileStrip(onMenu = { sideOpen = true }, onProfile = { profileOpen = true })
             Box(modifier = Modifier.weight(1f)) {
                 when (tabs[tab]) {
                     HomeTab.TASKS -> TodayScreen(
@@ -117,10 +133,43 @@ fun HomeScreen(
                     HomeTab.IDEAS -> IdeasTabScreen(onOpenIdea = onOpenIdea)
                     HomeTab.SHEETS -> SheetsScreen(onOpenSheet = onOpenSheet)
                     HomeTab.NOTES -> NotesTabScreen(onOpenNote = onOpenNote)
-                    HomeTab.WORKS -> ProjectsScreen(onBack = null, onOpenProject = onOpenProject)
+                    HomeTab.WORKS -> ProjectsScreen(
+                        onBack = null,
+                        onOpenProject = onOpenProject,
+                        onOpenPeople = onOpenPeople
+                    )
                 }
             }
         }
+        }
+        SideBar(
+            open = sideOpen,
+            onClose = { sideOpen = false },
+            onEntry = { entry ->
+                sideOpen = false
+                when (entry) {
+                    SideEntry.GENERAL -> onOpenSettings()
+                    SideEntry.PROFILE -> profileOpen = true
+                    SideEntry.MORE -> onOpenMore()
+                    SideEntry.ROADMAP -> onOpenRoadmap()
+                    SideEntry.MEMORIZATION -> onOpenMemorization()
+                    SideEntry.RANKING -> onOpenRanking()
+                    SideEntry.IMPORTANT -> onOpenImportant()
+                    SideEntry.DEBTS -> onOpenDebts()
+                }
+            }
+        )
+        }
+
+    if (profileOpen) {
+        val context = LocalContext.current
+        val preferences = (context.applicationContext as BlifeApplication).preferences
+        val profile by preferences.profile.collectAsStateWithLifecycle()
+        ProfileDialog(
+            profile = profile,
+            onDismiss = { profileOpen = false },
+            onSave = { updated -> preferences.updateProfile(updated); profileOpen = false }
+        )
     }
 }
 
@@ -145,16 +194,13 @@ private fun labelFor(tab: HomeTab) = when (tab) {
  * beside it. Tapping it opens the editor; nothing here is shared with anyone.
  */
 @Composable
-private fun ProfileStrip() {
+private fun ProfileStrip(onMenu: () -> Unit, onProfile: () -> Unit) {
     val context = LocalContext.current
     val preferences = (context.applicationContext as BlifeApplication).preferences
     val profile by preferences.profile.collectAsStateWithLifecycle()
-    var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { open = true }
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -162,7 +208,8 @@ private fun ProfileStrip() {
             modifier = Modifier
                 .size(46.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer),
+                .background(MaterialTheme.colorScheme.primaryContainer)
+                .clickable(onClick = onProfile),
             contentAlignment = Alignment.Center
         ) {
             if (profile.avatarUri != null) {
@@ -176,7 +223,7 @@ private fun ProfileStrip() {
             }
         }
         Spacer(Modifier.size(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).clickable(onClick = onProfile)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(text = profile.emoji, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.size(6.dp))
@@ -197,16 +244,12 @@ private fun ProfileStrip() {
                 )
             }
         }
-    }
-
-    if (open) {
-        ProfileDialog(
-            profile = profile,
-            onDismiss = { open = false },
-            onSave = { updated ->
-                preferences.updateProfile(updated)
-                open = false
-            }
-        )
+        IconButton(onClick = onMenu) {
+            Icon(
+                Icons.Filled.Menu,
+                contentDescription = stringResource(R.string.side_title),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }

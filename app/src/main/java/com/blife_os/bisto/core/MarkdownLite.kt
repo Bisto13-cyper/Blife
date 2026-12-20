@@ -89,7 +89,13 @@ object MarkdownLite {
         .replace(Regex("\\s+"), " ")
         .trim()
 
+    private fun isDrawnDivider(line: String): Boolean {
+        val trimmed = line.trim()
+        return trimmed.length >= 3 && trimmed.all { it == '\u2500' }
+    }
+
     private fun isDivider(line: String): Boolean {
+        if (isDrawnDivider(line)) return true
         val trimmed = line.trim()
         return trimmed.length >= 3 && (trimmed.all { it == '-' } || trimmed.all { it == '*' } || trimmed.all { it == '_' })
     }

@@ -10,7 +10,9 @@ import com.blife_os.bisto.data.entity.IdeaEntity
 import com.blife_os.bisto.data.entity.MilestoneEntity
 import com.blife_os.bisto.data.entity.NoteEntity
 import com.blife_os.bisto.data.entity.ProjectEntity
+import com.blife_os.bisto.data.entity.PersonEntity
 import com.blife_os.bisto.data.entity.ProjectMemberEntity
+import com.blife_os.bisto.data.entity.ProjectStepEntity
 import com.blife_os.bisto.data.entity.QuickNoteEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -48,6 +50,9 @@ interface ProjectMemberDao {
     @Query("SELECT * FROM project_members ORDER BY id ASC")
     suspend fun listAll(): List<ProjectMemberEntity>
 
+    @Query("SELECT * FROM project_members ORDER BY projectId ASC, position ASC, id ASC")
+    fun observeAllMembers(): Flow<List<ProjectMemberEntity>>
+
     @Insert
     suspend fun insert(member: ProjectMemberEntity): Long
 
@@ -56,6 +61,47 @@ interface ProjectMemberDao {
 
     @Delete
     suspend fun delete(member: ProjectMemberEntity)
+}
+
+@Dao
+interface PersonDao {
+
+    @Query("SELECT * FROM people ORDER BY name COLLATE NOCASE ASC")
+    fun observeAll(): Flow<List<PersonEntity>>
+
+    @Query("SELECT * FROM people ORDER BY id ASC")
+    suspend fun listAll(): List<PersonEntity>
+
+    @Query("SELECT * FROM people WHERE name LIKE '%' || :query || '%' OR tag LIKE '%' || :query || '%' OR note LIKE '%' || :query || '%' LIMIT 20")
+    suspend fun search(query: String): List<PersonEntity>
+
+    @Insert
+    suspend fun insert(person: PersonEntity): Long
+
+    @Update
+    suspend fun update(person: PersonEntity)
+
+    @Delete
+    suspend fun delete(person: PersonEntity)
+}
+
+@Dao
+interface ProjectStepDao {
+
+    @Query("SELECT * FROM project_steps WHERE projectId = :projectId ORDER BY position ASC, id ASC")
+    fun observeForProject(projectId: Long): Flow<List<ProjectStepEntity>>
+
+    @Query("SELECT * FROM project_steps ORDER BY id ASC")
+    suspend fun listAll(): List<ProjectStepEntity>
+
+    @Insert
+    suspend fun insert(step: ProjectStepEntity): Long
+
+    @Update
+    suspend fun update(step: ProjectStepEntity)
+
+    @Delete
+    suspend fun delete(step: ProjectStepEntity)
 }
 
 @Dao

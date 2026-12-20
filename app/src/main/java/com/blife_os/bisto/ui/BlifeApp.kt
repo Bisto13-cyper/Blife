@@ -10,6 +10,14 @@ import com.blife_os.bisto.ui.blocks.BlocksScreen
 import com.blife_os.bisto.ui.home.HomeScreen
 import com.blife_os.bisto.ui.ideas.IdeaEditorScreen
 import com.blife_os.bisto.ui.notes.NoteEditorScreen
+import com.blife_os.bisto.ui.people.PeopleScreen
+import com.blife_os.bisto.ui.debts.DebtsScreen
+import com.blife_os.bisto.ui.important.ImportantScreen
+import com.blife_os.bisto.ui.memory.MemorizationScreen
+import com.blife_os.bisto.ui.memory.MemGroupScreen
+import com.blife_os.bisto.ui.ranking.RankingScreen
+import com.blife_os.bisto.ui.ranking.RankGroupScreen
+import com.blife_os.bisto.ui.roadmap.RoadmapScreen
 import com.blife_os.bisto.ui.sheets.SheetEditorScreen
 import com.blife_os.bisto.ui.habits.HabitsScreen
 import com.blife_os.bisto.ui.review.ReviewScreen
@@ -52,6 +60,14 @@ object Routes {
     const val SHEET_EDITOR = "sheet/{sheetId}"
     const val IDEA_EDITOR = "idea/{ideaId}"
     const val NOTE_EDITOR = "note/{noteId}"
+    const val PEOPLE = "people"
+    const val MEMORIZATION = "memorization"
+    const val MEM_GROUP = "mem/{groupId}"
+    const val RANKING = "ranking"
+    const val RANK_GROUP = "rank/{groupId}"
+    const val IMPORTANT = "important"
+    const val DEBTS = "debts"
+    const val ROADMAP = "roadmap"
 
     fun taskEditor(taskId: Long): String = "task/$taskId"
 
@@ -62,6 +78,10 @@ object Routes {
     fun idea(ideaId: Long): String = "idea/$ideaId"
 
     fun note(noteId: Long): String = "note/$noteId"
+
+    fun memGroup(groupId: Long): String = "mem/$groupId"
+
+    fun rankGroup(groupId: Long): String = "rank/$groupId"
 }
 
 @Composable
@@ -80,7 +100,13 @@ fun BlifeApp() {
                 onOpenIdea = { id -> navController.navigate(Routes.idea(id)) },
                 onOpenSheet = { id -> navController.navigate(Routes.sheet(id)) },
                 onOpenNote = { id -> navController.navigate(Routes.note(id)) },
-                onOpenProject = { id -> navController.navigate(Routes.project(id)) }
+                onOpenProject = { id -> navController.navigate(Routes.project(id)) },
+                onOpenPeople = { navController.navigate(Routes.PEOPLE) },
+                onOpenMemorization = { navController.navigate(Routes.MEMORIZATION) },
+                onOpenRanking = { navController.navigate(Routes.RANKING) },
+                onOpenImportant = { navController.navigate(Routes.IMPORTANT) },
+                onOpenDebts = { navController.navigate(Routes.DEBTS) },
+                onOpenRoadmap = { navController.navigate(Routes.ROADMAP) }
             )
         }
         composable(
@@ -199,7 +225,8 @@ fun BlifeApp() {
         composable(Routes.PROJECTS) {
             ProjectsScreen(
                 onBack = { navController.popBackStack() },
-                onOpenProject = { id -> navController.navigate(Routes.project(id)) }
+                onOpenProject = { id -> navController.navigate(Routes.project(id)) },
+                onOpenPeople = { navController.navigate(Routes.PEOPLE) }
             )
         }
         composable(
@@ -210,6 +237,48 @@ fun BlifeApp() {
                 projectId = entry.arguments?.getLong("projectId") ?: 0L,
                 onBack = { navController.popBackStack() }
             )
+        }
+        composable(Routes.MEMORIZATION) {
+            MemorizationScreen(
+                onBack = { navController.popBackStack() },
+                onOpenGroup = { id -> navController.navigate(Routes.memGroup(id)) }
+            )
+        }
+        composable(
+            route = Routes.MEM_GROUP,
+            arguments = listOf(navArgument("groupId") { type = NavType.LongType })
+        ) { entry ->
+            MemGroupScreen(
+                groupId = entry.arguments?.getLong("groupId") ?: 0L,
+                onBack = { navController.popBackStack() }
+            )
+        }
+        composable(Routes.RANKING) {
+            RankingScreen(
+                onBack = { navController.popBackStack() },
+                onOpenGroup = { id -> navController.navigate(Routes.rankGroup(id)) }
+            )
+        }
+        composable(
+            route = Routes.RANK_GROUP,
+            arguments = listOf(navArgument("groupId") { type = NavType.LongType })
+        ) { entry ->
+            RankGroupScreen(
+                groupId = entry.arguments?.getLong("groupId") ?: 0L,
+                onBack = { navController.popBackStack() }
+            )
+        }
+        composable(Routes.IMPORTANT) {
+            ImportantScreen(onBack = { navController.popBackStack() })
+        }
+        composable(Routes.DEBTS) {
+            DebtsScreen(onBack = { navController.popBackStack() })
+        }
+        composable(Routes.ROADMAP) {
+            RoadmapScreen(onBack = { navController.popBackStack() })
+        }
+        composable(Routes.PEOPLE) {
+            PeopleScreen(onBack = { navController.popBackStack() })
         }
         composable(Routes.SEARCH) {
             SearchScreen(

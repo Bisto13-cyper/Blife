@@ -10,7 +10,13 @@ import com.blife_os.bisto.data.dao.BudgetDao
 import com.blife_os.bisto.data.dao.ChecklistItemDao
 import com.blife_os.bisto.data.dao.CycleStateDao
 import com.blife_os.bisto.data.dao.CycleStepTaskDao
+import com.blife_os.bisto.data.dao.DebtDao
 import com.blife_os.bisto.data.dao.ExpenseDao
+import com.blife_os.bisto.data.dao.ImportantCardDao
+import com.blife_os.bisto.data.dao.MemCardDao
+import com.blife_os.bisto.data.dao.MemGroupDao
+import com.blife_os.bisto.data.dao.RankGroupDao
+import com.blife_os.bisto.data.dao.RankRowDao
 import com.blife_os.bisto.data.dao.GoalDao
 import com.blife_os.bisto.data.dao.HabitDao
 import com.blife_os.bisto.data.dao.IdeaDao
@@ -18,7 +24,9 @@ import com.blife_os.bisto.data.dao.MilestoneDao
 import com.blife_os.bisto.data.dao.NoteDao
 import com.blife_os.bisto.data.dao.PotDao
 import com.blife_os.bisto.data.dao.ProjectDao
+import com.blife_os.bisto.data.dao.PersonDao
 import com.blife_os.bisto.data.dao.ProjectMemberDao
+import com.blife_os.bisto.data.dao.ProjectStepDao
 import com.blife_os.bisto.data.dao.QuickNoteDao
 import com.blife_os.bisto.data.dao.RecurrenceRuleDao
 import com.blife_os.bisto.data.dao.SheetDao
@@ -32,7 +40,13 @@ import com.blife_os.bisto.data.entity.BudgetEntity
 import com.blife_os.bisto.data.entity.ChecklistItemEntity
 import com.blife_os.bisto.data.entity.CycleStateEntity
 import com.blife_os.bisto.data.entity.CycleStepTaskEntity
+import com.blife_os.bisto.data.entity.DebtEntity
 import com.blife_os.bisto.data.entity.ExpenseEntity
+import com.blife_os.bisto.data.entity.ImportantCardEntity
+import com.blife_os.bisto.data.entity.MemCardEntity
+import com.blife_os.bisto.data.entity.MemGroupEntity
+import com.blife_os.bisto.data.entity.RankGroupEntity
+import com.blife_os.bisto.data.entity.RankRowEntity
 import com.blife_os.bisto.data.entity.GoalEntity
 import com.blife_os.bisto.data.entity.HabitEntity
 import com.blife_os.bisto.data.entity.IdeaEntity
@@ -40,7 +54,9 @@ import com.blife_os.bisto.data.entity.MilestoneEntity
 import com.blife_os.bisto.data.entity.NoteEntity
 import com.blife_os.bisto.data.entity.PotEntity
 import com.blife_os.bisto.data.entity.ProjectEntity
+import com.blife_os.bisto.data.entity.PersonEntity
 import com.blife_os.bisto.data.entity.ProjectMemberEntity
+import com.blife_os.bisto.data.entity.ProjectStepEntity
 import com.blife_os.bisto.data.entity.QuickNoteEntity
 import com.blife_os.bisto.data.entity.RecurrenceRuleEntity
 import com.blife_os.bisto.data.entity.SheetEntity
@@ -77,9 +93,17 @@ import com.blife_os.bisto.data.entity.VaultEntryEntity
         VaultEntryEntity::class,
         SheetEntity::class,
         SheetRowEntity::class,
-        ProjectMemberEntity::class
+        ProjectMemberEntity::class,
+        PersonEntity::class,
+        ProjectStepEntity::class,
+        MemGroupEntity::class,
+        MemCardEntity::class,
+        RankGroupEntity::class,
+        RankRowEntity::class,
+        ImportantCardEntity::class,
+        DebtEntity::class
     ],
-    version = 5,
+    version = 7,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -107,6 +131,14 @@ abstract class BlifeDatabase : RoomDatabase() {
     abstract fun sheetDao(): SheetDao
     abstract fun sheetRowDao(): SheetRowDao
     abstract fun projectMemberDao(): ProjectMemberDao
+    abstract fun personDao(): PersonDao
+    abstract fun projectStepDao(): ProjectStepDao
+    abstract fun memGroupDao(): MemGroupDao
+    abstract fun memCardDao(): MemCardDao
+    abstract fun rankGroupDao(): RankGroupDao
+    abstract fun rankRowDao(): RankRowDao
+    abstract fun importantCardDao(): ImportantCardDao
+    abstract fun debtDao(): DebtDao
 
     companion object {
         const val NAME = "blife.db"

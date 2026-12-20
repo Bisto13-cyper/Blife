@@ -8,7 +8,9 @@ import com.blife_os.bisto.core.model.TaskStatus
 import com.blife_os.bisto.data.BlifeDatabase
 import com.blife_os.bisto.data.entity.NoteEntity
 import com.blife_os.bisto.data.entity.ProjectEntity
+import com.blife_os.bisto.data.entity.PersonEntity
 import com.blife_os.bisto.data.entity.ProjectMemberEntity
+import com.blife_os.bisto.data.entity.ProjectStepEntity
 import com.blife_os.bisto.data.entity.QuickNoteEntity
 import com.blife_os.bisto.data.entity.TaskEntity
 import kotlinx.coroutines.flow.Flow
@@ -108,6 +110,63 @@ class NotesRepository(private val db: BlifeDatabase) {
 
     suspend fun setTaskPhoto(task: TaskEntity, uri: String?) =
         tasks.update(task.copy(photoUri = uri, updatedAt = System.currentTimeMillis()))
+
+    // --- the people book ---
+
+    fun observePeople(): Flow<List<PersonEntity>> = db.personDao().observeAll()
+
+    suspend fun addPerson(name: String, description: String, photoUri: String?, phone: String, note: String, tag: String): Long {
+        if (name.isBlank()) return 0L
+        return db.personDao().insert(
+            PersonEntity(
+                name = name.trim(),
+                description = description.trim(),
+                photoUri = photoUri,
+                phone = phone.trim(),
+                note = note.trim(),
+                tag = tag.trim()
+            )
+        )
+    }
+
+    suspend fun updatePerson(person: PersonEntity) =
+        db.personDao().update(person.copy(updatedAt = System.currentTimeMillis()))
+
+    suspend fun deletePerson(person: PersonEntity) = db.personDao().delete(person)
+
+    fun observeAllMembers(): Flow<List<ProjectMemberEntity>> = db.projectMemberDao().observeAllMembers()
+
+    /** Puts a person from the book on a project, carrying their name and face across. */
+    suspend fun addPersonToProject(projectId: Long, person: PersonEntity): Long {
+        val position = db.projectMemberDao().listAll().count { it.projectId == projectId }
+        return db.projectMemberDao().insert(
+            ProjectMemberEntity(
+                projectId = projectId,
+                name = person.name,
+                role = person.tag,
+                photoUri = person.photoUri,
+                personId = person.id,
+                position = position
+            )
+        )
+    }
+
+    // --- the numbered steps of a project ---
+
+    fun observeSteps(projectId: Long): Flow<List<ProjectStepEntity>> =
+        db.projectStepDao().observeForProject(projectId)
+
+    suspend fun addStep(projectId: Long, title: String): Long {
+        if (title.isBlank()) return 0L
+        val position = db.projectStepDao().listAll().count { it.projectId == projectId }
+        return db.projectStepDao().insert(
+            ProjectStepEntity(projectId = projectId, title = title.trim(), position = position)
+        )
+    }
+
+    suspend fun updateStep(step: ProjectStepEntity) = db.projectStepDao().update(step)
+
+    suspend fun deleteStep(step: ProjectStepEntity) = db.projectStepDao().delete(step)
 
     suspend fun note(id: Long): NoteEntity? = notes.byId(id)
 

@@ -2,6 +2,17 @@ package com.blife_os.bisto.ui.projects
 
 import android.app.Application
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Row
+import com.blife_os.bisto.data.entity.ProjectMemberEntity
+import com.blife_os.bisto.ui.components.AvatarStack
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.filled.Person
+import com.blife_os.bisto.ui.components.UriImage
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -52,6 +63,9 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
     val projects: StateFlow<List<ProjectEntity>> = repository.observeProjects()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val members: StateFlow<List<ProjectMemberEntity>> = repository.observeAllMembers()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     fun create(name: String, description: String, status: ProjectStatus) {
         viewModelScope.launch { repository.createProject(name, description, status) }
     }
@@ -61,9 +75,12 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
 fun ProjectsScreen(
     onBack: (() -> Unit)? = null,
     onOpenProject: (Long) -> Unit,
+    onOpenPeople: () -> Unit = {},
     viewModel: ProjectsViewModel = viewModel()
 ) {
     val projects by viewModel.projects.collectAsStateWithLifecycle()
+    val members by viewModel.members.collectAsStateWithLifecycle()
+    val membersByProject = remember(members) { members.groupBy { it.projectId } }
     var showAdd by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -71,7 +88,15 @@ fun ProjectsScreen(
             BlifeTopBar(
                 title = stringResource(R.string.projects_title),
                 subtitle = stringResource(R.string.projects_subtitle),
-                onBack = onBack
+                onBack = onBack,
+                leading = {
+                    IconButton(onClick = onOpenPeople) {
+                        Icon(
+                            Icons.Filled.Person,
+                            contentDescription = stringResource(R.string.people_title)
+                        )
+                    }
+                }
             )
         },
         floatingActionButton = {
@@ -105,17 +130,40 @@ fun ProjectsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(vertical = 5.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surface)
                             .clickable { onOpenProject(project.id) }
-                            .padding(vertical = 12.dp)
                     ) {
-                        Text(
-                            text = project.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        // The cover he picked shows on the card itself, like a profile picture.
+                        if (project.coverUri != null) {
+                            UriImage(
+                                uri = project.coverUri,
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxWidth().height(150.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = project.name,
+                                style = MaterialTheme.typography.titleLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = statusLabel(project.status),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
                         if (project.description.isNotBlank()) {
-                            Spacer(Modifier.size(2.dp))
+                            Spacer(Modifier.size(4.dp))
                             Text(
                                 text = project.description,
                                 style = MaterialTheme.typography.bodyMedium,
@@ -124,12 +172,21 @@ fun ProjectsScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Spacer(Modifier.size(4.dp))
-                        Text(
-                            text = statusLabel(project.status),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        val crew = membersByProject[project.id].orEmpty()
+                        Spacer(Modifier.size(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            AvatarStack(
+                                names = crew.map { it.name },
+                                photos = crew.map { it.photoUri }
+                            )
+                            Spacer(Modifier.size(10.dp))
+                            Text(
+                                text = stringResource(R.string.project_workers_count, crew.size),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        }
                     }
                 }
             }

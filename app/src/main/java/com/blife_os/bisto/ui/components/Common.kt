@@ -48,6 +48,7 @@ fun BlifeTopBar(
     onBack: (() -> Unit)? = null,
     onSearch: (() -> Unit)? = null,
     onBlocks: (() -> Unit)? = null,
+    leading: @Composable (() -> Unit)? = null,
     extraActions: @Composable RowScope.() -> Unit = {}
 ) {
     TopAppBar(
@@ -68,6 +69,8 @@ fun BlifeTopBar(
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                 }
+            } else if (leading != null) {
+                leading()
             }
         },
         actions = {

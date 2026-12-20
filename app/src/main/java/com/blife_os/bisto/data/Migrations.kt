@@ -90,5 +90,89 @@ object BlifeMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+    /**
+     * 5 -> 6: the people book and the numbered steps of a project. A worker can now point at a
+     * person in the book; workers typed in before keep their own name and photo.
+     */
+    val MIGRATION_5_6 = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `people` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`name` TEXT NOT NULL, " +
+                    "`description` TEXT NOT NULL, " +
+                    "`photoUri` TEXT, " +
+                    "`phone` TEXT NOT NULL, " +
+                    "`note` TEXT NOT NULL, " +
+                    "`tag` TEXT NOT NULL, " +
+                    "`createdAt` INTEGER NOT NULL, " +
+                    "`updatedAt` INTEGER NOT NULL)"
+            )
+            db.execSQL("ALTER TABLE `project_members` ADD COLUMN `personId` INTEGER")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `project_steps` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`projectId` INTEGER NOT NULL, " +
+                    "`title` TEXT NOT NULL, " +
+                    "`state` TEXT NOT NULL, " +
+                    "`position` INTEGER NOT NULL, " +
+                    "`createdAt` INTEGER NOT NULL)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_project_steps_projectId` ON `project_steps` (`projectId`)"
+            )
+        }
+    }
+
+    /**
+     * 6 -> 7: the side bar's own rooms. Five new tables and nothing else: memorisation, rankings,
+     * the important pages, and the debts. Every existing table is untouched.
+     */
+    val MIGRATION_6_7 = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `mem_groups` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`name` TEXT NOT NULL, `note` TEXT NOT NULL, `position` INTEGER NOT NULL, " +
+                    "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)"
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `mem_cards` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `groupId` INTEGER NOT NULL, " +
+                    "`title` TEXT NOT NULL, `required` REAL NOT NULL, `done` REAL NOT NULL, " +
+                    "`position` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)"
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_mem_cards_groupId` ON `mem_cards` (`groupId`)")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `rank_groups` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, " +
+                    "`note` TEXT NOT NULL, `position` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)"
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `rank_rows` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `groupId` INTEGER NOT NULL, " +
+                    "`title` TEXT NOT NULL, `score` REAL NOT NULL, `pros` TEXT NOT NULL, " +
+                    "`cons` TEXT NOT NULL, `position` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)"
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_rank_rows_groupId` ON `rank_rows` (`groupId`)")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `important_cards` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, " +
+                    "`body` TEXT NOT NULL, `weight` REAL NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                    "`updatedAt` INTEGER NOT NULL)"
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `debts` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `personId` INTEGER, " +
+                    "`personName` TEXT NOT NULL, `amountMinor` INTEGER NOT NULL, " +
+                    "`currency` TEXT NOT NULL, `direction` TEXT NOT NULL, `note` TEXT NOT NULL, " +
+                    "`date` TEXT NOT NULL, `settled` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)"
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_debts_personId` ON `debts` (`personId`)")
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(
+        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7
+    )
 }

@@ -1,6 +1,8 @@
 package com.blife_os.bisto.ui.sheets
 
 import androidx.compose.foundation.background
+import com.blife_os.bisto.ui.components.UriImage
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -41,6 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.blife_os.bisto.R
 import com.blife_os.bisto.core.SheetCodec
+import com.blife_os.bisto.core.SheetColumn
 import com.blife_os.bisto.core.SheetMath
 import com.blife_os.bisto.core.SheetType
 import com.blife_os.bisto.data.entity.SheetEntity
@@ -123,8 +126,16 @@ private fun SheetCard(sheet: SheetEntity, onClick: () -> Unit) {
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surface)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
+        // The cover shows on the card in the shelf, not only inside the sheet.
+        if (sheet.coverUri != null) {
+            UriImage(
+                uri = sheet.coverUri,
+                contentDescription = null,
+                modifier = Modifier.fillMaxWidth().height(110.dp)
+            )
+        }
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = sheet.title,
@@ -133,7 +144,7 @@ private fun SheetCard(sheet: SheetEntity, onClick: () -> Unit) {
             )
             AssistChip(onClick = onClick, label = { Text(typeLabel(sheet.type)) })
         }
-        val columns = SheetCodec.decodeStrings(sheet.columnsJson)
+        val columns = SheetCodec.decodeColumns(sheet.columnsJson).map { it.name }
         if (columns.isNotEmpty()) {
             Spacer(Modifier.size(4.dp))
             Text(
@@ -149,6 +160,7 @@ private fun SheetCard(sheet: SheetEntity, onClick: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
         }
     }
 }
@@ -170,7 +182,7 @@ private fun typeDescription(type: SheetType): String = when (type) {
 @Composable
 private fun NewSheetDialog(
     onDismiss: () -> Unit,
-    onCreate: (String, SheetType, List<String>) -> Unit
+    onCreate: (String, SheetType, List<SheetColumn>) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
     var type by remember { mutableStateOf(SheetType.SIMPLE) }
@@ -178,6 +190,7 @@ private fun NewSheetDialog(
     val exam = stringResource(R.string.sheet_exam)
     val score = stringResource(R.string.sheet_score)
     val max = stringResource(R.string.sheet_max)
+    val percent = stringResource(R.string.sheet_percent)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -225,7 +238,7 @@ private fun NewSheetDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    onCreate(title, type, SheetCodec.defaultColumns(type, subject, exam, score, max))
+                    onCreate(title, type, SheetCodec.defaultColumns(type, subject, exam, score, max, percent))
                 },
                 enabled = title.isNotBlank()
             ) { Text(stringResource(R.string.sheet_create)) }

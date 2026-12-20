@@ -3,6 +3,18 @@ package com.blife_os.bisto.ui.settings
 import android.app.Application
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -110,6 +122,9 @@ fun SettingsScreen(
                 )
             }
             item {
+                WritingShortcutsCard()
+            }
+            item {
                 Column {
                     ThemeSettingsSection(
                         settings = themeSettings,
@@ -149,6 +164,77 @@ private fun FeatureSwitch(title: String, body: String, checked: Boolean, onChang
                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                 checkedTrackColor = MaterialTheme.colorScheme.primary
             )
+        )
+    }
+}
+
+/**
+ * The writing shortcuts, listed where he asked for them: in settings, with what each one does.
+ * Nothing here needs a button in the editor, so this page is the manual instead.
+ */
+@Composable
+private fun WritingShortcutsCard() {
+    var open by remember { mutableStateOf(false) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 16.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable { open = true }
+            .padding(16.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.shortcuts_title),
+            style = MaterialTheme.typography.titleMedium
+        )
+        Text(
+            text = stringResource(R.string.shortcuts_body),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(stringResource(R.string.shortcuts_title)) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    ShortcutRow("1.  ", stringResource(R.string.shortcut_number))
+                    ShortcutRow("3.  ", stringResource(R.string.shortcut_number_start))
+                    ShortcutRow("I.  ", stringResource(R.string.shortcut_roman))
+                    ShortcutRow("•  ", stringResource(R.string.shortcut_dot))
+                    ShortcutRow("°  ", stringResource(R.string.shortcut_ring))
+                    ShortcutRow("٭  ", stringResource(R.string.shortcut_star))
+                    ShortcutRow(stringResource(R.string.shortcut_enter_key), stringResource(R.string.shortcut_enter))
+                    ShortcutRow(stringResource(R.string.shortcut_enter_twice_key), stringResource(R.string.shortcut_enter_twice))
+                    ShortcutRow("---", stringResource(R.string.shortcut_divider))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { open = false }) { Text(stringResource(R.string.common_cancel)) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ShortcutRow(key: String, meaning: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = key,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.width(70.dp)
+        )
+        Text(
+            text = meaning,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f)
         )
     }
 }

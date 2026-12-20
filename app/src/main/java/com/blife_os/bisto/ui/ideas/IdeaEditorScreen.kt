@@ -1,59 +1,47 @@
 package com.blife_os.bisto.ui.ideas
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.blife_os.bisto.R
 import com.blife_os.bisto.core.ListFormat
-import com.blife_os.bisto.core.ListStyle
-import com.blife_os.bisto.ui.components.BlifeTopBar
-import com.blife_os.bisto.ui.components.MarkerToolbar
+import com.blife_os.bisto.ui.components.NoteTopBar
 
 /**
- * The notebook editor. The toolbar puts a marker at the front of every line the caret touches,
- * which is the whole point: a list can be dots, open dots, the Arabic star, numbers that start
- * wherever the writer says, or Roman numerals.
+ * The idea editor is the same page as a note: title in the top bar, body on the page, and every
+ * list style reached by typing it rather than by pressing a button.
  */
 @Composable
 fun IdeaEditorScreen(
@@ -63,7 +51,6 @@ fun IdeaEditorScreen(
 ) {
     val idea by viewModel.editing.collectAsStateWithLifecycle()
     var body by remember { mutableStateOf(TextFieldValue("")) }
-    var startNumber by remember { mutableIntStateOf(1) }
     var confirmingDelete by remember { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(false) }
 
@@ -79,19 +66,19 @@ fun IdeaEditorScreen(
     val current = idea
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            BlifeTopBar(
-                title = stringResource(R.string.ideas_editor_title),
-                subtitle = current?.title?.ifBlank { null },
-                onBack = onBack,
-                extraActions = {
-                    IconButton(onClick = { confirmingDelete = true }) {
-                        Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.common_delete))
-                    }
+            NoteTopBar(
+                title = current?.title.orEmpty(),
+                placeholder = stringResource(R.string.ideas_untitled),
+                onTitleChange = { text -> viewModel.edit { it.copy(title = text) } },
+                onBack = onBack
+            ) {
+                IconButton(onClick = { confirmingDelete = true }) {
+                    Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.common_delete))
                 }
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
+            }
+        }
     ) { padding ->
         if (current == null) {
             Box(Modifier.fillMaxSize().padding(padding))
@@ -101,52 +88,34 @@ fun IdeaEditorScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .padding(horizontal = 18.dp)
+                .background(MaterialTheme.colorScheme.background)
         ) {
-            OutlinedTextField(
-                value = current.title,
-                onValueChange = { viewModel.edit { idea -> idea.copy(title = it) } },
-                label = { Text(stringResource(R.string.ideas_title_field)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.size(10.dp))
-            MarkerToolbar(
-                startNumber = startNumber,
-                onStartNumber = { startNumber = it },
-                onMarker = { style ->
-                    val edit = ListFormat.apply(
-                        text = body.text,
-                        selectionStart = body.selection.start,
-                        selectionEnd = body.selection.end,
-                        style = style,
-                        startNumber = startNumber
-                    )
-                    body = TextFieldValue(edit.text, TextRange(edit.selectionStart, edit.selectionEnd))
-                    viewModel.edit { idea -> idea.copy(notes = edit.text) }
-                }
-            )
-            Spacer(Modifier.size(8.dp))
-            OutlinedTextField(
+            BasicTextField(
                 value = body,
                 onValueChange = { value ->
-                    body = value
-                    viewModel.edit { idea -> idea.copy(notes = value.text) }
+                    val edit = ListFormat.autoFormat(body.text, value.text, value.selection.start)
+                    body = if (edit != null) {
+                        TextFieldValue(edit.text, TextRange(edit.selectionStart))
+                    } else {
+                        value
+                    }
+                    if (body.text != current.notes) {
+                        viewModel.edit { it.copy(notes = body.text) }
+                    }
                 },
-                label = { Text(stringResource(R.string.ideas_body_field)) },
-                minLines = 14,
-                maxLines = 40,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-                modifier = Modifier.fillMaxWidth()
+                textStyle = TextStyle(
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 16.sp,
+                    lineHeight = 24.sp
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = ImeAction.Default
+                ),
+                modifier = Modifier.fillMaxWidth().weight(1f)
             )
-            Spacer(Modifier.size(10.dp))
-            Text(
-                text = stringResource(R.string.ideas_marker_hint),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.size(24.dp))
         }
     }
 

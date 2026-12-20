@@ -6,6 +6,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.filled.Person
+import com.blife_os.bisto.ui.components.Avatar
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
@@ -56,7 +68,10 @@ import com.blife_os.bisto.core.MarkdownLite
 import com.blife_os.bisto.core.model.ProjectStatus
 import com.blife_os.bisto.data.entity.NoteEntity
 import com.blife_os.bisto.data.entity.ProjectEntity
+import com.blife_os.bisto.core.StepState
+import com.blife_os.bisto.data.entity.PersonEntity
 import com.blife_os.bisto.data.entity.ProjectMemberEntity
+import com.blife_os.bisto.data.entity.ProjectStepEntity
 import com.blife_os.bisto.data.entity.TaskEntity
 import com.blife_os.bisto.ui.components.BlifeTopBar
 import com.blife_os.bisto.ui.components.SectionHeader
@@ -151,6 +166,25 @@ class ProjectDetailViewModel(application: Application) : AndroidViewModel(applic
     fun setTaskPhoto(task: TaskEntity, uri: String?) {
         viewModelScope.launch { repository.setTaskPhoto(task, uri) }
     }
+
+    val steps: StateFlow<List<ProjectStepEntity>> = projectIdState
+        .flatMapLatest { id -> repository.observeSteps(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val people: StateFlow<List<PersonEntity>> = repository.observePeople()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun addStep(title: String) {
+        viewModelScope.launch { repository.addStep(projectId, title) }
+    }
+
+    fun cycleStep(step: ProjectStepEntity) {
+        viewModelScope.launch { repository.updateStep(step.copy(state = StepState.fromName(step.state).next().name)) }
+    }
+
+    fun deleteStep(step: ProjectStepEntity) {
+        viewModelScope.launch { repository.deleteStep(step) }
+    }
 }
 
 @Composable
@@ -168,6 +202,11 @@ fun ProjectDetailScreen(
     val members by viewModel.members.collectAsStateWithLifecycle()
     val work by viewModel.work.collectAsStateWithLifecycle()
     val pickCover = rememberImagePicker { uri -> viewModel.setCover(uri) }
+    val steps by viewModel.steps.collectAsStateWithLifecycle()
+    val people by viewModel.people.collectAsStateWithLifecycle()
+    var workersOpen by remember { mutableStateOf(false) }
+    var addingStep by remember { mutableStateOf(false) }
+    var workerDetail by remember { mutableStateOf<ProjectMemberEntity?>(null) }
 
     Scaffold(
         topBar = {
@@ -188,6 +227,7 @@ fun ProjectDetailScreen(
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
+        Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
@@ -231,6 +271,29 @@ fun ProjectDetailScreen(
                             label = { Text(statusLabel(status)) }
                         )
                     }
+                }
+            }
+            item {
+                SectionHeader(text = stringResource(R.string.project_steps))
+                if (steps.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.project_steps_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            itemsIndexed(items = steps, key = { _, step -> "step-${step.id}" }) { index, step ->
+                StepRow(
+                    number = index + 1,
+                    step = step,
+                    onCycle = { viewModel.cycleStep(step) },
+                    onDelete = { viewModel.deleteStep(step) }
+                )
+            }
+            item {
+                TextButton(onClick = { addingStep = true }) {
+                    Text(stringResource(R.string.project_step_add))
                 }
             }
             item {
@@ -292,6 +355,48 @@ fun ProjectDetailScreen(
                 }
             }
         }
+            // The workers circle: it floats over the page and drops the whole crew down.
+            SmallFloatingActionButton(
+                onClick = { workersOpen = true },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = padding.calculateTopPadding() + 72.dp, end = 12.dp),
+                containerColor = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Icon(
+                    Icons.Filled.Person,
+                    contentDescription = stringResource(R.string.project_workers),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+
+    if (workersOpen) {
+        WorkersDialog(
+            members = members,
+            people = people,
+            onDismiss = { workersOpen = false },
+            onOpen = { member ->
+                workersOpen = false
+                workerDetail = member
+            }
+        )
+    }
+
+    if (workerDetail != null) {
+        WorkerDetailDialog(
+            member = workerDetail!!,
+            person = people.firstOrNull { it.id == workerDetail?.personId },
+            onDismiss = { workerDetail = null }
+        )
+    }
+
+    if (addingStep) {
+        AddStepDialog(
+            onDismiss = { addingStep = false },
+            onAdd = { title -> viewModel.addStep(title); addingStep = false }
+        )
     }
 
     if (memberDialog) {
@@ -567,6 +672,191 @@ private fun MemberDialog(
         confirmButton = {
             TextButton(onClick = { onSave(name.trim(), role.trim(), photo) }, enabled = name.isNotBlank()) {
                 Text(stringResource(R.string.common_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+        }
+    )
+}
+
+@Composable
+private fun StepRow(
+    number: Int,
+    step: ProjectStepEntity,
+    onCycle: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val state = StepState.fromName(step.state)
+    val (glyph, tint) = when (state) {
+        StepState.NONE -> "" to MaterialTheme.colorScheme.onSurfaceVariant
+        StepState.DONE -> "\u2713" to Color(0xFF4CB782)
+        StepState.WRONG -> "\u2715" to Color(0xFFE4574F)
+        StepState.PAUSED -> "\u2016" to Color(0xFFE7B24B)
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "$number.",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(28.dp)
+        )
+        Text(
+            text = step.title,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f)
+        )
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(tint.copy(alpha = if (state == StepState.NONE) 0.12f else 0.22f))
+                .clickable(onClick = onCycle),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(text = glyph, style = MaterialTheme.typography.titleMedium, color = tint)
+        }
+        IconButton(onClick = onDelete) {
+            Icon(
+                Icons.Filled.Delete,
+                contentDescription = stringResource(R.string.common_delete),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorkersDialog(
+    members: List<ProjectMemberEntity>,
+    people: List<PersonEntity>,
+    onDismiss: () -> Unit,
+    onOpen: (ProjectMemberEntity) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.project_workers)) },
+        text = {
+            if (members.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.project_people_empty),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    modifier = Modifier.height(320.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(items = members, key = { it.id }) { member ->
+                        Column(
+                            modifier = Modifier.clickable { onOpen(member) },
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Avatar(name = member.name, photo = member.photoUri, size = 62)
+                            Spacer(Modifier.size(6.dp))
+                            Text(
+                                text = member.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val person = people.firstOrNull { it.id == member.personId }
+                            if (person?.tag?.isNotBlank() == true) {
+                                Text(
+                                    text = person.tag,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+        }
+    )
+}
+
+@Composable
+private fun WorkerDetailDialog(
+    member: ProjectMemberEntity,
+    person: PersonEntity?,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(member.name) },
+        text = {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(name = member.name, photo = member.photoUri, size = 64)
+                    Spacer(Modifier.size(12.dp))
+                    Column {
+                        if (member.role.isNotBlank()) {
+                            Text(text = member.role, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        if (person?.tag?.isNotBlank() == true) {
+                            Text(
+                                text = person.tag,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+                if (person != null) {
+                    if (person.description.isNotBlank()) {
+                        Spacer(Modifier.size(10.dp))
+                        Text(text = person.description, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (person.phone.isNotBlank()) {
+                        Spacer(Modifier.size(6.dp))
+                        Text(text = person.phone, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (person.note.isNotBlank()) {
+                        Spacer(Modifier.size(6.dp))
+                        Text(
+                            text = person.note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+        }
+    )
+}
+
+@Composable
+private fun AddStepDialog(onDismiss: () -> Unit, onAdd: (String) -> Unit) {
+    var title by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.project_step_add)) },
+        text = {
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = { Text(stringResource(R.string.project_step_title)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onAdd(title) }, enabled = title.isNotBlank()) {
+                Text(stringResource(R.string.common_add))
             }
         },
         dismissButton = {
