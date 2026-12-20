@@ -18,8 +18,11 @@ import com.blife_os.bisto.data.dao.MilestoneDao
 import com.blife_os.bisto.data.dao.NoteDao
 import com.blife_os.bisto.data.dao.PotDao
 import com.blife_os.bisto.data.dao.ProjectDao
+import com.blife_os.bisto.data.dao.ProjectMemberDao
 import com.blife_os.bisto.data.dao.QuickNoteDao
 import com.blife_os.bisto.data.dao.RecurrenceRuleDao
+import com.blife_os.bisto.data.dao.SheetDao
+import com.blife_os.bisto.data.dao.SheetRowDao
 import com.blife_os.bisto.data.dao.SleepLogDao
 import com.blife_os.bisto.data.dao.TaskDao
 import com.blife_os.bisto.data.dao.TimeEntryDao
@@ -37,8 +40,11 @@ import com.blife_os.bisto.data.entity.MilestoneEntity
 import com.blife_os.bisto.data.entity.NoteEntity
 import com.blife_os.bisto.data.entity.PotEntity
 import com.blife_os.bisto.data.entity.ProjectEntity
+import com.blife_os.bisto.data.entity.ProjectMemberEntity
 import com.blife_os.bisto.data.entity.QuickNoteEntity
 import com.blife_os.bisto.data.entity.RecurrenceRuleEntity
+import com.blife_os.bisto.data.entity.SheetEntity
+import com.blife_os.bisto.data.entity.SheetRowEntity
 import com.blife_os.bisto.data.entity.SleepLogEntity
 import com.blife_os.bisto.data.entity.TaskEntity
 import com.blife_os.bisto.data.entity.TimeEntryEntity
@@ -68,9 +74,12 @@ import com.blife_os.bisto.data.entity.VaultEntryEntity
         BudgetEntity::class,
         TimeEntryEntity::class,
         AchievementEntity::class,
-        VaultEntryEntity::class
+        VaultEntryEntity::class,
+        SheetEntity::class,
+        SheetRowEntity::class,
+        ProjectMemberEntity::class
     ],
-    version = 3,
+    version = 5,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -95,6 +104,9 @@ abstract class BlifeDatabase : RoomDatabase() {
     abstract fun timeEntryDao(): TimeEntryDao
     abstract fun achievementDao(): AchievementDao
     abstract fun vaultEntryDao(): VaultEntryDao
+    abstract fun sheetDao(): SheetDao
+    abstract fun sheetRowDao(): SheetRowDao
+    abstract fun projectMemberDao(): ProjectMemberDao
 
     companion object {
         const val NAME = "blife.db"

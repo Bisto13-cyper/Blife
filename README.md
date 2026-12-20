@@ -1,11 +1,62 @@
 # Blife
 
+## What is in this build (0.11.1: five rooms, notes and works)
+
+The home screen is now five tabs, with a profile strip above them. Nothing from earlier releases
+was removed: every screen that used to live in the blocks list is still there, one tap away from
+the list icon on the first tab.
+
+- **Tasks** (tab 1): exactly the Today screen, unchanged: today's tasks, habits and everything
+  rolled over, the one thing, quick capture, review and settings.
+- **Ideas** (tab 2): a notebook. Each idea has a title and a body, and the editor toolbar puts a
+  marker at the front of every selected line: `•`, `°`, `٭`, `1.` numbering that starts at any
+  number the writer types, and Roman numerals `I. II. III.`. Tapping a style again replaces the
+  marker instead of stacking it, and Return inside a list continues the numbering.
+- **Sheets** (tab 3): a shelf of tables, each with a title and an optional cover picture.
+  - `Simple` is a plain table.
+  - `Exames` is an exam tracker: subject, exam name, mark, out of, and a percentage the app works
+    out itself, coloured by the bands set in that sheet's own settings (85+ green, 70+ blue,
+    50+ amber, below that red, all editable).
+  - `Ber` is a running sheet: rows of values, a total at the bottom, and each row's share of that
+    total beside it.
+  - Columns can be added to any sheet. Numbers are read the way a person types them, including
+    Arabic-Indic digits and a comma decimal separator.
+- **Notes** (tab 4): full notes, not the inbox. Title, Markdown body, pin, search as you type,
+  a preview that renders headings, lists, quotes and code, and the same marker toolbar as Ideas.
+- **Works** (tab 5): the projects list, and each project now has a cover picture, a **People**
+  section (name, what they do on it, their photo, tap to edit), and a **Work** section listing the
+  tasks on that project with a picture per job - tap the square to add or remove one.
+- **Profile**: a picture in a circle at the top left, an emoji, a name and one line about you.
+  Tap it to change any of the four. Stored in preferences, never sent anywhere.
+- **Four more pinned accents**: navy, crimson (#B60C26), emerald (#006A4E) and rose (#CD9575),
+  alongside silver, blue, green, amber and red. The accent row scrolls now that there are nine.
+
+Schema: version 4, with a written migration from 3 that only adds the two sheet tables. No existing
+table is touched, so everything already in the app opens exactly as it did.
+
+### Ideas I added on top of the spec
+
+Each one has its own switch in Settings, and with it off the feature is exactly as specified.
+
+- **Exam average** (`SHEET_EXAM_AVERAGE`, on): the average of every exam percentage at the top of an
+  Exames sheet.
+- **Biggest row on Ber** (`SHEET_BER_TOP`, on): the row with the highest value is tinted.
+
+### Honest state of this build
+
+Everything above is compiled and unit tested (157 tests). No device and no emulator ran it, so no
+screen in this release has been seen running; the things most likely to look wrong on a real phone
+are the sheet rows on a narrow screen, the marker toolbar spacing, and the five-tab bar with the
+profile strip above it. A task that is not on a project has no picture field yet: pictures are
+attached from a project's Work list.
+
+
 A personal life OS for Android: one dark, quiet app that tells you what today is, and moves
 what you did not finish to tomorrow by itself.
 
 Kotlin, Jetpack Compose, Room, Material 3, WorkManager. Package `com.blife_os.bisto`.
 
-## What is in this build (0.8.0: every block of the plan)
+## What was in 0.8.0: every block of the plan
 
 - **Today**: today's tasks, habits and everything rolled over, in one screen.
 - **Tasks**: add, edit, complete, skip, delete. Title, notes, date, priority, status, checklist.

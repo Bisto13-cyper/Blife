@@ -10,6 +10,7 @@ import com.blife_os.bisto.data.entity.IdeaEntity
 import com.blife_os.bisto.data.entity.MilestoneEntity
 import com.blife_os.bisto.data.entity.NoteEntity
 import com.blife_os.bisto.data.entity.ProjectEntity
+import com.blife_os.bisto.data.entity.ProjectMemberEntity
 import com.blife_os.bisto.data.entity.QuickNoteEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -36,6 +37,25 @@ interface ProjectDao {
 
     @Delete
     suspend fun delete(project: ProjectEntity)
+}
+
+@Dao
+interface ProjectMemberDao {
+
+    @Query("SELECT * FROM project_members WHERE projectId = :projectId ORDER BY position ASC, id ASC")
+    fun observeForProject(projectId: Long): Flow<List<ProjectMemberEntity>>
+
+    @Query("SELECT * FROM project_members ORDER BY id ASC")
+    suspend fun listAll(): List<ProjectMemberEntity>
+
+    @Insert
+    suspend fun insert(member: ProjectMemberEntity): Long
+
+    @Update
+    suspend fun update(member: ProjectMemberEntity)
+
+    @Delete
+    suspend fun delete(member: ProjectMemberEntity)
 }
 
 @Dao

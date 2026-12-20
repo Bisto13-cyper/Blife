@@ -37,5 +37,58 @@ object BlifeMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+    /** 3 -> 4: the sheets area (Simple, Exames, Ber). New tables only, nothing touched. */
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `sheets` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`title` TEXT NOT NULL, " +
+                    "`type` TEXT NOT NULL, " +
+                    "`coverUri` TEXT, " +
+                    "`columnsJson` TEXT NOT NULL, " +
+                    "`bandsJson` TEXT NOT NULL, " +
+                    "`note` TEXT NOT NULL, " +
+                    "`position` INTEGER NOT NULL, " +
+                    "`createdAt` INTEGER NOT NULL, " +
+                    "`updatedAt` INTEGER NOT NULL)"
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `sheet_rows` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`sheetId` INTEGER NOT NULL, " +
+                    "`position` INTEGER NOT NULL, " +
+                    "`cellsJson` TEXT NOT NULL)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_sheet_rows_sheetId` ON `sheet_rows` (`sheetId`)"
+            )
+        }
+    }
+
+    /**
+     * 4 -> 5: the Works tab grew people and pictures. Two nullable columns on existing tables,
+     * which SQLite adds without rewriting a row, and one new table for the people.
+     */
+    val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `projects` ADD COLUMN `coverUri` TEXT")
+            db.execSQL("ALTER TABLE `tasks` ADD COLUMN `photoUri` TEXT")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `project_members` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`projectId` INTEGER NOT NULL, " +
+                    "`name` TEXT NOT NULL, " +
+                    "`role` TEXT NOT NULL, " +
+                    "`photoUri` TEXT, " +
+                    "`position` INTEGER NOT NULL, " +
+                    "`createdAt` INTEGER NOT NULL)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_project_members_projectId` ON `project_members` (`projectId`)"
+            )
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 }

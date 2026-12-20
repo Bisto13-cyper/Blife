@@ -4,7 +4,7 @@ package com.blife_os.bisto.core
 enum class ThemeMode { DARK, LIGHT, AMOLED }
 
 /** A small, fixed set of accents. Silver is the one the app is built around. */
-enum class AccentChoice { SILVER, BLUE, GREEN, AMBER, RED }
+enum class AccentChoice { SILVER, BLUE, GREEN, AMBER, RED, NAVY, CRIMSON, EMERALD, ROSE }
 
 /**
  * A slot of the day. It starts at [startMinute] and owns everything until the next slot starts,

@@ -59,7 +59,7 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
 
 @Composable
 fun ProjectsScreen(
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
     onOpenProject: (Long) -> Unit,
     viewModel: ProjectsViewModel = viewModel()
 ) {

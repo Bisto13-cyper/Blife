@@ -31,7 +31,18 @@ class Preferences(context: Context) {
     private val _theme = MutableStateFlow(readTheme())
     val theme: StateFlow<ThemeSettings> = _theme.asStateFlow()
 
+    private val _profile = MutableStateFlow(readProfile())
+    val profile: StateFlow<Profile> = _profile.asStateFlow()
+
     data class PinnedTask(val taskId: Long, val day: LocalDate)
+
+    /** The corner of the home screen: a picture, an emoji and one line about him. */
+    data class Profile(
+        val name: String = "",
+        val emoji: String = "\uD83D\uDE3C",
+        val tagline: String = "",
+        val avatarUri: String? = null
+    )
 
     data class ThemeSettings(
         val scheduleEnabled: Boolean = false,
@@ -62,6 +73,16 @@ class Preferences(context: Context) {
         _oneThing.value = null
     }
 
+    fun updateProfile(next: Profile) {
+        prefs.edit()
+            .putString(KEY_PROFILE_NAME, next.name)
+            .putString(KEY_PROFILE_EMOJI, next.emoji)
+            .putString(KEY_PROFILE_TAGLINE, next.tagline)
+            .putString(KEY_PROFILE_AVATAR, next.avatarUri)
+            .apply()
+        _profile.value = next
+    }
+
     fun updateTheme(block: (ThemeSettings) -> ThemeSettings) {
         val next = block(_theme.value)
         prefs.edit()
@@ -76,6 +97,13 @@ class Preferences(context: Context) {
             .apply()
         _theme.value = next
     }
+
+    private fun readProfile(): Profile = Profile(
+        name = prefs.getString(KEY_PROFILE_NAME, "") ?: "",
+        emoji = prefs.getString(KEY_PROFILE_EMOJI, null) ?: "\uD83D\uDE3C",
+        tagline = prefs.getString(KEY_PROFILE_TAGLINE, "") ?: "",
+        avatarUri = prefs.getString(KEY_PROFILE_AVATAR, null)
+    )
 
     private fun readFeatures(): Map<Feature, Boolean> =
         Feature.entries.associateWith { prefs.getBoolean(it.key, it.defaultOn) }
@@ -116,5 +144,9 @@ class Preferences(context: Context) {
         const val KEY_THEME_LATITUDE = "theme_latitude"
         const val KEY_THEME_LONGITUDE = "theme_longitude"
         const val KEY_THEME_DIM = "theme_night_dim"
+        const val KEY_PROFILE_NAME = "profile_name"
+        const val KEY_PROFILE_EMOJI = "profile_emoji"
+        const val KEY_PROFILE_TAGLINE = "profile_tagline"
+        const val KEY_PROFILE_AVATAR = "profile_avatar_uri"
     }
 }

@@ -2,6 +2,8 @@ package com.blife_os.bisto.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,6 +57,10 @@ private fun accentLabel(accent: AccentChoice): Int = when (accent) {
     AccentChoice.GREEN -> R.string.theme_accent_green
     AccentChoice.AMBER -> R.string.theme_accent_amber
     AccentChoice.RED -> R.string.theme_accent_red
+    AccentChoice.NAVY -> R.string.theme_accent_navy
+    AccentChoice.CRIMSON -> R.string.theme_accent_crimson
+    AccentChoice.EMERALD -> R.string.theme_accent_emerald
+    AccentChoice.ROSE -> R.string.theme_accent_rose
 }
 
 /**
@@ -199,7 +205,13 @@ fun ThemeSettingsSection(
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 6.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(bottom = 6.dp)
+        ) {
             AccentChoice.entries.forEach { accent ->
                 Box(
                     modifier = Modifier
@@ -325,7 +337,13 @@ private fun SlotDialog(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(vertical = 8.dp)
+                ) {
                     AccentChoice.entries.forEach { accent ->
                         Box(
                             modifier = Modifier

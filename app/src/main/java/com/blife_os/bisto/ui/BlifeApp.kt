@@ -7,6 +7,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.blife_os.bisto.ui.blocks.BlocksScreen
+import com.blife_os.bisto.ui.home.HomeScreen
+import com.blife_os.bisto.ui.ideas.IdeaEditorScreen
+import com.blife_os.bisto.ui.notes.NoteEditorScreen
+import com.blife_os.bisto.ui.sheets.SheetEditorScreen
 import com.blife_os.bisto.ui.habits.HabitsScreen
 import com.blife_os.bisto.ui.review.ReviewScreen
 import com.blife_os.bisto.ui.search.SearchScreen
@@ -26,6 +30,7 @@ import com.blife_os.bisto.ui.projects.ProjectsScreen
 import com.blife_os.bisto.ui.vault.VaultScreen
 
 object Routes {
+    const val HOME = "home"
     const val TODAY = "today"
     const val BLOCKS = "blocks"
     const val SEARCH = "search"
@@ -44,17 +49,67 @@ object Routes {
     const val INSIGHTS = "insights"
     const val TASK_EDITOR = "task/{taskId}"
     const val SETTINGS = "settings"
+    const val SHEET_EDITOR = "sheet/{sheetId}"
+    const val IDEA_EDITOR = "idea/{ideaId}"
+    const val NOTE_EDITOR = "note/{noteId}"
 
     fun taskEditor(taskId: Long): String = "task/$taskId"
 
     fun project(projectId: Long): String = "project/$projectId"
+
+    fun sheet(sheetId: Long): String = "sheet/$sheetId"
+
+    fun idea(ideaId: Long): String = "idea/$ideaId"
+
+    fun note(noteId: Long): String = "note/$noteId"
 }
 
 @Composable
 fun BlifeApp() {
     val navController = rememberNavController()
 
-    NavHost(navController = navController, startDestination = Routes.TODAY) {
+    NavHost(navController = navController, startDestination = Routes.HOME) {
+        composable(Routes.HOME) {
+            HomeScreen(
+                onAddTask = { navController.navigate(Routes.taskEditor(0L)) },
+                onOpenTask = { id -> navController.navigate(Routes.taskEditor(id)) },
+                onOpenSearch = { navController.navigate(Routes.SEARCH) },
+                onOpenMore = { navController.navigate(Routes.BLOCKS) },
+                onOpenReview = { navController.navigate(Routes.REVIEW) },
+                onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                onOpenIdea = { id -> navController.navigate(Routes.idea(id)) },
+                onOpenSheet = { id -> navController.navigate(Routes.sheet(id)) },
+                onOpenNote = { id -> navController.navigate(Routes.note(id)) },
+                onOpenProject = { id -> navController.navigate(Routes.project(id)) }
+            )
+        }
+        composable(
+            route = Routes.SHEET_EDITOR,
+            arguments = listOf(navArgument("sheetId") { type = NavType.LongType })
+        ) { entry ->
+            SheetEditorScreen(
+                sheetId = entry.arguments?.getLong("sheetId") ?: 0L,
+                onBack = { navController.popBackStack() }
+            )
+        }
+        composable(
+            route = Routes.NOTE_EDITOR,
+            arguments = listOf(navArgument("noteId") { type = NavType.LongType })
+        ) { entry ->
+            NoteEditorScreen(
+                noteId = entry.arguments?.getLong("noteId") ?: 0L,
+                onBack = { navController.popBackStack() }
+            )
+        }
+        composable(
+            route = Routes.IDEA_EDITOR,
+            arguments = listOf(navArgument("ideaId") { type = NavType.LongType })
+        ) { entry ->
+            IdeaEditorScreen(
+                ideaId = entry.arguments?.getLong("ideaId") ?: 0L,
+                onBack = { navController.popBackStack() }
+            )
+        }
         composable(Routes.TODAY) {
             TodayScreen(
                 onAddTask = { navController.navigate(Routes.taskEditor(0L)) },

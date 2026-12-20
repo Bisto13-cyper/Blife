@@ -99,9 +99,9 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
 
 @Composable
 fun InboxScreen(
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
     onOpenSearch: () -> Unit,
-    onOpenProjects: () -> Unit,
+    onOpenProjects: (() -> Unit)? = null,
     viewModel: InboxViewModel = viewModel()
 ) {
     val notes by viewModel.inbox.collectAsStateWithLifecycle()
@@ -124,7 +124,7 @@ fun InboxScreen(
                 onBack = onBack,
                 onSearch = onOpenSearch,
                 extraActions = {
-                    TextButton(onClick = onOpenProjects) {
+                    TextButton(onClick = { onOpenProjects?.invoke() }) {
                         Text(stringResource(R.string.projects_title))
                     }
                 }

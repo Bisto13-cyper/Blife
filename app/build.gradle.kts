@@ -27,8 +27,8 @@ android {
         applicationId = "com.blife_os.bisto"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.10.0"
+        versionCode = 11
+        versionName = "0.11.1"
     }
 
     signingConfigs {

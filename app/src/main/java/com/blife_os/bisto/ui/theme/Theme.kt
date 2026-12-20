@@ -47,6 +47,12 @@ object BlifePalette {
         AccentChoice.GREEN -> Color(0xFF57C88A)
         AccentChoice.AMBER -> Color(0xFFE7B24B)
         AccentChoice.RED -> Color(0xFFFF6B6B)
+        // The four he asked for as pinned themes, kept at their own value rather than tinted:
+        // a navy ground reads as navy, not as blue with the light turned down.
+        AccentChoice.NAVY -> Color(0xFF2E5AA8)
+        AccentChoice.CRIMSON -> Color(0xFFB60C26)
+        AccentChoice.EMERALD -> Color(0xFF006A4E)
+        AccentChoice.ROSE -> Color(0xFFCD9575)
     }
 
     fun accentContainer(choice: AccentChoice, dark: Boolean): Color {

@@ -68,7 +68,9 @@ fun SettingsScreen(
         FeatureCopy(Feature.QUICK_CAPTURE, R.string.feature_quick_capture_title, R.string.feature_quick_capture_body),
         FeatureCopy(Feature.ONE_THING, R.string.feature_one_thing_title, R.string.feature_one_thing_body),
         FeatureCopy(Feature.SMART_SEARCH, R.string.feature_smart_search_title, R.string.feature_smart_search_body),
-        FeatureCopy(Feature.DAY_COPY, R.string.feature_day_copy_title, R.string.feature_day_copy_body)
+        FeatureCopy(Feature.DAY_COPY, R.string.feature_day_copy_title, R.string.feature_day_copy_body),
+        FeatureCopy(Feature.SHEET_EXAM_AVERAGE, R.string.feature_sheet_exam_average_title, R.string.feature_sheet_exam_average_body),
+        FeatureCopy(Feature.SHEET_BER_TOP, R.string.feature_sheet_ber_top_title, R.string.feature_sheet_ber_top_body)
     )
 
     Scaffold(

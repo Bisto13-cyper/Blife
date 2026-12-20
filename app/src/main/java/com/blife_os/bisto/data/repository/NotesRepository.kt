@@ -8,6 +8,7 @@ import com.blife_os.bisto.core.model.TaskStatus
 import com.blife_os.bisto.data.BlifeDatabase
 import com.blife_os.bisto.data.entity.NoteEntity
 import com.blife_os.bisto.data.entity.ProjectEntity
+import com.blife_os.bisto.data.entity.ProjectMemberEntity
 import com.blife_os.bisto.data.entity.QuickNoteEntity
 import com.blife_os.bisto.data.entity.TaskEntity
 import kotlinx.coroutines.flow.Flow
@@ -84,6 +85,29 @@ class NotesRepository(private val db: BlifeDatabase) {
         if (cleanTitle.isBlank()) return 0L
         return notes.insert(NoteEntity(projectId = projectId, title = cleanTitle, bodyMarkdown = body))
     }
+
+    fun observeMembers(projectId: Long): Flow<List<ProjectMemberEntity>> =
+        db.projectMemberDao().observeForProject(projectId)
+
+    fun observeProjectTasks(projectId: Long): Flow<List<TaskEntity>> = tasks.observeForProject(projectId)
+
+    suspend fun addMember(projectId: Long, name: String, role: String, photoUri: String?): Long {
+        if (name.isBlank()) return 0L
+        val position = db.projectMemberDao().listAll().count { it.projectId == projectId }
+        return db.projectMemberDao().insert(
+            ProjectMemberEntity(projectId = projectId, name = name.trim(), role = role.trim(), photoUri = photoUri, position = position)
+        )
+    }
+
+    suspend fun updateMember(member: ProjectMemberEntity) = db.projectMemberDao().update(member)
+
+    suspend fun deleteMember(member: ProjectMemberEntity) = db.projectMemberDao().delete(member)
+
+    suspend fun setProjectCover(project: ProjectEntity, uri: String?) =
+        projects.update(project.copy(coverUri = uri, updatedAt = System.currentTimeMillis()))
+
+    suspend fun setTaskPhoto(task: TaskEntity, uri: String?) =
+        tasks.update(task.copy(photoUri = uri, updatedAt = System.currentTimeMillis()))
 
     suspend fun note(id: Long): NoteEntity? = notes.byId(id)
 

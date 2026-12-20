@@ -15,8 +15,21 @@ data class ProjectEntity(
     val description: String = "",
     val status: ProjectStatus = ProjectStatus.ACTIVE,
     val targetDate: LocalDate? = null,
+    val coverUri: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
+)
+
+/** Someone who works on a project: a name, what they do on it, and a face. */
+@Entity(tableName = "project_members", indices = [Index("projectId")])
+data class ProjectMemberEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val projectId: Long,
+    val name: String,
+    val role: String = "",
+    val photoUri: String? = null,
+    val position: Int = 0,
+    val createdAt: Long = System.currentTimeMillis()
 )
 
 @Entity(tableName = "notes", indices = [Index("projectId")])

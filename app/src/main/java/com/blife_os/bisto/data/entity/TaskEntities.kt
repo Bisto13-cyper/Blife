@@ -29,6 +29,8 @@ data class TaskEntity(
     val reminderAt: Long? = null,
     val reminderFired: Boolean = false,
     val sortOrder: Int = 0,
+    /** A picture of the work itself, for a job on a project. */
+    val photoUri: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )

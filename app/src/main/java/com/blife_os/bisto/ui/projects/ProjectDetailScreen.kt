@@ -1,10 +1,17 @@
 package com.blife_os.bisto.ui.projects
 
 import android.app.Application
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -49,7 +56,15 @@ import com.blife_os.bisto.core.MarkdownLite
 import com.blife_os.bisto.core.model.ProjectStatus
 import com.blife_os.bisto.data.entity.NoteEntity
 import com.blife_os.bisto.data.entity.ProjectEntity
+import com.blife_os.bisto.data.entity.ProjectMemberEntity
+import com.blife_os.bisto.data.entity.TaskEntity
 import com.blife_os.bisto.ui.components.BlifeTopBar
+import com.blife_os.bisto.ui.components.SectionHeader
+import com.blife_os.bisto.ui.components.UriImage
+import com.blife_os.bisto.ui.components.rememberImagePicker
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.IconButton
 import com.blife_os.bisto.ui.components.EmptyState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -104,6 +119,38 @@ class ProjectDetailViewModel(application: Application) : AndroidViewModel(applic
     fun deleteNote(note: NoteEntity) {
         viewModelScope.launch { repository.deleteNote(note) }
     }
+
+    val members: StateFlow<List<ProjectMemberEntity>> = projectIdState
+        .flatMapLatest { id -> repository.observeMembers(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val work: StateFlow<List<TaskEntity>> = projectIdState
+        .flatMapLatest { id -> repository.observeProjectTasks(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun setCover(uri: String?) {
+        val current = _project.value ?: return
+        viewModelScope.launch {
+            repository.setProjectCover(current, uri)
+            _project.value = current.copy(coverUri = uri)
+        }
+    }
+
+    fun addMember(name: String, role: String, photoUri: String?) {
+        viewModelScope.launch { repository.addMember(projectId, name, role, photoUri) }
+    }
+
+    fun updateMember(member: ProjectMemberEntity) {
+        viewModelScope.launch { repository.updateMember(member) }
+    }
+
+    fun deleteMember(member: ProjectMemberEntity) {
+        viewModelScope.launch { repository.deleteMember(member) }
+    }
+
+    fun setTaskPhoto(task: TaskEntity, uri: String?) {
+        viewModelScope.launch { repository.setTaskPhoto(task, uri) }
+    }
 }
 
 @Composable
@@ -117,6 +164,10 @@ fun ProjectDetailScreen(
     val notes by viewModel.notes.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<NoteEntity?>(null) }
     var creating by remember { mutableStateOf(false) }
+    var memberDialog by remember { mutableStateOf(false) }
+    val members by viewModel.members.collectAsStateWithLifecycle()
+    val work by viewModel.work.collectAsStateWithLifecycle()
+    val pickCover = rememberImagePicker { uri -> viewModel.setCover(uri) }
 
     Scaffold(
         topBar = {
@@ -147,6 +198,28 @@ fun ProjectDetailScreen(
             )
         ) {
             item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(150.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.surface),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val cover = project?.coverUri
+                    if (cover != null) {
+                        UriImage(uri = cover, contentDescription = null, modifier = Modifier.fillMaxSize())
+                    }
+                    TextButton(onClick = pickCover) {
+                        Text(
+                            stringResource(
+                                if (cover == null) R.string.project_cover_pick else R.string.project_cover_change
+                            )
+                        )
+                    }
+                }
+            }
+            item {
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -160,6 +233,42 @@ fun ProjectDetailScreen(
                     }
                 }
             }
+            item {
+                SectionHeader(text = stringResource(R.string.project_people))
+                if (members.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.project_people_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            items(items = members, key = { "member-${it.id}" }) { member ->
+                MemberRow(
+                    member = member,
+                    onSave = { viewModel.updateMember(it) },
+                    onDelete = { viewModel.deleteMember(it) }
+                )
+            }
+            item {
+                TextButton(onClick = { memberDialog = true }) {
+                    Text(stringResource(R.string.member_add))
+                }
+            }
+            item {
+                SectionHeader(text = stringResource(R.string.project_work))
+                if (work.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.project_work_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            items(items = work, key = { "task-${it.id}" }) { task ->
+                WorkRow(task = task, onPhoto = { uri -> viewModel.setTaskPhoto(task, uri) })
+            }
+            item { SectionHeader(text = stringResource(R.string.project_notes)) }
             if (notes.isEmpty()) {
                 item {
                     EmptyState(
@@ -183,6 +292,16 @@ fun ProjectDetailScreen(
                 }
             }
         }
+    }
+
+    if (memberDialog) {
+        MemberDialog(
+            onDismiss = { memberDialog = false },
+            onSave = { name, role, photo ->
+                viewModel.addMember(name, role, photo)
+                memberDialog = false
+            }
+        )
     }
 
     if (creating || editing != null) {
@@ -307,4 +426,151 @@ fun MarkdownText(markdown: String, maxLines: Int = Int.MAX_VALUE) {
             }
         }
     }
+}
+
+@Composable
+private fun MemberRow(
+    member: ProjectMemberEntity,
+    onSave: (ProjectMemberEntity) -> Unit,
+    onDelete: (ProjectMemberEntity) -> Unit
+) {
+    var editing by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier.size(40.dp).clip(CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (member.photoUri != null) {
+                UriImage(
+                    uri = member.photoUri,
+                    contentDescription = null,
+                    modifier = Modifier.size(40.dp).clip(CircleShape)
+                )
+            } else {
+                Text(text = member.name.take(1).uppercase(), style = MaterialTheme.typography.titleSmall)
+            }
+        }
+        Spacer(Modifier.size(10.dp))
+        Column(modifier = Modifier.weight(1f).clickable { editing = true }) {
+            Text(text = member.name, style = MaterialTheme.typography.bodyLarge)
+            if (member.role.isNotBlank()) {
+                Text(
+                    text = member.role,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        IconButton(onClick = { onDelete(member) }) {
+            Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.common_delete))
+        }
+    }
+    if (editing) {
+        MemberDialog(
+            initial = member,
+            onDismiss = { editing = false },
+            onSave = { name, role, photo ->
+                onSave(member.copy(name = name, role = role, photoUri = photo))
+                editing = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun WorkRow(task: TaskEntity, onPhoto: (String?) -> Unit) {
+    val pick = rememberImagePicker { uri -> onPhoto(uri) }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (task.photoUri != null) {
+                UriImage(
+                    uri = task.photoUri,
+                    contentDescription = null,
+                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
+                )
+            } else {
+                TextButton(onClick = pick) { Text("+") }
+            }
+        }
+        Spacer(Modifier.size(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = task.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+            Text(
+                text = task.status.name.lowercase().replace('_', ' '),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (task.photoUri != null) {
+            IconButton(onClick = { onPhoto(null) }) {
+                Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.common_delete))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MemberDialog(
+    initial: ProjectMemberEntity? = null,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String?) -> Unit
+) {
+    var name by remember { mutableStateOf(initial?.name.orEmpty()) }
+    var role by remember { mutableStateOf(initial?.role.orEmpty()) }
+    var photo by remember { mutableStateOf(initial?.photoUri) }
+    val pick = rememberImagePicker { uri -> photo = uri }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.member_add)) },
+        text = {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier.size(48.dp).clip(CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (photo != null) {
+                            UriImage(uri = photo, contentDescription = null, modifier = Modifier.size(48.dp).clip(CircleShape))
+                        } else {
+                            Text(text = name.take(1).uppercase().ifBlank { "?" }, style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                    Spacer(Modifier.size(10.dp))
+                    TextButton(onClick = pick) { Text(stringResource(R.string.member_photo)) }
+                }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.member_name)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = role,
+                    onValueChange = { role = it },
+                    label = { Text(stringResource(R.string.member_role)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(name.trim(), role.trim(), photo) }, enabled = name.isNotBlank()) {
+                Text(stringResource(R.string.common_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+        }
+    )
 }
