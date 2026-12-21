@@ -66,6 +66,7 @@ class MainActivity : FragmentActivity() {
                 androidx.compose.foundation.layout.Box(
                     modifier = androidx.compose.ui.Modifier
                         .fillMaxSize()
+                        .background(com.blife_os.bisto.ui.theme.BlifePalette.groundColor(isDark, scheme.background == androidx.compose.ui.graphics.Color.Black))
                         .background(page)
                 ) {
                     BlifeApp()

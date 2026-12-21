@@ -42,7 +42,23 @@ class Preferences(context: Context) {
     private val _petCorner = MutableStateFlow(readPetCorner())
     val petCorner: StateFlow<PetCorner> = _petCorner.asStateFlow()
 
+    private val _notesPage = MutableStateFlow(readPage(KEY_NOTES_PAGE, PageStyle()))
+    val notesPage: StateFlow<PageStyle> = _notesPage.asStateFlow()
+
+    private val _ideasPage = MutableStateFlow(readPage(KEY_IDEAS_PAGE, PageStyle()))
+    val ideasPage: StateFlow<PageStyle> = _ideasPage.asStateFlow()
+
     data class PinnedTask(val taskId: Long, val day: LocalDate)
+
+    /**
+     * How a new page of the notebook opens: the text colour, the text size, and which colours the
+     * palette offers once words are selected. Every note and every idea can override it for itself.
+     */
+    data class PageStyle(
+        val ink: String = "auto",
+        val fontSp: Float = 16f,
+        val palette: List<String> = listOf("r", "g", "b", "y", "p", "o", "k", "t", "w")
+    )
 
     /** The corner of the home screen: a picture, an emoji and one line about him. */
     data class Profile(
@@ -84,6 +100,32 @@ class Preferences(context: Context) {
     fun setPet(pet: PetChoice) {
         prefs.edit().putString(KEY_PET, pet.name).apply()
         _pet.value = pet
+    }
+
+    fun updateNotesPage(block: (PageStyle) -> PageStyle) {
+        writePage(KEY_NOTES_PAGE, block(_notesPage.value))
+        _notesPage.value = readPage(KEY_NOTES_PAGE, PageStyle())
+    }
+
+    fun updateIdeasPage(block: (PageStyle) -> PageStyle) {
+        writePage(KEY_IDEAS_PAGE, block(_ideasPage.value))
+        _ideasPage.value = readPage(KEY_IDEAS_PAGE, PageStyle())
+    }
+
+    private fun writePage(key: String, style: PageStyle) {
+        prefs.edit()
+            .putString("${key}_ink", style.ink)
+            .putFloat("${key}_font", style.fontSp)
+            .putString("${key}_palette", style.palette.joinToString(","))
+            .apply()
+    }
+
+    private fun readPage(key: String, fallback: PageStyle): PageStyle {
+        val ink = prefs.getString("${key}_ink", fallback.ink) ?: fallback.ink
+        val font = prefs.getFloat("${key}_font", fallback.fontSp)
+        val palette = prefs.getString("${key}_palette", fallback.palette.joinToString(","))
+            ?.split(",")?.filter { it.isNotBlank() } ?: fallback.palette
+        return PageStyle(ink, font, palette)
     }
 
     fun setPetCorner(corner: PetCorner) {
@@ -166,6 +208,8 @@ class Preferences(context: Context) {
         const val KEY_THEME_SLOTS = "theme_slots"
         const val KEY_THEME_PINNED_MODE = "theme_pinned_mode"
         const val KEY_THEME_PINNED_ACCENT = "theme_pinned_accent"
+        const val KEY_NOTES_PAGE = "notes_page"
+        const val KEY_IDEAS_PAGE = "ideas_page"
         const val KEY_THEME_SUN = "theme_follow_sun"
         const val KEY_THEME_LATITUDE = "theme_latitude"
         const val KEY_THEME_LONGITUDE = "theme_longitude"

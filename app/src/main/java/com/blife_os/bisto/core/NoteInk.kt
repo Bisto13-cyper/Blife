@@ -5,13 +5,16 @@ package com.blife_os.bisto.core
  * coloured stretch is written as `[[r]]these words[[/]]`, and the editor hides the markers while
  * you write so all you see is coloured words.
  */
-enum class NoteInk(val key: String) {
-    RED("r"),
-    GREEN("g"),
-    BLUE("b"),
-    AMBER("y"),
-    PURPLE("p"),
-    ORANGE("o");
+enum class NoteInk(val key: String, val argb: Long) {
+    RED("r", 0xFFE4574FL),
+    GREEN("g", 0xFF4CB782L),
+    BLUE("b", 0xFF5B8DEFL),
+    AMBER("y", 0xFFE7B24BL),
+    PURPLE("p", 0xFF9B7BE0L),
+    ORANGE("o", 0xFFE8863CL),
+    PINK("k", 0xFFF07EA8L),
+    TEAL("t", 0xFF35C7C0L),
+    WHITE("w", 0xFFFFFFFFL);
 
     companion object {
         fun fromKey(key: String): NoteInk? = entries.firstOrNull { it.key == key }
@@ -29,7 +32,7 @@ data class InkRun(
 
 object NoteInkMarkup {
 
-    private val pattern = Regex("\\[\\[([rgbypo])]](.*?)\\[\\[/]]", RegexOption.DOT_MATCHES_ALL)
+    private val pattern = Regex("\\[\\[([rgbypoktw])]](.*?)\\[\\[/]]", RegexOption.DOT_MATCHES_ALL)
 
     fun runs(text: String): List<InkRun> = pattern.findAll(text).mapNotNull { match ->
         val ink = NoteInk.fromKey(match.groupValues[1]) ?: return@mapNotNull null

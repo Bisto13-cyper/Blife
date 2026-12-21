@@ -36,6 +36,22 @@ object SheetMath {
         return score / max * 100.0
     }
 
+    /** True when a mark is above the maximum it is out of. */
+    fun overMaximum(score: Double?, max: Double?): Boolean {
+        if (score == null || max == null) return false
+        return max > 0.0 && score > max
+    }
+
+    /**
+     * The mark to keep. With [restrict] on, an Exams sheet refuses anything above the maximum
+     * instead of showing 1000 out of 100 as 1000%; with it off, the number is kept as typed,
+     * because a bonus mark is a real thing.
+     */
+    fun acceptMark(score: Double?, max: Double?, restrict: Boolean): Double? {
+        if (score == null) return null
+        return if (restrict && overMaximum(score, max)) null else score
+    }
+
     /** The band a percentage falls in. Bands are sorted high to low, so the first match wins. */
     fun band(percent: Double?, bands: List<ColorBand>): BandColor? {
         if (percent == null) return null

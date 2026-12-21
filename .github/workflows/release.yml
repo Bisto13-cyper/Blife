@@ -1,16 +1,16 @@
 name: Release APK
 
-# Runs on a version tag (v1, v1.2.0, ...) or by hand.
-# Signed when the four secrets below exist; otherwise it builds an unsigned release APK
-# and says so in the run summary. No keystore is ever committed.
+# Runs on a version tag (v0.18.1, v1.0, ...) or by hand. It always needs its own release key:
+# without it the job stops before building anything, because a release signed with a borrowed or
+# debug key cannot be updated later and cannot be trusted by anyone who installs it.
 #
-# Secrets (Settings -> Secrets and variables -> Actions):
-#   BLIFE_KEYSTORE_BASE64    base64 of your .jks file
-#   BLIFE_KEYSTORE_PASSWORD  keystore password
-#   BLIFE_KEY_ALIAS          key alias
-#   BLIFE_KEY_PASSWORD       key password
+# Repository secrets used here:
+#   RELEASE_KEYSTORE_BASE64    base64 of the release .jks
+#   RELEASE_KEYSTORE_PASSWORD  keystore password
+#   RELEASE_KEY_ALIAS          key alias inside that keystore
+#   RELEASE_KEY_PASSWORD       key password
 #
-# To make the base64: base64 -w 0 blife-release.jks > keystore.b64
+# To make the base64: base64 -w 0 blife-release.jks > release.b64
 
 on:
   push:
@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: release-${{ github.workflow }}-${{ github.ref }}
@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   release:
-    name: Assemble release
+    name: Assemble and publish release
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -63,56 +63,75 @@ jobs:
           fi
           echo "after:"
           ls "$ANDROID_HOME/platforms" || true
-          ls "$ANDROID_HOME/build-tools" || true
 
-      - name: Check whether signing secrets are present
-        id: signing
+      - name: Check the release secrets
         env:
-          KEYSTORE_BASE64: ${{ secrets.BLIFE_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.BLIFE_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.BLIFE_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.BLIFE_KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "available=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Signing secrets are missing (BLIFE_KEYSTORE_BASE64, BLIFE_KEYSTORE_PASSWORD, BLIFE_KEY_ALIAS, BLIFE_KEY_PASSWORD). Building an unsigned release APK."
+          missing=""
+          [ -z "$KEYSTORE_BASE64" ] && missing="$missing RELEASE_KEYSTORE_BASE64"
+          [ -z "$KEYSTORE_PASSWORD" ] && missing="$missing RELEASE_KEYSTORE_PASSWORD"
+          [ -z "$KEY_ALIAS" ] && missing="$missing RELEASE_KEY_ALIAS"
+          [ -z "$KEY_PASSWORD" ] && missing="$missing RELEASE_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing. A release is never built without its own signing key."
+            exit 1
           fi
+          echo "All four release secrets are present." >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Decode the keystore
-        if: steps.signing.outputs.available == 'true'
+      - name: Unpack the release keystore
         env:
-          KEYSTORE_BASE64: ${{ secrets.BLIFE_KEYSTORE_BASE64 }}
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/blife-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/blife-release.jks"
           test -s "$RUNNER_TEMP/blife-release.jks"
 
-      - name: Assemble signed release
-        if: steps.signing.outputs.available == 'true'
+      - name: Assemble the signed release
         env:
-          BLIFE_STORE_FILE: ${{ runner.temp }}/blife-release.jks
-          BLIFE_STORE_PASSWORD: ${{ secrets.BLIFE_KEYSTORE_PASSWORD }}
-          BLIFE_KEY_ALIAS: ${{ secrets.BLIFE_KEY_ALIAS }}
-          BLIFE_KEY_PASSWORD: ${{ secrets.BLIFE_KEY_PASSWORD }}
+          RELEASE_STORE_FILE: ${{ runner.temp }}/blife-release.jks
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: ./gradlew assembleRelease --stacktrace --console=plain
 
-      - name: Assemble unsigned release
-        if: steps.signing.outputs.available != 'true'
-        run: ./gradlew assembleRelease --stacktrace --console=plain
+      - name: Verify the APK and name it after its version
+        id: apk
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          "$ANDROID_HOME"/build-tools/35.0.0/apksigner verify --print-certs "$APK" | head -5
+          "$ANDROID_HOME"/build-tools/35.0.0/aapt2 dump badging "$APK" | head -1
+          # The version is read from the APK itself, because the release line has its own number
+          # (0.1, 0.2, ...) while the debug line continues at 0.18.0.
+          VERSION=$("$ANDROID_HOME"/build-tools/35.0.0/aapt2 dump badging "$APK" \
+            | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)
+          NAMED="app/build/outputs/apk/release/blife-${VERSION}-release.apk"
+          cp "$APK" "$NAMED"
+          echo "path=$NAMED" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Upload the release APK
+      - name: Upload the release APK as an artifact
         uses: actions/upload-artifact@v7
         with:
-          name: blife-release-${{ github.ref_name }}-${{ github.run_number }}
-          path: app/build/outputs/apk/release/*.apk
+          name: blife-release-${{ steps.apk.outputs.version }}-${{ github.run_number }}
+          path: ${{ steps.apk.outputs.path }}
           if-no-files-found: error
           retention-days: 90
 
-      - name: Summarise
+      - name: Publish it on GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "${{ steps.signing.outputs.available }}" = "true" ]; then
-            echo "Built a **signed** release APK." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "Built an **unsigned** release APK: the signing secrets are not configured." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          gh release create "${GITHUB_REF_NAME}" \
+            "${{ steps.apk.outputs.path }}" \
+            --title "Blife ${GITHUB_REF_NAME}" \
+            --notes "Signed release build of Blife, version ${{ steps.apk.outputs.version }}. Installs next to the debug build (com.blife_os.bisto vs com.blife_os.bisto.debug)." \
+            --verify-tag
+
+      - name: Remove the unpacked keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/blife-release.jks"

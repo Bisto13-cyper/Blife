@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
@@ -52,6 +53,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     val features = prefs.features
     val theme = prefs.theme
     val preview = app.themePreview
+    val notesPage = prefs.notesPage
+    val ideasPage = prefs.ideasPage
+
+    fun updateNotesPage(block: (Preferences.PageStyle) -> Preferences.PageStyle) = prefs.updateNotesPage(block)
+
+    fun updateIdeasPage(block: (Preferences.PageStyle) -> Preferences.PageStyle) = prefs.updateIdeasPage(block)
 
     fun toggle(feature: Feature, on: Boolean) = prefs.set(feature, on)
 
@@ -76,6 +83,10 @@ fun SettingsScreen(
     val state by viewModel.features.collectAsStateWithLifecycle()
     val themeSettings by viewModel.theme.collectAsStateWithLifecycle()
     val previewing by viewModel.preview.collectAsStateWithLifecycle()
+    val notesPage by viewModel.notesPage.collectAsStateWithLifecycle()
+    val ideasPage by viewModel.ideasPage.collectAsStateWithLifecycle()
+    // The colours on offer are measured against the ground this screen is actually drawn on.
+    val ground = MaterialTheme.colorScheme.background.toArgb().toLong() and 0xFFFFFFFFL
 
     val rows = listOf(
         FeatureCopy(Feature.QUICK_CAPTURE, R.string.feature_quick_capture_title, R.string.feature_quick_capture_body),
@@ -120,6 +131,22 @@ fun SettingsScreen(
                     body = stringResource(row.body),
                     checked = state[row.feature] ?: row.feature.defaultOn,
                     onChange = { viewModel.toggle(row.feature, it) }
+                )
+            }
+            item {
+                PageStyleSection(
+                    title = stringResource(R.string.settings_notes_page),
+                    style = notesPage,
+                    ground = ground,
+                    onUpdate = { block -> viewModel.updateNotesPage(block) }
+                )
+            }
+            item {
+                PageStyleSection(
+                    title = stringResource(R.string.settings_ideas_page),
+                    style = ideasPage,
+                    ground = ground,
+                    onUpdate = { block -> viewModel.updateIdeasPage(block) }
                 )
             }
             item {

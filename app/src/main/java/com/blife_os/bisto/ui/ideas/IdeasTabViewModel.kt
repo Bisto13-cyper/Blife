@@ -15,6 +15,10 @@ import kotlinx.coroutines.launch
 class IdeasTabViewModel(application: Application) : AndroidViewModel(application) {
 
     private val db = (application as BlifeApplication).database
+    private val prefs = (application as BlifeApplication).preferences
+
+    /** How a new page of this tab opens; every page can still override it for itself. */
+    val pageStyle = prefs.ideasPage
 
     val ideas: StateFlow<List<IdeaEntity>> = db.ideaDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

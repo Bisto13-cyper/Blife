@@ -69,6 +69,10 @@ data class NoteEntity(
     val title: String,
     val bodyMarkdown: String = "",
     val pinned: Boolean = false,
+    /** Empty means "follow the Notes tab default"; otherwise a [com.blife_os.bisto.core.TextInk] key. */
+    val ink: String = "",
+    /** Zero means "follow the Notes tab default". */
+    val fontSp: Float = 0f,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )
@@ -88,6 +92,10 @@ data class IdeaEntity(
     val title: String,
     val notes: String = "",
     val status: IdeaStatus = IdeaStatus.IDEA,
+    /** Empty means "follow the Ideas tab default"; otherwise a [com.blife_os.bisto.core.TextInk] key. */
+    val ink: String = "",
+    /** Zero means "follow the Ideas tab default". */
+    val fontSp: Float = 0f,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )

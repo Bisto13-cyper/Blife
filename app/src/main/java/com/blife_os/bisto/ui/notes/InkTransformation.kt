@@ -9,20 +9,18 @@ import androidx.compose.ui.text.input.VisualTransformation
 import com.blife_os.bisto.core.NoteInk
 import com.blife_os.bisto.core.NoteInkMarkup
 
-fun inkColor(ink: NoteInk): Color = when (ink) {
-    NoteInk.RED -> Color(0xFFE4574F)
-    NoteInk.GREEN -> Color(0xFF4CB782)
-    NoteInk.BLUE -> Color(0xFF5B8DEF)
-    NoteInk.AMBER -> Color(0xFFE7B24B)
-    NoteInk.PURPLE -> Color(0xFF9B7BE0)
-    NoteInk.ORANGE -> Color(0xFFE8863C)
-}
+/**
+ * The colour a coloured word is drawn in. It is lifted towards black or white until it can be seen
+ * on the page's own ground, so the same note stays readable in the dark theme and in the light one.
+ */
+fun inkColor(ink: NoteInk, ground: Long = 0xFF0A0B0DL): Color =
+    Color(com.blife_os.bisto.core.Contrast.adjust(ink.argb, ground))
 
 /**
  * Hides the colour markers while writing and paints the words between them, so a note reads as
  * coloured text rather than as markup. The caret mapping keeps typing in the right place.
  */
-class InkVisualTransformation : VisualTransformation {
+class InkVisualTransformation(private val ground: Long = 0xFF0A0B0DL) : VisualTransformation {
 
     override fun filter(text: AnnotatedString): TransformedText {
         val source = text.text
@@ -45,7 +43,7 @@ class InkVisualTransformation : VisualTransformation {
             if (run != null && i == run.contentEnd) {
                 for (k in run.contentEnd until run.markerEnd) origToVis[k] = vi
                 spans += AnnotatedString.Range(
-                    SpanStyle(color = inkColor(run.ink)),
+                    SpanStyle(color = inkColor(run.ink, ground)),
                     (vi - (run.contentEnd - run.contentStart)).coerceAtLeast(0),
                     vi,
                     ""

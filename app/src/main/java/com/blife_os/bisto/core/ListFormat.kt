@@ -182,7 +182,85 @@ object ListFormat {
         }
         val insertion = nextPrefix
         val newText = text.substring(0, caret) + insertion + text.substring(caret)
-        return TextEdit(newText, caret + insertion.length, caret + insertion.length)
+        val newCaret = caret + insertion.length
+        // A line added in the middle of a numbered list renumbers the rest of it. Without this,
+        // going back to item 1 and pressing Return produced 1 2 2 3 instead of 1 2 3 4.
+        return renumber(newText, newCaret) ?: TextEdit(newText, newCaret, newCaret)
+    }
+
+    private data class MarkerInfo(val roman: Boolean, val value: Int, val length: Int)
+
+    private fun markerAt(line: String): MarkerInfo? {
+        val match = existingMarker.find(line) ?: return null
+        val token = match.value.trim()
+        if (token.isEmpty()) return null
+        val last = token.last()
+        if (last != '.' && last != ')') return null
+        val core = token.dropLast(1)
+        val decimal = core.toIntOrNull()
+        if (decimal != null) return MarkerInfo(false, decimal, match.value.length)
+        val roman = romanValue(core) ?: return null
+        return MarkerInfo(true, roman, match.value.length)
+    }
+
+    /**
+     * Rewrites the numbers of the run of list lines around [caret], counting on from the run's own
+     * first number. Bullets are left alone, and so is a line that is not in a list at all.
+     */
+    fun renumber(text: String, caret: Int): TextEdit? {
+        val caretAt = caret.coerceIn(0, text.length)
+        val starts = mutableListOf<Int>()
+        val ends = mutableListOf<Int>()
+        var index = 0
+        while (true) {
+            val end = lineEnd(text, index)
+            starts += index
+            ends += end
+            if (end >= text.length) break
+            index = end + 1
+        }
+        // A caret sitting on a newline belongs to the line it just ended.
+        val caretLine = starts.indices.lastOrNull { starts[it] <= caretAt } ?: 0
+        val marker = markerAt(text.substring(starts[caretLine], ends[caretLine])) ?: return null
+
+        var top = caretLine
+        while (top > 0) {
+            val previous = markerAt(text.substring(starts[top - 1], ends[top - 1])) ?: break
+            if (previous.roman != marker.roman) break
+            top -= 1
+        }
+        var bottom = caretLine
+        while (bottom < starts.size - 1) {
+            val next = markerAt(text.substring(starts[bottom + 1], ends[bottom + 1])) ?: break
+            if (next.roman != marker.roman) break
+            bottom += 1
+        }
+        if (top == bottom) return null
+
+        val startNumber = markerAt(text.substring(starts[top], ends[top]))?.value ?: 1
+        val builder = StringBuilder()
+        var newCaret = caretAt
+        for (line in starts.indices) {
+            if (line > 0) builder.append('\n')
+            val lineStartAt = builder.length
+            val body = text.substring(starts[line], ends[line])
+            if (line < top || line > bottom) {
+                builder.append(body)
+                continue
+            }
+            val old = markerAt(body) ?: continue
+            val number = startNumber + (line - top)
+            val written = if (old.roman) "${roman(number)}.$GAP" else "$number.$GAP"
+            builder.append(written).append(body.substring(old.length))
+            if (line == caretLine) {
+                val offsetInLine = caretAt - starts[line]
+                newCaret = lineStartAt + (offsetInLine - old.length + written.length)
+                    .coerceIn(0, written.length + body.length - old.length)
+            }
+        }
+        val next = builder.toString()
+        if (next == text) return null
+        return TextEdit(next, newCaret, newCaret)
     }
 
     private fun onTyped(text: String, caret: Int): TextEdit? {

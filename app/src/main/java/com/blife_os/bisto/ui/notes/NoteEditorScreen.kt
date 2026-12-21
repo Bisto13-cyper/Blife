@@ -1,20 +1,17 @@
 package com.blife_os.bisto.ui.notes
 
-import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Star
@@ -31,9 +28,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -48,12 +47,19 @@ import com.blife_os.bisto.R
 import com.blife_os.bisto.core.ListFormat
 import com.blife_os.bisto.core.NoteInk
 import com.blife_os.bisto.core.NoteInkMarkup
+import com.blife_os.bisto.core.TextInk
+import com.blife_os.bisto.ui.components.InkPaletteRow
 import com.blife_os.bisto.ui.components.NoteTopBar
+import com.blife_os.bisto.ui.components.PageStyleDialog
+import com.blife_os.bisto.ui.components.rememberTextHistory
 
 /**
  * A note is the whole screen: its title lives in the top bar next to the way out, and the body
  * fills the page. There is no toolbar, because the formatting happens while he types: "1.", "I.",
  * "•", "°" and "٭" become list items on their own, and "---" draws a line.
+ *
+ * Two things are always within reach at the bottom: undo and redo, and the colour list, which
+ * appears the moment words are selected.
  */
 @Composable
 fun NoteEditorScreen(
@@ -62,20 +68,36 @@ fun NoteEditorScreen(
     viewModel: NotesTabViewModel = viewModel()
 ) {
     val note by viewModel.editing.collectAsStateWithLifecycle()
+    val pageStyle by viewModel.pageStyle.collectAsStateWithLifecycle()
     var body by remember { mutableStateOf(TextFieldValue("")) }
     var confirmingDelete by remember { mutableStateOf(false) }
+    var styling by remember { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(false) }
+    val history = rememberTextHistory()
+    val scroll = rememberScrollState()
+    // The ground the page is drawn on. Text colours are measured against this, not against a guess.
+    val ground = MaterialTheme.colorScheme.background.toArgb().toLong() and 0xFFFFFFFFL
+    val current = note
 
     LaunchedEffect(noteId) { viewModel.load(noteId) }
-    LaunchedEffect(note?.id) {
-        val current = note ?: return@LaunchedEffect
-        if (!loaded) {
-            body = TextFieldValue(current.bodyMarkdown, TextRange(current.bodyMarkdown.length))
-            loaded = true
-        }
+    LaunchedEffect(current?.id) {
+        val opened = current ?: return@LaunchedEffect
+        if (loaded) return@LaunchedEffect
+        body = TextFieldValue(opened.bodyMarkdown, TextRange(opened.bodyMarkdown.length))
+        history.start(opened.bodyMarkdown)
+        loaded = true
     }
 
-    val current = note
+    val inkKey = current?.ink?.takeIf { it.isNotEmpty() } ?: pageStyle.ink
+    val textColor = Color(TextInk.fromKey(inkKey).resolve(ground))
+    val fontSp = current?.fontSp?.takeIf { it > 0f } ?: pageStyle.fontSp
+    val palette = pageStyle.palette.mapNotNull { key -> NoteInk.entries.firstOrNull { it.key == key } }
+    val hasSelection = body.selection.min != body.selection.max
+
+    fun write(next: TextFieldValue) {
+        body = next
+        if (next.text != current?.bodyMarkdown) viewModel.edit { it.copy(bodyMarkdown = next.text) }
+    }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -86,6 +108,9 @@ fun NoteEditorScreen(
                 onTitleChange = { text -> viewModel.edit { it.copy(title = text) } },
                 onBack = onBack
             ) {
+                TextButton(onClick = { styling = true }) {
+                    Text("Aa", style = MaterialTheme.typography.titleMedium)
+                }
                 IconButton(onClick = {
                     val pinned = current?.pinned ?: return@IconButton
                     viewModel.edit { it.copy(pinned = !pinned) }
@@ -103,56 +128,64 @@ fun NoteEditorScreen(
             }
         }
     ) { padding ->
-        if (current == null) {
-            Box(Modifier.fillMaxSize().padding(padding))
-            return@Scaffold
-        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .padding(horizontal = 18.dp)
-                .background(MaterialTheme.colorScheme.background)
         ) {
-            BasicTextField(
-                value = body,
-                onValueChange = { value ->
-                    val edit = ListFormat.autoFormat(body.text, value.text, value.selection.start)
-                    body = if (edit != null) {
-                        TextFieldValue(edit.text, TextRange(edit.selectionStart))
-                    } else {
-                        value
+            if (current == null) {
+                Box(Modifier.fillMaxSize())
+            } else {
+                // The page scrolls under the finger, not only with the caret, so a long note is
+                // never stuck below the keyboard.
+                Box(Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll)) {
+                    BasicTextField(
+                        value = body,
+                        onValueChange = { value ->
+                            history.record(body)
+                            val edit = ListFormat.autoFormat(body.text, value.text, value.selection.start)
+                            write(
+                                if (edit != null) TextFieldValue(edit.text, TextRange(edit.selectionStart))
+                                else value
+                            )
+                        },
+                        textStyle = TextStyle(
+                            color = textColor,
+                            fontSize = fontSp.sp,
+                            lineHeight = (fontSp * 1.5f).sp
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        visualTransformation = InkVisualTransformation(ground),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Default
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { history.undo(body)?.let { back -> write(back) } },
+                        enabled = history.canUndo
+                    ) {
+                        Text("\u21b6", fontSize = 22.sp)
                     }
-                    if (body.text != current.bodyMarkdown) {
-                        viewModel.edit { it.copy(bodyMarkdown = body.text) }
+                    IconButton(
+                        onClick = { history.redo(body)?.let { forward -> write(forward) } },
+                        enabled = history.canRedo
+                    ) {
+                        Text("\u21b7", fontSize = 22.sp)
                     }
-                },
-                textStyle = TextStyle(
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 16.sp,
-                    lineHeight = 24.sp
-                ),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                visualTransformation = InkVisualTransformation(),
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Sentences,
-                    imeAction = ImeAction.Default
-                ),
-                modifier = Modifier.fillMaxWidth().weight(1f)
-            )
-            // Colour the words, not the line: select them, then tap a dot.
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                NoteInk.entries.forEach { ink ->
-                    androidx.compose.foundation.layout.Box(
-                        modifier = Modifier
-                            .padding(end = 10.dp)
-                            .size(26.dp)
-                            .clip(CircleShape)
-                            .background(inkColor(ink))
-                            .clickable {
+                    AnimatedVisibility(visible = hasSelection) {
+                        InkPaletteRow(
+                            inks = palette,
+                            ground = ground,
+                            onPick = { ink ->
                                 val edit = NoteInkMarkup.paint(
                                     body.text,
                                     body.selection.min,
@@ -160,17 +193,36 @@ fun NoteEditorScreen(
                                     ink
                                 )
                                 if (edit != null) {
-                                    body = TextFieldValue(
-                                        edit.text,
-                                        TextRange(edit.selectionStart, edit.selectionEnd)
+                                    history.record(body, force = true)
+                                    write(
+                                        TextFieldValue(
+                                            edit.text,
+                                            TextRange(edit.selectionStart, edit.selectionEnd)
+                                        )
                                     )
-                                    viewModel.edit { it.copy(bodyMarkdown = edit.text) }
                                 }
                             }
-                    )
+                        )
+                    }
                 }
             }
         }
+    }
+
+    if (styling) {
+        PageStyleDialog(
+            title = stringResource(R.string.note_style_title),
+            ink = inkKey,
+            fontSp = fontSp,
+            ground = ground,
+            onInk = { key -> viewModel.edit { it.copy(ink = key) } },
+            onFont = { size -> viewModel.edit { it.copy(fontSp = size) } },
+            onDismiss = { styling = false },
+            onFollowDefault = {
+                viewModel.edit { it.copy(ink = "", fontSp = 0f) }
+                styling = false
+            }
+        )
     }
 
     if (confirmingDelete) {

@@ -635,4 +635,14 @@
     <string name="roadmap_height">الارتفاع: %1$d%%</string>
     <string name="roadmap_arrow_dashed">منقّط</string>
     <string name="roadmap_arrow_zigzag">زجزاج</string>
+    <string name="note_style_title">شكل الصفحة</string>
+    <string name="note_style_ink">لون الخط</string>
+    <string name="note_style_size">حجم الخط</string>
+    <string name="note_style_follow_default">زي الافتراضي بتاع التاب</string>
+    <string name="note_palette_hint">لوّن:</string>
+    <string name="common_done">تم</string>
+    <string name="settings_notes_page">صفحة النوتس</string>
+    <string name="settings_ideas_page">صفحة الأفكار</string>
+    <string name="settings_page_note">دي الافتراضيات اللي كل صفحة جديدة بتتفتح بيها. وأي صفحة لوحدها تقدر تغيّرها من زرار Aa.</string>
+    <string name="settings_page_colours">الألوان اللي تظهر لما تحدد كلام</string>
 </resources>

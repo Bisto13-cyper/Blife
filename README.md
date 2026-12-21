@@ -1,5 +1,107 @@
 # Blife
 
+## What is in this build (same app as 0.18.0, plus the release pipeline)
+
+This round changes nothing in the app's behaviour: it is the same 0.18.0 build, with the signing,
+the workflows and the two version lines set up. The debug app is now its own package
+(`com.blife_os.bisto.debug`), which is the one thing that does change on his phone.
+
+### Two versions, two lives
+
+- **Debug** continues where it was: versionCode 19, versionName 0.18.0, package
+  `com.blife_os.bisto.debug`. It installs next to the release app instead of fighting it.
+- **Release** starts its own line: versionCode 1, versionName 0.1, package `com.blife_os.bisto`.
+- Both numbers live in `app/build.gradle.kts` (`debugVersionCode`, `debugVersionName`,
+  `releaseVersionCode`, `releaseVersionName`) and are applied per variant through
+  `androidComponents.onVariants`, so `assembleDebug` and `assembleRelease` each carry their own.
+
+### Signing
+
+- **Debug** is signed with his own debug key: the workflow unpacks `DEBUG_KEYSTORE_BASE64` into
+  `keystore/debug.keystore` and points `DEBUG_STORE_FILE` at it. Alias and passwords default to
+  `androiddebugkey` / `android` and can be overridden with `DEBUG_KEY_ALIAS`,
+  `DEBUG_KEYSTORE_PASSWORD` and `DEBUG_KEY_PASSWORD`.
+- **Release** is signed only from `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`,
+  `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`. If any of the four is missing, `release.yml`
+  stops before building anything, with a message naming what is missing.
+- Nothing is committed and no key or password lives in the source. The unpacked files are deleted in
+  a cleanup step, and they are never printed.
+
+### The workflows
+
+- `check.yml` (unchanged): unit tests and lint. It needs no keystore at all.
+- `build.yml`: builds and signs the debug APK, prints the package and the signing certificate,
+  uploads `blife-debug-<sha>`, then removes the unpacked keystore.
+- `release.yml`: on a `v*` tag it builds the signed release APK, verifies it with `apksigner`,
+  names it `blife-<version>-release.apk`, uploads it as an artifact and publishes it on GitHub
+  Releases with `gh release create`.
+
+### What he has to do
+
+1. Push the code (the zip now contains `.github/workflows/`).
+2. To cut a release: `git tag v0.1 && git push origin v0.1`. The release job builds, signs and
+   publishes `blife-0.1-release.apk` on the Releases page.
+3. **Before installing the new debug APK**, open the old app and run Settings -> Backup: the package
+   changed, so the new debug build installs as a separate app with empty data, and the backup is
+   how the sheets and notes come across (Restore in the new one).
+
+Schema: version 10, unchanged from 0.18.0.
+
+### Verified locally
+
+`lintDebug` 0 errors, 212 tests, `assembleDebug` green. Also, by hand on this machine:
+- a throwaway debug keystore was base64'd, unpacked the way `build.yml` does it, and used to build:
+  the APK came out `com.blife_os.bisto.debug`, 19 / 0.18.0, signed by that key;
+- a throwaway release keystore was used to build: `com.blife_os.bisto`, 1 / 0.1, signed by that key.
+
+## What is in this build (0.18.0: readable pages, real editing, and a pet that stands still)
+
+### Readability comes first
+
+- The page wash is no longer painted *over* the window with transparency. A see-through colour
+  showed whatever was behind it, which is what turned the light theme into grey on grey. The accent
+  is now **mixed into the ground** so the wash is opaque, and the text colour is chosen by
+  measuring: `Contrast.readable(ground)` returns black or white, whichever can actually be read.
+- Every accent is checked in a unit test against the light, dark and AMOLED grounds at 4.5:1, so a
+  future accent cannot quietly break the page again.
+- The note editor used to paint its own background slab over the page. That slab was the black
+  rectangle in his screenshot; it is gone, and the page shows through every editor.
+
+### Editing a page
+
+- **Undo and redo** sit next to the keyboard in both the note editor and the idea editor. A burst
+  of typing folds into one step; a new line, a colour or a list marker gets its own.
+- **The colour list appears the moment words are selected** - no button first. Which colours are in
+  that list is his choice, per tab, in Settings (turn any of the nine on or off).
+- **Aa** opens the page's own settings: the colour the text is written in (auto, white, black,
+  cream, amber, mint, rose, sky) and the size of it. Every colour is lifted towards black or white
+  until it reads, so black text on a black page cannot happen.
+- Settings now has a **Notes page** and an **Ideas page** section: the text colour, the text size
+  and the palette every new page of that tab opens with. A single page can still override all of it
+  from its own Aa button, and that override touches nothing else.
+- **Ideas are written on the same page a note is**: full screen, it scrolls under the finger,
+  numbers and bullets format themselves, and words can be coloured.
+
+### The numbering bug
+
+- Typing 1..4, going back to item 1 and pressing Return produced `1 2 2 3`. A line inserted in the
+  middle of a numbered list now **renumbers the whole run**, decimal and Roman, counting on from the
+  run's own first number. Bullets are left alone.
+
+### The pet stands behind the page
+
+- The pet is no longer a floating icon. Half of it is **clipped away behind the edge of the page**
+  (top or bottom, his corner choice) and it leans slowly, the way something resting against a wall
+  shifts its weight.
+- It takes **no taps at all**, so it can never be in the way of a button. The squeak needed a tap
+  area, so it is off for now; say the word and it comes back on a small tap zone.
+
+Schema: version 10, migrated from 9 by adding `ink` and `fontSp` to `notes` and to `ideas`.
+
+### Verified locally
+
+`lintDebug` 0 errors, 208 tests, `assembleDebug` green, all on the source in this zip.
+
 ## What is in this build (0.17.0: colour, gradients, and the rest of the map)
 
 ### The map, finished

@@ -1,13 +1,36 @@
-// Release signing is optional: it is only wired when the four values below are supplied
-// (CI passes them from repository secrets). Nothing is committed and no keystore lives in the repo.
+// Signing, in two separate worlds.
+//
+// Debug: CI decodes DEBUG_KEYSTORE_BASE64 into keystore/debug.keystore and points DEBUG_STORE_FILE
+// at it. When that file is not there (a plain local build), Gradle's own debug keystore is used, so
+// `./gradlew assembleDebug` keeps working with no secrets at all.
+//
+// Release: only wired when the four RELEASE_* values are supplied (CI passes them from repository
+// secrets). The older BLIFE_* names still work. Nothing is committed and no keystore lives in the
+// repo.
+fun envOrProperty(env: String, property: String): String? =
+    System.getenv(env) ?: (project.findProperty(property) as String?)
+
+val debugStoreFile: String? =
+    System.getenv("DEBUG_STORE_FILE") ?: "keystore/debug.keystore".takeIf { file(it).exists() }
+val debugStorePassword: String = System.getenv("DEBUG_KEYSTORE_PASSWORD") ?: "android"
+val debugKeyAlias: String = System.getenv("DEBUG_KEY_ALIAS") ?: "androiddebugkey"
+val debugKeyPassword: String = System.getenv("DEBUG_KEY_PASSWORD") ?: "android"
+
 val releaseStoreFile: String? =
-    (project.findProperty("blife.storeFile") as String?) ?: System.getenv("BLIFE_STORE_FILE")
+    envOrProperty("RELEASE_STORE_FILE", "blife.storeFile") ?: System.getenv("BLIFE_STORE_FILE")
 val releaseStorePassword: String? =
-    (project.findProperty("blife.storePassword") as String?) ?: System.getenv("BLIFE_STORE_PASSWORD")
+    envOrProperty("RELEASE_KEYSTORE_PASSWORD", "blife.storePassword") ?: System.getenv("BLIFE_STORE_PASSWORD")
 val releaseKeyAlias: String? =
-    (project.findProperty("blife.keyAlias") as String?) ?: System.getenv("BLIFE_KEY_ALIAS")
+    envOrProperty("RELEASE_KEY_ALIAS", "blife.keyAlias") ?: System.getenv("BLIFE_KEY_ALIAS")
 val releaseKeyPassword: String? =
-    (project.findProperty("blife.keyPassword") as String?) ?: System.getenv("BLIFE_KEY_PASSWORD")
+    envOrProperty("RELEASE_KEY_PASSWORD", "blife.keyPassword") ?: System.getenv("BLIFE_KEY_PASSWORD")
+// Two separate versions, on purpose. The debug build keeps counting where it is, and the release
+// line starts its own life at 0.1 / code 1 and grows on its own.
+val debugVersionCode = 19
+val debugVersionName = "0.18.0"
+val releaseVersionCode = 1
+val releaseVersionName = "0.1"
+
 val hasReleaseSigning: Boolean =
     releaseStoreFile != null && releaseStorePassword != null &&
         releaseKeyAlias != null && releaseKeyPassword != null
@@ -27,11 +50,21 @@ android {
         applicationId = "com.blife_os.bisto"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "0.17.0"
+        versionCode = debugVersionCode
+        versionName = debugVersionName
     }
 
     signingConfigs {
+        // Gradle already has a signing config called "debug": point it at his key instead of
+        // adding a second one.
+        if (debugStoreFile != null) {
+            getByName("debug") {
+                storeFile = file(debugStoreFile)
+                storePassword = debugStorePassword
+                keyAlias = debugKeyAlias
+                keyPassword = debugKeyPassword
+            }
+        }
         if (hasReleaseSigning) {
             create("release") {
                 storeFile = file(releaseStoreFile!!)
@@ -43,6 +76,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // The debug build is its own app: it installs next to the release one instead of
+            // fighting it, and the two can never overwrite each other's data.
+            applicationIdSuffix = ".debug"
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
@@ -76,6 +114,18 @@ android {
         unitTests.isReturnDefaultValues = true
         unitTests.all {
             it.maxHeapSize = "320m"
+        }
+    }
+}
+
+// Each build type carries its own version number: the debug line continues at 0.18.0, the release
+// line starts at 0.1 and grows on its own.
+androidComponents {
+    onVariants { variant ->
+        val isRelease = variant.buildType == "release"
+        variant.outputs.forEach { output ->
+            output.versionCode?.set(if (isRelease) releaseVersionCode else debugVersionCode)
+            output.versionName?.set(if (isRelease) releaseVersionName else debugVersionName)
         }
     }
 }

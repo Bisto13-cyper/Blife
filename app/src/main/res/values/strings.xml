@@ -661,4 +661,14 @@
     <string name="roadmap_height">Height: %1$d%%</string>
     <string name="roadmap_arrow_dashed">Dotted</string>
     <string name="roadmap_arrow_zigzag">Zigzag</string>
+    <string name="note_style_title">Page style</string>
+    <string name="note_style_ink">Text colour</string>
+    <string name="note_style_size">Text size</string>
+    <string name="note_style_follow_default">Follow the tab default</string>
+    <string name="note_palette_hint">Colour:</string>
+    <string name="common_done">Done</string>
+    <string name="settings_notes_page">Notes page</string>
+    <string name="settings_ideas_page">Ideas page</string>
+    <string name="settings_page_note">The defaults every new page opens with. A single page can still change its own from the Aa button.</string>
+    <string name="settings_page_colours">Colours offered when you select words</string>
 </resources>

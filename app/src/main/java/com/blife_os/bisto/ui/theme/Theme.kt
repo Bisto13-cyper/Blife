@@ -70,18 +70,18 @@ object BlifePalette {
 
     /** The page behind everything: the accent at the top fading into the background colour. */
     fun page(dark: Boolean, amoled: Boolean, accent: Color): Brush {
-        val ground = when {
-            amoled -> Color(0xFF000000)
-            dark -> Background
-            else -> LightBackground
-        }
-        return Brush.verticalGradient(
-            listOf(
-                accent.copy(alpha = if (dark) 0.16f else 0.12f),
-                ground,
-                ground
-            )
-        )
+        val ground = groundColor(dark, amoled)
+        // The wash is mixed into the ground rather than laid over it with alpha: a see-through
+        // stop would show whatever colour the window happens to be, which is what turned the light
+        // theme into grey-on-grey.
+        val top = androidx.compose.ui.graphics.lerp(ground, accent, if (dark) 0.18f else 0.10f)
+        return Brush.verticalGradient(listOf(top, ground, ground))
+    }
+
+    fun groundColor(dark: Boolean, amoled: Boolean): Color = when {
+        amoled -> Color(0xFF000000)
+        dark -> Background
+        else -> LightBackground
     }
 
     fun accentContainer(choice: AccentChoice, dark: Boolean): Color {
