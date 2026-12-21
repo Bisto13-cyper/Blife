@@ -5,7 +5,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -25,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
@@ -38,6 +46,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.blife_os.bisto.R
 import com.blife_os.bisto.core.ListFormat
+import com.blife_os.bisto.core.NoteInk
+import com.blife_os.bisto.core.NoteInkMarkup
 import com.blife_os.bisto.ui.components.NoteTopBar
 
 /**
@@ -68,7 +78,7 @@ fun NoteEditorScreen(
     val current = note
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         topBar = {
             NoteTopBar(
                 title = current?.title.orEmpty(),
@@ -123,12 +133,43 @@ fun NoteEditorScreen(
                     lineHeight = 24.sp
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                visualTransformation = InkVisualTransformation(),
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Sentences,
                     imeAction = ImeAction.Default
                 ),
                 modifier = Modifier.fillMaxWidth().weight(1f)
             )
+            // Colour the words, not the line: select them, then tap a dot.
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                NoteInk.entries.forEach { ink ->
+                    androidx.compose.foundation.layout.Box(
+                        modifier = Modifier
+                            .padding(end = 10.dp)
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(inkColor(ink))
+                            .clickable {
+                                val edit = NoteInkMarkup.paint(
+                                    body.text,
+                                    body.selection.min,
+                                    body.selection.max,
+                                    ink
+                                )
+                                if (edit != null) {
+                                    body = TextFieldValue(
+                                        edit.text,
+                                        TextRange(edit.selectionStart, edit.selectionEnd)
+                                    )
+                                    viewModel.edit { it.copy(bodyMarkdown = edit.text) }
+                                }
+                            }
+                    )
+                }
+            }
         }
     }
 

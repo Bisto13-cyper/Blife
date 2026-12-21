@@ -102,6 +102,9 @@ fun SheetEditorScreen(
     onBack: () -> Unit,
     viewModel: SheetEditorViewModel = viewModel()
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val preferences = (context.applicationContext as com.blife_os.bisto.BlifeApplication).preferences
+    val features by preferences.features.collectAsStateWithLifecycle()
     val sheet by viewModel.sheet.collectAsStateWithLifecycle()
     val rows by viewModel.rows.collectAsStateWithLifecycle()
     var settingsOpen by remember { mutableStateOf(false) }
@@ -139,7 +142,7 @@ fun SheetEditorScreen(
                 }
             )
         },
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = Color.Transparent
     ) { padding ->
         if (current == null) {
             Box(Modifier.fillMaxSize().padding(padding))
@@ -166,6 +169,26 @@ fun SheetEditorScreen(
                     }
                     Spacer(Modifier.width(ROW_ACTION_WIDTH))
                 }
+            }
+            if (current.type == SheetType.EXAMES &&
+                features[com.blife_os.bisto.core.Feature.SHEET_EXAM_AVERAGE] == true
+            ) {
+                val average = SheetMath.average(
+                    rows.map { row ->
+                        SheetGrid.computed(
+                            ColumnKind.PERCENT,
+                            SheetCodec.decodeStrings(row.cellsJson),
+                            numbers,
+                            total
+                        )
+                    }
+                )
+                Text(
+                    text = stringResource(R.string.sheet_exam_average, SheetMath.formatPercent(average)),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
             }
             LazyColumn(modifier = Modifier.weight(1f)) {
                 itemsIndexed(items = rows, key = { _, row -> row.id }) { index, row ->
@@ -229,6 +252,36 @@ fun SheetEditorScreen(
                 }
                 item {
                     AddRowBar(onClick = viewModel::addRow)
+                }
+                if (current.type == SheetType.BER && rows.isNotEmpty()) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.sheet_total),
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = SheetMath.formatNumber(total),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(Modifier.width(14.dp))
+                            Text(
+                                text = "100%",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                 }
             }
         }

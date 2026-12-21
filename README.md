@@ -1,5 +1,117 @@
 # Blife
 
+## What is in this build (0.17.0: colour, gradients, and the rest of the map)
+
+### The map, finished
+
+- **Block size**: a big block is half the screen wide and **40% of the screen tall**, and the height
+  is adjustable per block from 20 to 60% in the block editor. (His sentence read "40% of its
+  length", which can mean 40% of the width; this build takes it as 40% of the screen height, and
+  the slider settles it either way.)
+- **Five kinds of step**: a block, a **sheet** (its lines shown as a to-do list right on the map), a
+  **note** (just words, no fill), a **picture** (a photo with its caption), and a **checkpoint**
+  (a small diamond marker on the path). The last two are mine.
+- **Five arrow shapes**: straight, curved, very curved, plus **dotted** and **zigzag**, which are
+  mine.
+- The step picker asks which kind to add, and every block still carries its colour, fill style,
+  finish metal and its own percentage.
+
+### Gradients instead of flat colour
+
+- The page behind every screen is now a wash: the theme's accent at the top fading into the
+  background, built from the theme's own colours so **dark, AMOLED and light each keep their own
+  ground** (AMOLED fades into true black).
+- Map blocks use the same wash instead of a flat tint, and every screen's scaffold is transparent so
+  the page shows through.
+
+### Colouring words inside a note
+
+- Select words, tap one of six dots, and those words are painted: red, green, blue, amber, purple,
+  orange.
+- The note stays plain text on disk (`[[r]]these words[[/]]`), so export, search and backup are
+  unaffected; the editor hides the markers with a visual transformation and paints what is between
+  them, and the shelf preview strips them too.
+
+Schema: version 9, migrated from 8 by adding `heightPercent` and `imageUri` to `roadmap_blocks`.
+
+### Verified locally
+
+`lintDebug` 0 errors / 39 warnings, 191 tests, `assembleDebug` green, all on the source in this zip.
+
+
+## What is in this build (0.16.0: the pet)
+
+- **A pet** stands in a corner of every screen: a teddy or a rubber duck, drawn as vector art in the
+  app, breathing with a slow bob. Tap it and it makes a sound.
+- The sound is **generated, not recorded**: `core/Pets.kt` synthesises a short quack (a downward
+  sweep with a wobble and a breath of noise) and a low bear rumble (two low tones beating against
+  each other) into PCM at run time and plays it through an `AudioTrack`. No audio file ships.
+- Pick it, or set it to **none**, from the profile dialog, along with the corner it stands in
+  (bottom right, bottom left, top right, top left). The choice is remembered.
+- Both pets are drawn in the spirit of the two pictures he sent, not copied from them: brown bear
+  with round ears, a cream muzzle and a plaid bow; yellow duck with an orange beak and one black eye.
+
+### Verified locally
+
+`lintDebug` 0 errors / 39 warnings, 185 tests, `assembleDebug` green, all on the source in this zip.
+
+
+## What is in this build (0.15.0: Roadmap, the map)
+
+Roadmap is no longer a placeholder. It is a shelf of maps and a map you build yourself.
+
+- **The shelf**: every map shows its cover, its name, its tag, how far along the whole map is, the
+  date of the last thing finished in it, and the date it was last edited.
+- **The map**: a stack of steps. Each step is a **big block** (half the screen wide, its height a
+  fifth of that) or a **pair of small blocks** side by side, and it sits **left**, **centre** or
+  **right**. An arrow joins each step to the next, in one of three shapes: straight, curved, or very
+  curved. When a step is a pair, one arrow leaves the step above it and splits into two.
+- **The box fills as the work is done**: each block shows its own percentage, and the fill rises
+  from the bottom of the box. Three fill styles: plain, water with a moving surface, and gas.
+- **Inside a block**: a page of lines. Each line has a weight (and an optional number), so "read 4
+  chapters of 10" fills 40 percent of the box. Ticking a line stamps the block's last-done date.
+- **The finish**: a block marked with bronze, silver, gold or diamond takes the full width and shows
+  the celebration.
+- **Editing**: the pencil in the top bar puts the map into edit mode, where a tap on a block opens
+  its editor (title, description, placement, size, colour from eight swatches, fill style, arrow
+  shape, finish metal) and a button adds a step. The gear holds the map's own settings: name, tag,
+  cover picture and delete.
+- **Motion**: the map fades and slides in when it opens, each block drops in a beat after the one
+  above it, and the fill animates to its new level.
+
+Schema: version 8, migrated from 7 by adding `roadmaps`, `roadmap_blocks` and `roadmap_items`.
+
+### Not in this build yet
+
+The sheet block, the notes block, my own two extra block ideas and the extra arrow shapes are the
+next piece; the model already carries a `kind` field for them so no further migration is needed.
+Gradients, coloured words inside notes and the pets are also still to come.
+
+### Verified locally
+
+`lintDebug` 0 errors / 39 warnings, 182 tests, `assembleDebug` green, all on the source in this zip.
+
+
+## What is in 0.14.1
+
+`./gradlew lintDebug` is part of the CI workflow and it was failing the build with two errors, both
+mine, both fixed:
+
+- `ProduceStateDoesNotAssignValue` in `ui/components/Images.kt`: the picture loader used
+  `produceState` with the value assigned through an `if` expression, which lint reads as no
+  assignment at all. It is now `remember(uri) { mutableStateOf(null) }` plus a `LaunchedEffect`, with
+  the same behaviour.
+- `UnrememberedMutableInteractionSource` in `ui/side/SideBar.kt`: the scrim created a
+  `MutableInteractionSource` during composition. It is remembered now.
+
+Two things that had been lost when the sheet grid was rebuilt are back as well: the running **total**
+row at the bottom of a `Ber` sheet, and the **exam average** line on an `Exames` sheet.
+
+`lintDebug` now finishes with **0 errors, 38 warnings**. The warnings are the launcher-icon shape
+notes, unused strings left over from earlier rounds, a couple of plural candidates and two obsolete
+SDK checks; none of them fail the build.
+
+
 ## What is in this build (0.14.0: the side bar)
 
 Three lines at the top right of every tab open a side bar with eight rooms:

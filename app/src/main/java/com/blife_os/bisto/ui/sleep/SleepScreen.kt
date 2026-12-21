@@ -150,7 +150,7 @@ fun SleepScreen(
                 onSearch = onOpenSearch
             )
         },
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = Color.Transparent
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),

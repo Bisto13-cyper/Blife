@@ -225,7 +225,7 @@ fun ProjectDetailScreen(
                 contentColor = MaterialTheme.colorScheme.onPrimary
             )
         },
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = Color.Transparent
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(

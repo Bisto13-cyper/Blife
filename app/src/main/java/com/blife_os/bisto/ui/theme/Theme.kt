@@ -7,6 +7,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -53,6 +54,34 @@ object BlifePalette {
         AccentChoice.CRIMSON -> Color(0xFFB60C26)
         AccentChoice.EMERALD -> Color(0xFF006A4E)
         AccentChoice.ROSE -> Color(0xFFCD9575)
+    }
+
+    /**
+     * The app's colours are not flat any more: a surface is a wash of its own colour that fades
+     * out, so a screen has depth without a picture behind it. It is built from the theme's own
+     * colours, so dark, AMOLED and light each keep their own ground.
+     */
+    fun wash(color: Color, dark: Boolean): Brush = Brush.verticalGradient(
+        listOf(
+            color.copy(alpha = if (dark) 0.34f else 0.22f),
+            color.copy(alpha = if (dark) 0.04f else 0.03f)
+        )
+    )
+
+    /** The page behind everything: the accent at the top fading into the background colour. */
+    fun page(dark: Boolean, amoled: Boolean, accent: Color): Brush {
+        val ground = when {
+            amoled -> Color(0xFF000000)
+            dark -> Background
+            else -> LightBackground
+        }
+        return Brush.verticalGradient(
+            listOf(
+                accent.copy(alpha = if (dark) 0.16f else 0.12f),
+                ground,
+                ground
+            )
+        )
     }
 
     fun accentContainer(choice: AccentChoice, dark: Boolean): Color {

@@ -37,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,7 +84,7 @@ fun HomeScreen(
     val tabs = HomeTab.entries
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 tabs.forEachIndexed { index, entry ->
@@ -165,8 +166,14 @@ fun HomeScreen(
         val context = LocalContext.current
         val preferences = (context.applicationContext as BlifeApplication).preferences
         val profile by preferences.profile.collectAsStateWithLifecycle()
+        val pet by preferences.pet.collectAsStateWithLifecycle()
+        val petCorner by preferences.petCorner.collectAsStateWithLifecycle()
         ProfileDialog(
             profile = profile,
+            pet = pet,
+            petCorner = petCorner,
+            onPet = { preferences.setPet(it) },
+            onPetCorner = { preferences.setPetCorner(it) },
             onDismiss = { profileOpen = false },
             onSave = { updated -> preferences.updateProfile(updated); profileOpen = false }
         )

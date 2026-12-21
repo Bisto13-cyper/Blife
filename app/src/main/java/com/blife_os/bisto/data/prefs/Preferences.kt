@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.blife_os.bisto.core.AccentChoice
 import com.blife_os.bisto.core.Feature
+import com.blife_os.bisto.core.PetChoice
+import com.blife_os.bisto.core.PetCorner
 import com.blife_os.bisto.core.ThemeMode
 import com.blife_os.bisto.core.ThemeSchedule
 import com.blife_os.bisto.core.ThemeSlot
@@ -33,6 +35,12 @@ class Preferences(context: Context) {
 
     private val _profile = MutableStateFlow(readProfile())
     val profile: StateFlow<Profile> = _profile.asStateFlow()
+
+    private val _pet = MutableStateFlow(readPet())
+    val pet: StateFlow<PetChoice> = _pet.asStateFlow()
+
+    private val _petCorner = MutableStateFlow(readPetCorner())
+    val petCorner: StateFlow<PetCorner> = _petCorner.asStateFlow()
 
     data class PinnedTask(val taskId: Long, val day: LocalDate)
 
@@ -72,6 +80,24 @@ class Preferences(context: Context) {
         prefs.edit().remove(KEY_ONE_THING_ID).remove(KEY_ONE_THING_DAY).apply()
         _oneThing.value = null
     }
+
+    fun setPet(pet: PetChoice) {
+        prefs.edit().putString(KEY_PET, pet.name).apply()
+        _pet.value = pet
+    }
+
+    fun setPetCorner(corner: PetCorner) {
+        prefs.edit().putString(KEY_PET_CORNER, corner.name).apply()
+        _petCorner.value = corner
+    }
+
+    private fun readPet(): PetChoice = runCatching {
+        PetChoice.valueOf(prefs.getString(KEY_PET, PetChoice.NONE.name)!!)
+    }.getOrDefault(PetChoice.NONE)
+
+    private fun readPetCorner(): PetCorner = runCatching {
+        PetCorner.valueOf(prefs.getString(KEY_PET_CORNER, PetCorner.BOTTOM_END.name)!!)
+    }.getOrDefault(PetCorner.BOTTOM_END)
 
     fun updateProfile(next: Profile) {
         prefs.edit()
@@ -148,5 +174,7 @@ class Preferences(context: Context) {
         const val KEY_PROFILE_EMOJI = "profile_emoji"
         const val KEY_PROFILE_TAGLINE = "profile_tagline"
         const val KEY_PROFILE_AVATAR = "profile_avatar_uri"
+        const val KEY_PET = "pet_choice"
+        const val KEY_PET_CORNER = "pet_corner"
     }
 }

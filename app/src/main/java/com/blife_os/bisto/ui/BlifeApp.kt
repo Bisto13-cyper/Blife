@@ -17,6 +17,8 @@ import com.blife_os.bisto.ui.memory.MemorizationScreen
 import com.blife_os.bisto.ui.memory.MemGroupScreen
 import com.blife_os.bisto.ui.ranking.RankingScreen
 import com.blife_os.bisto.ui.ranking.RankGroupScreen
+import com.blife_os.bisto.ui.roadmap.RoadmapBlockScreen
+import com.blife_os.bisto.ui.roadmap.RoadmapMapScreen
 import com.blife_os.bisto.ui.roadmap.RoadmapScreen
 import com.blife_os.bisto.ui.sheets.SheetEditorScreen
 import com.blife_os.bisto.ui.habits.HabitsScreen
@@ -68,6 +70,8 @@ object Routes {
     const val IMPORTANT = "important"
     const val DEBTS = "debts"
     const val ROADMAP = "roadmap"
+    const val ROADMAP_MAP = "roadmap/{roadmapId}"
+    const val ROADMAP_BLOCK = "roadmapBlock/{blockId}"
 
     fun taskEditor(taskId: Long): String = "task/$taskId"
 
@@ -82,6 +86,10 @@ object Routes {
     fun memGroup(groupId: Long): String = "mem/$groupId"
 
     fun rankGroup(groupId: Long): String = "rank/$groupId"
+
+    fun roadmapMap(id: Long): String = "roadmap/$id"
+
+    fun roadmapBlock(id: Long): String = "roadmapBlock/$id"
 }
 
 @Composable
@@ -275,7 +283,29 @@ fun BlifeApp() {
             DebtsScreen(onBack = { navController.popBackStack() })
         }
         composable(Routes.ROADMAP) {
-            RoadmapScreen(onBack = { navController.popBackStack() })
+            RoadmapScreen(
+                onBack = { navController.popBackStack() },
+                onOpenRoadmap = { id -> navController.navigate(Routes.roadmapMap(id)) }
+            )
+        }
+        composable(
+            route = Routes.ROADMAP_MAP,
+            arguments = listOf(navArgument("roadmapId") { type = NavType.LongType })
+        ) { entry ->
+            RoadmapMapScreen(
+                roadmapId = entry.arguments?.getLong("roadmapId") ?: 0L,
+                onBack = { navController.popBackStack() },
+                onOpenBlock = { id -> navController.navigate(Routes.roadmapBlock(id)) }
+            )
+        }
+        composable(
+            route = Routes.ROADMAP_BLOCK,
+            arguments = listOf(navArgument("blockId") { type = NavType.LongType })
+        ) { entry ->
+            RoadmapBlockScreen(
+                blockId = entry.arguments?.getLong("blockId") ?: 0L,
+                onBack = { navController.popBackStack() }
+            )
         }
         composable(Routes.PEOPLE) {
             PeopleScreen(onBack = { navController.popBackStack() })

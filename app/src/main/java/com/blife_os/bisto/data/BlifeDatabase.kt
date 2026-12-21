@@ -16,6 +16,9 @@ import com.blife_os.bisto.data.dao.ImportantCardDao
 import com.blife_os.bisto.data.dao.MemCardDao
 import com.blife_os.bisto.data.dao.MemGroupDao
 import com.blife_os.bisto.data.dao.RankGroupDao
+import com.blife_os.bisto.data.dao.RoadmapBlockDao
+import com.blife_os.bisto.data.dao.RoadmapDao
+import com.blife_os.bisto.data.dao.RoadmapItemDao
 import com.blife_os.bisto.data.dao.RankRowDao
 import com.blife_os.bisto.data.dao.GoalDao
 import com.blife_os.bisto.data.dao.HabitDao
@@ -46,6 +49,9 @@ import com.blife_os.bisto.data.entity.ImportantCardEntity
 import com.blife_os.bisto.data.entity.MemCardEntity
 import com.blife_os.bisto.data.entity.MemGroupEntity
 import com.blife_os.bisto.data.entity.RankGroupEntity
+import com.blife_os.bisto.data.entity.RoadmapBlockEntity
+import com.blife_os.bisto.data.entity.RoadmapEntity
+import com.blife_os.bisto.data.entity.RoadmapItemEntity
 import com.blife_os.bisto.data.entity.RankRowEntity
 import com.blife_os.bisto.data.entity.GoalEntity
 import com.blife_os.bisto.data.entity.HabitEntity
@@ -101,9 +107,12 @@ import com.blife_os.bisto.data.entity.VaultEntryEntity
         RankGroupEntity::class,
         RankRowEntity::class,
         ImportantCardEntity::class,
-        DebtEntity::class
+        DebtEntity::class,
+        RoadmapEntity::class,
+        RoadmapBlockEntity::class,
+        RoadmapItemEntity::class
     ],
-    version = 7,
+    version = 9,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -139,6 +148,9 @@ abstract class BlifeDatabase : RoomDatabase() {
     abstract fun rankRowDao(): RankRowDao
     abstract fun importantCardDao(): ImportantCardDao
     abstract fun debtDao(): DebtDao
+    abstract fun roadmapDao(): RoadmapDao
+    abstract fun roadmapBlockDao(): RoadmapBlockDao
+    abstract fun roadmapItemDao(): RoadmapItemDao
 
     companion object {
         const val NAME = "blife.db"

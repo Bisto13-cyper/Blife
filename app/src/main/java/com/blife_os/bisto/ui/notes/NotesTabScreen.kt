@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.blife_os.bisto.R
 import com.blife_os.bisto.core.ListFormat
+import com.blife_os.bisto.core.NoteInkMarkup
 import com.blife_os.bisto.data.entity.NoteEntity
 import com.blife_os.bisto.ui.components.EmptyState
 import java.time.Instant
@@ -61,7 +63,7 @@ fun NotesTabScreen(
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { viewModel.create(onCreated = onOpenNote) },
@@ -141,7 +143,7 @@ private fun NoteCard(note: NoteEntity, onClick: () -> Unit) {
                 )
             }
         }
-        val preview = note.bodyMarkdown.lines().firstOrNull { it.isNotBlank() }
+        val preview = NoteInkMarkup.visible(note.bodyMarkdown).lines().firstOrNull { it.isNotBlank() }
         if (preview != null) {
             Spacer(Modifier.size(4.dp))
             Text(

@@ -1,6 +1,9 @@
 package com.blife_os.bisto.ui.home
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.FilterChip
+import com.blife_os.bisto.core.PetChoice
+import com.blife_os.bisto.core.PetCorner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,6 +34,10 @@ import com.blife_os.bisto.ui.components.rememberImagePicker
 @Composable
 fun ProfileDialog(
     profile: Preferences.Profile,
+    pet: PetChoice = PetChoice.NONE,
+    petCorner: PetCorner = PetCorner.BOTTOM_END,
+    onPet: (PetChoice) -> Unit = {},
+    onPetCorner: (PetCorner) -> Unit = {},
     onDismiss: () -> Unit,
     onSave: (Preferences.Profile) -> Unit
 ) {
@@ -93,6 +100,30 @@ fun ProfileDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                Spacer(Modifier.size(10.dp))
+                Text(
+                    text = stringResource(R.string.pet_title).uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PetChoice.entries.forEach { choice ->
+                        FilterChip(
+                            selected = pet == choice,
+                            onClick = { onPet(choice) },
+                            label = { Text(petLabel(choice)) }
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PetCorner.entries.forEach { corner ->
+                        FilterChip(
+                            selected = petCorner == corner,
+                            onClick = { onPetCorner(corner) },
+                            label = { Text(cornerLabel(corner)) }
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
@@ -104,4 +135,19 @@ fun ProfileDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
         }
     )
+}
+
+@Composable
+private fun petLabel(choice: PetChoice): String = when (choice) {
+    PetChoice.NONE -> stringResource(R.string.pet_none)
+    PetChoice.BEAR -> stringResource(R.string.pet_bear)
+    PetChoice.DUCK -> stringResource(R.string.pet_duck)
+}
+
+@Composable
+private fun cornerLabel(corner: PetCorner): String = when (corner) {
+    PetCorner.BOTTOM_END -> stringResource(R.string.pet_corner_bottom_end)
+    PetCorner.BOTTOM_START -> stringResource(R.string.pet_corner_bottom_start)
+    PetCorner.TOP_END -> stringResource(R.string.pet_corner_top_end)
+    PetCorner.TOP_START -> stringResource(R.string.pet_corner_top_start)
 }

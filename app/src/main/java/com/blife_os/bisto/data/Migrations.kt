@@ -172,7 +172,50 @@ object BlifeMigrations {
         }
     }
 
+    /** 7 -> 8: the roadmap maps, their blocks and the lines inside a block. New tables only. */
+    val MIGRATION_7_8 = object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `roadmaps` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, " +
+                    "`tag` TEXT NOT NULL, `coverUri` TEXT, `note` TEXT NOT NULL, " +
+                    "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)"
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `roadmap_blocks` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `roadmapId` INTEGER NOT NULL, " +
+                    "`kind` TEXT NOT NULL, `title` TEXT NOT NULL, `description` TEXT NOT NULL, " +
+                    "`colorArgb` INTEGER NOT NULL, `placement` TEXT NOT NULL, `size` TEXT NOT NULL, " +
+                    "`fillStyle` TEXT NOT NULL, `arrowShape` TEXT NOT NULL, `medal` TEXT NOT NULL, " +
+                    "`position` INTEGER NOT NULL, `lastDoneAt` INTEGER, `createdAt` INTEGER NOT NULL, " +
+                    "`updatedAt` INTEGER NOT NULL)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_roadmap_blocks_roadmapId` ON `roadmap_blocks` (`roadmapId`)"
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `roadmap_items` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `blockId` INTEGER NOT NULL, " +
+                    "`title` TEXT NOT NULL, `done` INTEGER NOT NULL, `weight` REAL NOT NULL, " +
+                    "`numberValue` REAL, `position` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                    "`doneAt` INTEGER)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_roadmap_items_blockId` ON `roadmap_items` (`blockId`)"
+            )
+        }
+    }
+
+    /** 8 -> 9: a block can carry its own height and a picture. Two nullable/defaulted columns. */
+    val MIGRATION_8_9 = object : Migration(8, 9) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `roadmap_blocks` ADD COLUMN `heightPercent` REAL NOT NULL DEFAULT 40")
+            db.execSQL("ALTER TABLE `roadmap_blocks` ADD COLUMN `imageUri` TEXT")
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
-        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7
+        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
+        MIGRATION_7_8, MIGRATION_8_9
     )
 }

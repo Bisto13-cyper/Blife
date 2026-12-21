@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A rubber duck in the spirit of the reference: yellow body, orange beak, one black eye. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+
+    <!-- body -->
+    <path
+        android:fillColor="#F7D017"
+        android:pathData="M46,58 C24,58 14,68 16,76 C18,84 32,88 50,88 C70,88 84,84 84,74 C84,64 70,58 56,58 Z" />
+    <!-- tail -->
+    <path
+        android:fillColor="#F7D017"
+        android:pathData="M82,66 C90,60 92,52 86,50 C82,49 78,54 76,58 Z" />
+    <!-- head -->
+    <path
+        android:fillColor="#FFDE2E"
+        android:pathData="M40,38 m-20,0 a20,20 0 1,0 40,0 a20,20 0 1,0 -40,0" />
+    <!-- highlight -->
+    <path
+        android:fillColor="#FFF0A0"
+        android:pathData="M32,28 m-7,0 a7,5 0 1,0 14,0 a7,5 0 1,0 -14,0" />
+    <!-- beak -->
+    <path
+        android:fillColor="#F28A1B"
+        android:pathData="M20,38 C12,34 6,36 6,40 C6,44 12,46 20,44 Z" />
+    <path
+        android:strokeColor="#D4730F"
+        android:strokeWidth="1.4"
+        android:fillColor="#00000000"
+        android:pathData="M7,40 L19,41" />
+    <!-- eye -->
+    <path
+        android:fillColor="#101010"
+        android:pathData="M30,32 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M28.8,30.6 m-1.4,0 a1.4,1.4 0 1,0 2.8,0 a1.4,1.4 0 1,0 -2.8,0" />
+    <!-- wing -->
+    <path
+        android:fillColor="#E8C412"
+        android:pathData="M46,66 C58,62 70,66 72,72 C74,78 62,80 52,78 C46,77 42,72 46,66 Z" />
+</vector>
