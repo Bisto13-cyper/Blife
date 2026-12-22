@@ -84,6 +84,7 @@ fun TodayScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val week by viewModel.week.collectAsStateWithLifecycle()
+    val tomorrow by viewModel.tomorrow.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val messageText by viewModel.messageText.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -251,6 +252,18 @@ fun TodayScreen(
                         task = task,
                         meta = taskMeta(task),
                         onToggle = { viewModel.toggle(task) },
+                        onClick = { onOpenTask(task.id) }
+                    )
+                }
+            }
+
+            if (tomorrow.isNotEmpty()) {
+                item { SectionHeader(stringResource(R.string.section_tomorrow)) }
+                items(items = tomorrow, key = { "tomorrow-${it.id}" }) { task ->
+                    TaskRow(
+                        task = task,
+                        meta = taskMeta(task),
+                        onToggle = {},
                         onClick = { onOpenTask(task.id) }
                     )
                 }

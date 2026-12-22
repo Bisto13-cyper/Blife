@@ -665,4 +665,18 @@
     <string name="section_appointments">مواعيد</string>
     <string name="today_week_curve">آخر سبع أيام</string>
     <string name="today_week_total">%1$d خلصوا</string>
+    <string name="section_tomorrow">بكرة</string>
+    <string name="tags_add">ضيف تاج</string>
+    <string name="tags_name">التاج</string>
+    <string name="selection_count">%1$d محدد</string>
+    <string name="selection_tag">تاج</string>
+    <string name="selection_delete_title">تحذفهم؟</string>
+    <string name="selection_delete_body">%1$d صفحة هتتحذف. مش هينفع ترجعهم.</string>
+    <string name="person_phones">أرقام</string>
+    <string name="person_emails">إيميلات</string>
+    <string name="person_links">لينكات</string>
+    <string name="person_phone_label">نوعه</string>
+    <string name="person_email">الإيميل</string>
+    <string name="person_link">اللينك</string>
+    <string name="person_more_contacts">%1$d بيانات تواصل كمان</string>
 </resources>

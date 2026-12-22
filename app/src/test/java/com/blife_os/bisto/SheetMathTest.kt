@@ -144,10 +144,11 @@ class SheetMathTest {
     }
 
     @Test
-    fun `a drag moves one row per row height`() {
-        assertEquals(0, SheetGrid.steps(20f, 40f))
-        assertEquals(1, SheetGrid.steps(45f, 40f))
-        assertEquals(2, SheetGrid.steps(100f, 40f))
+    fun `a drag moves one row per half a row height`() {
+        // It used to need a whole row of travel per step, which felt slow and stuck.
+        assertEquals(0, SheetGrid.steps(10f, 40f))
+        assertEquals(1, SheetGrid.steps(20f, 40f))
+        assertEquals(2, SheetGrid.steps(45f, 40f))
         assertEquals(0, SheetGrid.steps(10f, 0f))
     }
 }

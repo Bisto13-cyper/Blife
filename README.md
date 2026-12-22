@@ -1,5 +1,48 @@
 # Blife
 
+## What is in this build (0.21.0: tags, selecting many, and a full person)
+
+This is the comprehensive build of the current batch: everything from 0.19.0 and 0.20.0, plus the
+four items that were left.
+
+### Tags on notes and ideas
+
+- Every note and every idea carries tags, shown as chips under its title: tap a chip to take it off,
+  `+` to add one. The tags also appear on the shelf card, so a page is findable before opening it.
+- They live on the row as one comma-separated string (`tags`), so a tag travels with the page through
+  backup and export, and the Arabic comma works as a separator too.
+
+### Selecting more than one thing
+
+- **Long-press a card** on the Notes or the Ideas shelf to start selecting; tapping then adds and
+  removes. The bar at the bottom says how many are chosen, and offers **one tag for all of them**,
+  **one delete for all of them** (with a confirmation), and a way out.
+
+### The sheets drag keeps up with the finger
+
+- A row or a column used to move only after a whole row of travel, which felt stuck. Half a row is
+  now enough, and the rest of the drag is kept, so a long drag moves several places smoothly.
+
+### Tomorrow, tonight
+
+- The day's page ends with a **Tomorrow** section: tomorrow's tasks and habits are already there,
+  because repeating work is materialised a day ahead, so the next day can be arranged tonight.
+
+### A person is a real profile now
+
+- Name, description, photo, note and tag as before, plus **as many numbers, emails and links as you
+  like**, each with a word saying what it is ("mobile", "work", "instagram"), each editable in place
+  and each removable.
+- The list on the People screen shows every number and counts the rest, and the same screen opens
+  from Works and from the side bar: one book, not two.
+
+Schema: version 13, migrated from 12 by adding `phones`, `emails` and `links` to `people`.
+
+### Verified locally
+
+`lintDebug` 0 errors, 249 tests, `assembleDebug` green on this source; the APK reports
+`com.blife_os.bisto.debug`, versionCode 22, versionName 0.21.0.
+
 ## What is in this build (0.20.0: the map reads, and the day follows itself)
 
 ### The roadmap, legible

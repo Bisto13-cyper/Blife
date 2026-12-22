@@ -47,6 +47,12 @@ data class PersonEntity(
     val phone: String = "",
     val note: String = "",
     val tag: String = "",
+    /** More numbers, each as `label|value`, one per line. */
+    val phones: String = "",
+    /** Emails, each as `label|value`, one per line. */
+    val emails: String = "",
+    /** Links, each as `label|value`, one per line. */
+    val links: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )
@@ -73,6 +79,8 @@ data class NoteEntity(
     val ink: String = "",
     /** Zero means "follow the Notes tab default". */
     val fontSp: Float = 0f,
+    /** Comma-separated tags, the way they are stored on the row. */
+    val tags: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )
@@ -96,6 +104,8 @@ data class IdeaEntity(
     val ink: String = "",
     /** Zero means "follow the Ideas tab default". */
     val fontSp: Float = 0f,
+    /** Comma-separated tags, the way they are stored on the row. */
+    val tags: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )

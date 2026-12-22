@@ -115,6 +115,17 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repository.runDailyMaintenance(today) }
     }
 
+    /**
+     * Tomorrow's list, so tonight can be planned: repeating work is already materialised a day
+     * ahead by the daily maintenance, and this is where he sees it.
+     */
+    val tomorrow: kotlinx.coroutines.flow.StateFlow<List<TaskEntity>> =
+        repository.observeForDate(today.plusDays(1)).stateIn(
+            viewModelScope,
+            kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000),
+            emptyList()
+        )
+
     /** The last seven days, oldest first, as (day, tasks finished). */
     private val _week = MutableStateFlow<List<Pair<LocalDate, Int>>>(emptyList())
     val week: StateFlow<List<Pair<LocalDate, Int>>> = _week.asStateFlow()

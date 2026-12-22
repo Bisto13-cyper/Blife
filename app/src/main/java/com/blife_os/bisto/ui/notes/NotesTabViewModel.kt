@@ -54,6 +54,29 @@ class NotesTabViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { db.noteDao().update(next) }
     }
 
+    /** Deletes everything that was selected, one row at a time so a single failure cannot stop it. */
+    fun deleteMany(ids: List<Long>) {
+        viewModelScope.launch {
+            ids.forEach { id -> db.noteDao().byId(id)?.let { db.noteDao().delete(it) } }
+        }
+    }
+
+    /** Gives one tag to every selected row, without dropping the tags they already carry. */
+    fun tagMany(ids: List<Long>, tag: String) {
+        viewModelScope.launch {
+            ids.forEach { id ->
+                db.noteDao().byId(id)?.let { row ->
+                    db.noteDao().update(
+                        row.copy(
+                            tags = com.blife_os.bisto.core.Tags.add(row.tags, tag),
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     fun delete(onDone: () -> Unit) {
         val note = _editing.value ?: return
         viewModelScope.launch {

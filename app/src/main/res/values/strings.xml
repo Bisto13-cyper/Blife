@@ -691,4 +691,18 @@
     <string name="section_appointments">Appointments</string>
     <string name="today_week_curve">Last seven days</string>
     <string name="today_week_total">%1$d done</string>
+    <string name="section_tomorrow">Tomorrow</string>
+    <string name="tags_add">Add a tag</string>
+    <string name="tags_name">Tag</string>
+    <string name="selection_count">%1$d selected</string>
+    <string name="selection_tag">Tag</string>
+    <string name="selection_delete_title">Delete these?</string>
+    <string name="selection_delete_body">%1$d pages will be deleted. This cannot be undone.</string>
+    <string name="person_phones">Numbers</string>
+    <string name="person_emails">Emails</string>
+    <string name="person_links">Links</string>
+    <string name="person_phone_label">Label</string>
+    <string name="person_email">Email</string>
+    <string name="person_link">Link</string>
+    <string name="person_more_contacts">%1$d more contacts</string>
 </resources>

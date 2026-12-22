@@ -34,9 +34,12 @@ object SheetGrid {
      * Where a drag of [delta] pixels lands, given a row height. One row per full height dragged,
      * so a slow drag moves one step and a fast one moves several.
      */
+    /** Half a row is enough to move one place, so a drag keeps up with the finger. */
+    const val STEP_FRACTION = 0.5f
+
     fun steps(delta: Float, sizePx: Float): Int {
         if (sizePx <= 0f) return 0
-        return (delta / sizePx).toInt()
+        return (delta / (sizePx * STEP_FRACTION)).toInt()
     }
 
     /** The value a row shows in a computed column, or null when it has nothing to compute. */

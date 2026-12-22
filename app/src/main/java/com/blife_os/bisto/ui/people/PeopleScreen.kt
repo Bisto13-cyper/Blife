@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.blife_os.bisto.R
+import com.blife_os.bisto.core.ContactBook
 import com.blife_os.bisto.data.entity.PersonEntity
 import com.blife_os.bisto.data.entity.ProjectEntity
 import com.blife_os.bisto.data.entity.ProjectMemberEntity
@@ -57,6 +59,8 @@ import com.blife_os.bisto.ui.components.BlifeTopBar
 import com.blife_os.bisto.ui.components.EmptyState
 import com.blife_os.bisto.ui.components.UriImage
 import com.blife_os.bisto.ui.components.rememberImagePicker
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.IconButton
 
 /** The people book: everyone he knows, with the details that matter, and a way into any project. */
 @Composable
@@ -144,11 +148,25 @@ fun PeopleScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        if (person.phone.isNotBlank()) {
+                        val numbers = listOfNotNull(person.phone.takeIf { it.isNotBlank() }) +
+                            ContactBook.parse(person.phones).map { it.value }
+                        if (numbers.isNotEmpty()) {
                             Text(
-                                text = person.phone,
+                                text = numbers.joinToString("  ·  "),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (person.emails.isNotBlank() || person.links.isNotBlank()) {
+                            Text(
+                                text = stringResource(
+                                    R.string.person_more_contacts,
+                                    ContactBook.parse(person.emails).size + ContactBook.parse(person.links).size
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
@@ -164,8 +182,8 @@ fun PeopleScreen(
             memberships = members,
             debts = debts,
             onDismiss = { creating = false; editing = null },
-            onSave = { name, description, photo, phone, note, tag ->
-                viewModel.save(editing, name, description, photo, phone, note, tag)
+            onSave = { draft ->
+                viewModel.save(editing, draft)
                 creating = false
                 editing = null
             },
@@ -185,7 +203,7 @@ private fun PersonDialog(
     memberships: List<ProjectMemberEntity>,
     debts: List<DebtEntity>,
     onDismiss: () -> Unit,
-    onSave: (String, String, String?, String, String, String) -> Unit,
+    onSave: (PersonEntity) -> Unit,
     onDelete: (() -> Unit)?,
     onAddToProject: (PersonEntity, Long) -> Unit,
     onAddDebt: (PersonEntity, Long, DebtDirection) -> Unit
@@ -196,6 +214,9 @@ private fun PersonDialog(
     var phone by remember { mutableStateOf(person?.phone.orEmpty()) }
     var note by remember { mutableStateOf(person?.note.orEmpty()) }
     var tag by remember { mutableStateOf(person?.tag.orEmpty()) }
+    var phones by remember { mutableStateOf(person?.phones.orEmpty()) }
+    var emails by remember { mutableStateOf(person?.emails.orEmpty()) }
+    var links by remember { mutableStateOf(person?.links.orEmpty()) }
     var confirmingDelete by remember { mutableStateOf(false) }
     var debtAmount by remember { mutableStateOf("") }
     var debtDirection by remember { mutableStateOf(DebtDirection.OWED_TO_ME) }
@@ -261,6 +282,27 @@ private fun PersonDialog(
                     label = { Text(stringResource(R.string.person_note)) },
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
+                )
+                ContactListEditor(
+                    title = stringResource(R.string.person_phones),
+                    raw = phones,
+                    labelHint = stringResource(R.string.person_phone_label),
+                    valueHint = stringResource(R.string.person_phone),
+                    onChange = { phones = it }
+                )
+                ContactListEditor(
+                    title = stringResource(R.string.person_emails),
+                    raw = emails,
+                    labelHint = stringResource(R.string.person_phone_label),
+                    valueHint = stringResource(R.string.person_email),
+                    onChange = { emails = it }
+                )
+                ContactListEditor(
+                    title = stringResource(R.string.person_links),
+                    raw = links,
+                    labelHint = stringResource(R.string.person_phone_label),
+                    valueHint = stringResource(R.string.person_link),
+                    onChange = { links = it }
                 )
                 if (person != null && projects.isNotEmpty()) {
                     Spacer(Modifier.size(10.dp))
@@ -368,7 +410,26 @@ private fun PersonDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(name, description, photo, phone, note, tag) }, enabled = name.isNotBlank()) {
+            TextButton(
+                onClick = {
+                    onSave(
+                        PersonEntity(
+                            id = person?.id ?: 0L,
+                            name = name,
+                            description = description,
+                            photoUri = photo,
+                            phone = phone,
+                            note = note,
+                            tag = tag,
+                            phones = phones,
+                            emails = emails,
+                            links = links,
+                            createdAt = person?.createdAt ?: System.currentTimeMillis()
+                        )
+                    )
+                },
+                enabled = name.isNotBlank()
+            ) {
                 Text(stringResource(R.string.common_save))
             }
         },
@@ -376,4 +437,60 @@ private fun PersonDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
         }
     )
+}
+
+/**
+ * One list of contacts on a person: a number, an email or a link, each with a word saying what it
+ * is. Rows can be added, edited in place and taken away.
+ */
+@Composable
+private fun ContactListEditor(
+    title: String,
+    raw: String,
+    labelHint: String,
+    valueHint: String,
+    onChange: (String) -> Unit
+) {
+    val entries = ContactBook.parse(raw)
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = title.uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = { onChange(ContactBook.add(raw, "", "")) }) {
+                Text(stringResource(R.string.common_add))
+            }
+        }
+        entries.forEachIndexed { index, entry ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = entry.label,
+                    onValueChange = { onChange(ContactBook.replace(raw, index, entry.copy(label = it))) },
+                    placeholder = { Text(labelHint, style = MaterialTheme.typography.labelSmall) },
+                    singleLine = true,
+                    modifier = Modifier.width(96.dp)
+                )
+                Spacer(Modifier.size(6.dp))
+                OutlinedTextField(
+                    value = entry.value,
+                    onValueChange = { onChange(ContactBook.replace(raw, index, entry.copy(value = it))) },
+                    placeholder = { Text(valueHint, style = MaterialTheme.typography.labelSmall) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = { onChange(ContactBook.remove(raw, index)) }) {
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = stringResource(R.string.common_delete),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.size(4.dp))
+        }
+    }
 }

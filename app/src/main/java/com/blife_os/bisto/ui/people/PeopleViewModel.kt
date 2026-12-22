@@ -28,21 +28,34 @@ class PeopleViewModel(application: Application) : AndroidViewModel(application) 
     val members: StateFlow<List<ProjectMemberEntity>> = repository.observeAllMembers()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun save(existing: PersonEntity?, name: String, description: String, photo: String?, phone: String, note: String, tag: String) {
+    /** Saves the whole profile: the plain fields and the lists of numbers, emails and links. */
+    fun save(existing: PersonEntity?, draft: PersonEntity) {
         viewModelScope.launch {
+            val clean = draft.copy(
+                name = draft.name.trim(),
+                description = draft.description.trim(),
+                phone = draft.phone.trim(),
+                note = draft.note.trim(),
+                tag = draft.tag.trim(),
+                phones = draft.phones.trim(),
+                emails = draft.emails.trim(),
+                links = draft.links.trim()
+            )
             if (existing == null) {
-                repository.addPerson(name, description, photo, phone, note, tag)
+                repository.addPerson(clean)
             } else {
-                repository.updatePerson(
-                    existing.copy(
-                        name = name.trim(),
-                        description = description.trim(),
-                        photoUri = photo,
-                        phone = phone.trim(),
-                        note = note.trim(),
-                        tag = tag.trim()
-                    )
-                )
+                repository.updatePerson(existing.copy(
+                    name = clean.name,
+                    description = clean.description,
+                    photoUri = clean.photoUri,
+                    phone = clean.phone,
+                    note = clean.note,
+                    tag = clean.tag,
+                    phones = clean.phones,
+                    emails = clean.emails,
+                    links = clean.links,
+                    updatedAt = System.currentTimeMillis()
+                ))
             }
         }
     }

@@ -158,6 +158,13 @@ fun IdeaEditorScreen(
             if (current == null) {
                 Box(Modifier.fillMaxSize())
             } else {
+                com.blife_os.bisto.ui.components.TagRow(
+                    tags = current.tags,
+                    onAdd = { tag -> viewModel.edit { it.copy(tags = com.blife_os.bisto.core.Tags.add(it.tags, tag)) } },
+                    onRemove = { tag ->
+                        viewModel.edit { it.copy(tags = com.blife_os.bisto.core.Tags.remove(it.tags, tag)) }
+                    }
+                )
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     PagePaper(
                         style = PaperStyle.fromKey(pageStyle.paper),

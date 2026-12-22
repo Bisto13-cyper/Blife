@@ -115,16 +115,31 @@ class NotesRepository(private val db: BlifeDatabase) {
 
     fun observePeople(): Flow<List<PersonEntity>> = db.personDao().observeAll()
 
-    suspend fun addPerson(name: String, description: String, photoUri: String?, phone: String, note: String, tag: String): Long {
-        if (name.isBlank()) return 0L
-        return db.personDao().insert(
+    suspend fun addPerson(name: String, description: String, photoUri: String?, phone: String, note: String, tag: String): Long =
+        addPerson(
             PersonEntity(
-                name = name.trim(),
-                description = description.trim(),
+                name = name,
+                description = description,
                 photoUri = photoUri,
-                phone = phone.trim(),
-                note = note.trim(),
-                tag = tag.trim()
+                phone = phone,
+                note = note,
+                tag = tag
+            )
+        )
+
+    suspend fun addPerson(draft: PersonEntity): Long {
+        if (draft.name.isBlank()) return 0L
+        return db.personDao().insert(
+            draft.copy(
+                id = 0L,
+                name = draft.name.trim(),
+                description = draft.description.trim(),
+                phone = draft.phone.trim(),
+                note = draft.note.trim(),
+                tag = draft.tag.trim(),
+                phones = draft.phones.trim(),
+                emails = draft.emails.trim(),
+                links = draft.links.trim()
             )
         )
     }

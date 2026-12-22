@@ -112,7 +112,7 @@ import com.blife_os.bisto.data.entity.VaultEntryEntity
         RoadmapBlockEntity::class,
         RoadmapItemEntity::class
     ],
-    version = 11,
+    version = 13,
     exportSchema = true
 )
 @TypeConverters(Converters::class)

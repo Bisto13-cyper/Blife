@@ -56,6 +56,31 @@ class IdeasTabViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { db.ideaDao().update(next) }
     }
 
+    /** Deletes everything that was selected, one row at a time so a single failure cannot stop it. */
+    fun deleteMany(ids: List<Long>) {
+        viewModelScope.launch {
+            val all = db.ideaDao().listAll()
+            ids.forEach { id -> all.firstOrNull { it.id == id }?.let { db.ideaDao().delete(it) } }
+        }
+    }
+
+    /** Gives one tag to every selected row, without dropping the tags they already carry. */
+    fun tagMany(ids: List<Long>, tag: String) {
+        viewModelScope.launch {
+            val all = db.ideaDao().listAll()
+            ids.forEach { id ->
+                all.firstOrNull { it.id == id }?.let { row ->
+                    db.ideaDao().update(
+                        row.copy(
+                            tags = com.blife_os.bisto.core.Tags.add(row.tags, tag),
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     fun delete(onDone: () -> Unit) {
         val idea = _editing.value ?: return
         viewModelScope.launch {

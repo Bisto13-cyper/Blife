@@ -173,6 +173,13 @@ fun NoteEditorScreen(
             if (current == null) {
                 Box(Modifier.fillMaxSize())
             } else {
+                com.blife_os.bisto.ui.components.TagRow(
+                    tags = current.tags,
+                    onAdd = { tag -> viewModel.edit { it.copy(tags = com.blife_os.bisto.core.Tags.add(it.tags, tag)) } },
+                    onRemove = { tag ->
+                        viewModel.edit { it.copy(tags = com.blife_os.bisto.core.Tags.remove(it.tags, tag)) }
+                    }
+                )
                 // The page scrolls under the finger, not only with the caret, so a long note is
                 // never stuck below the keyboard.
                 Box(Modifier.fillMaxWidth().weight(1f)) {

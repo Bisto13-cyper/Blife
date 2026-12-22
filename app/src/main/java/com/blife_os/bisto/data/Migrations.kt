@@ -231,8 +231,26 @@ object BlifeMigrations {
         }
     }
 
+    /** 11 -> 12: a note and an idea can carry tags, kept as one comma-separated string. */
+    val MIGRATION_11_12 = object : Migration(11, 12) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `notes` ADD COLUMN `tags` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `ideas` ADD COLUMN `tags` TEXT NOT NULL DEFAULT ''")
+        }
+    }
+
+    /** 12 -> 13: a person can carry more than one number, email and link. */
+    val MIGRATION_12_13 = object : Migration(12, 13) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `people` ADD COLUMN `phones` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `people` ADD COLUMN `emails` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `people` ADD COLUMN `links` TEXT NOT NULL DEFAULT ''")
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
-        MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11
+        MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
+        MIGRATION_12_13
     )
 }

@@ -386,7 +386,8 @@ private fun HeaderCell(
                         val steps = SheetGrid.steps(dragged, step)
                         if (steps != 0) {
                             onMove(index, index + steps)
-                            dragged = 0f
+                            // Keep whatever is left of the drag, so the next step needs less travel.
+                            dragged -= steps * step * SheetGrid.STEP_FRACTION
                         }
                     }
                 )
@@ -428,7 +429,8 @@ private fun RowNumberCell(number: Int, index: Int, rowCount: Int, onMove: (Int, 
                         val steps = SheetGrid.steps(dragged, step)
                         if (steps != 0) {
                             onMove(index, index + steps)
-                            dragged = 0f
+                            // Keep whatever is left of the drag, so the next step needs less travel.
+                            dragged -= steps * step * SheetGrid.STEP_FRACTION
                         }
                     }
                 )
