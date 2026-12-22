@@ -35,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -108,6 +109,8 @@ fun SheetEditorScreen(
     val sheet by viewModel.sheet.collectAsStateWithLifecycle()
     val rows by viewModel.rows.collectAsStateWithLifecycle()
     var settingsOpen by remember { mutableStateOf(false) }
+    // The column whose header was tapped, so its name can be typed on the page itself.
+    var renamingColumn by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(sheetId) { viewModel.load(sheetId) }
 
@@ -163,7 +166,8 @@ fun SheetEditorScreen(
                             HeaderCell(
                                 column = column,
                                 index = index,
-                                onMove = viewModel::moveColumn
+                                onMove = viewModel::moveColumn,
+                                onTap = { renamingColumn = index }
                             )
                         }
                     }
@@ -297,22 +301,74 @@ fun SheetEditorScreen(
             onNote = viewModel::setNote,
             onCover = viewModel::setCover,
             onBands = viewModel::setBands,
-            onColumnName = viewModel::setColumnName,
+            onRestrictScores = viewModel::setRestrictScores,
             onDelete = { settingsOpen = false; viewModel.deleteSheet(onDone = onBack) }
         )
     }
+
+    // A column is named where it is read: tap the header, type the name, done.
+    val renaming = renamingColumn
+    if (renaming != null) {
+        val column = columns.getOrNull(renaming)
+        if (column != null) {
+            ColumnNameDialog(
+                name = column.name,
+                onName = { viewModel.setColumnName(renaming, it) },
+                onDismiss = { renamingColumn = null }
+            )
+        } else {
+            renamingColumn = null
+        }
+    }
+}
+
+/** The small dialog a tapped header opens: the column's name, and nothing else. */
+@Composable
+private fun ColumnNameDialog(
+    name: String,
+    onName: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var text by remember { mutableStateOf(name) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.sheet_column_name)) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                label = { Text(stringResource(R.string.sheet_column_name)) },
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onName(text); onDismiss() }) {
+                Text(stringResource(R.string.common_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+        }
+    )
 }
 
 private fun cellText(row: SheetRowEntity, index: Int): String =
     if (index < 0) "" else SheetCodec.decodeStrings(row.cellsJson).getOrNull(index) ?: ""
 
 @Composable
-private fun HeaderCell(column: SheetColumn, index: Int, onMove: (Int, Int) -> Unit) {
+private fun HeaderCell(
+    column: SheetColumn,
+    index: Int,
+    onMove: (Int, Int) -> Unit,
+    onTap: () -> Unit = {}
+) {
     var lifted by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
             .width(widthFor(column))
             .fillMaxSize()
+            .clickable { onTap() }
             .background(
                 if (lifted) MaterialTheme.colorScheme.primaryContainer
                 else Color.Transparent
@@ -477,7 +533,7 @@ private fun SheetSettingsDialog(
     onNote: (String) -> Unit,
     onCover: (String?) -> Unit,
     onBands: (List<ColorBand>) -> Unit,
-    onColumnName: (Int, String) -> Unit,
+    onRestrictScores: (Boolean) -> Unit,
     onDelete: () -> Unit
 ) {
     val pickCover = rememberImagePicker { uri -> onCover(uri) }
@@ -529,28 +585,29 @@ private fun SheetSettingsDialog(
                 }
                 if (sheet.type == SheetType.EXAMES) {
                     Spacer(Modifier.size(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.sheet_restrict_title),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Text(
+                                text = stringResource(R.string.sheet_restrict_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = sheet.restrictScores,
+                            onCheckedChange = onRestrictScores
+                        )
+                    }
+                    Spacer(Modifier.size(10.dp))
                     Text(
                         text = stringResource(R.string.sheet_band_settings),
                         style = MaterialTheme.typography.labelMedium
                     )
                     BandEditor(bands = bands, onBands = onBands)
-                }
-                Spacer(Modifier.size(12.dp))
-                Text(
-                    text = stringResource(R.string.sheet_columns).uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                columns.forEachIndexed { index, column ->
-                    if (!column.computed) {
-                        OutlinedTextField(
-                            value = column.name,
-                            onValueChange = { onColumnName(index, it) },
-                            label = { Text(stringResource(R.string.sheet_column_name)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
-                        )
-                    }
                 }
                 Spacer(Modifier.size(12.dp))
                 Text(

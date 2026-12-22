@@ -1,0 +1,373 @@
+package com.blife_os.bisto.core
+
+/**
+ * The little language a note is written in, and what it looks like on screen.
+ *
+ * Everything here is plain text in, data out: no Android, no Compose, so the editor's rendering and
+ * its cursor can be tested without a phone. The editor writes Markdown as the writer types, and
+ * this reader hides the furniture (`# `, `**`, `[[r]]`) and says which words are big, bold, coloured
+ * or struck through.
+ */
+enum class LineKind { HEADING1, HEADING2, HEADING3, BULLET, NUMBERED, CHECK_OPEN, CHECK_DONE, QUOTE, CODE, DIVIDER, TABLE, TEXT }
+
+enum class SpanKind { BOLD, ITALIC, CODE, HIGHLIGHT, LINK, INK }
+
+/** One styled stretch, in the coordinates of the text as stored. */
+data class TextSpan(
+    val start: Int,
+    val end: Int,
+    val kind: SpanKind,
+    val ink: NoteInk? = null
+)
+
+/** One line as the editor sees it, in visible coordinates. */
+data class LineInfo(val start: Int, val end: Int, val kind: LineKind)
+
+/**
+ * What the field shows: the visible characters, the styles over them, and the two maps that keep
+ * the caret where the writer put it after the markers were hidden.
+ */
+data class RenderedText(
+    val text: String,
+    val spans: List<TextSpan>,
+    val lines: List<LineInfo>,
+    val origToVisible: IntArray,
+    val visibleToOrig: IntArray
+)
+
+object RichText {
+
+    private const val CHECK_OPEN_GLYPH = "\u2610 "
+    private const val CHECK_DONE_GLYPH = "\u2611 "
+
+    /** The prefix a line starts with, how long it is, and the glyph that replaces it, if any. */
+    private data class Prefix(val kind: LineKind, val length: Int, val glyph: String? = null)
+
+    private fun prefixOf(line: String): Prefix? {
+        if (line.startsWith("### ")) return Prefix(LineKind.HEADING3, 4)
+        if (line.startsWith("## ")) return Prefix(LineKind.HEADING2, 3)
+        if (line.startsWith("# ")) return Prefix(LineKind.HEADING1, 2)
+        if (line.startsWith("> ")) return Prefix(LineKind.QUOTE, 2)
+        if (line.startsWith("- [ ] ") || line == "- [ ]") return Prefix(LineKind.CHECK_OPEN, minOf(6, line.length), CHECK_OPEN_GLYPH)
+        if (line.startsWith("- [x] ") || line.startsWith("- [X] ")) return Prefix(LineKind.CHECK_DONE, 6, CHECK_DONE_GLYPH)
+        if (line == "- [x]" || line == "- [X]") return Prefix(LineKind.CHECK_DONE, 5, CHECK_DONE_GLYPH)
+        if (line.startsWith("• ") || line.startsWith("° ") || line.startsWith("٭ ")) return Prefix(LineKind.BULLET, 2)
+        if (NotePages.isBreak(line)) return Prefix(LineKind.DIVIDER, 0)
+        if (isDividerLine(line)) return Prefix(LineKind.DIVIDER, 0)
+        if (isTableRow(line)) return Prefix(LineKind.TABLE, 0)
+        if (existingNumber(line)) return Prefix(LineKind.NUMBERED, 0)
+        return null
+    }
+
+    private fun isDividerLine(line: String): Boolean {
+        val trimmed = line.trim()
+        return trimmed.length >= 3 && trimmed.all { it == '\u2500' || it == '-' }
+    }
+
+    /** A table row: it starts and ends with a bar and has at least one column inside. */
+    fun isTableRow(line: String): Boolean {
+        val trimmed = line.trim()
+        if (trimmed.length < 3) return false
+        if (!trimmed.startsWith("|") || !trimmed.endsWith("|")) return false
+        return trimmed.count { it == '|' } >= 3
+    }
+
+    /** The skeleton a table button drops in, with the caret in the first cell. */
+    fun insertTable(text: String, selectionStart: Int): TextEdit {
+        val at = selectionStart.coerceIn(0, text.length)
+        val skeleton = "\n|  |  |\n|  |  |\n"
+        val next = text.substring(0, at) + skeleton + text.substring(at)
+        val caret = at + 2
+        return TextEdit(next, caret, caret)
+    }
+
+    private fun existingNumber(line: String): Boolean {
+        val trimmed = line.trimStart()
+        val digits = trimmed.takeWhile { it.isDigit() }.length
+        if (digits in 1..3 && trimmed.getOrNull(digits) == '.') return true
+        val roman = trimmed.takeWhile { it in "IVXLCDM" }
+        return roman.length in 1..10 && trimmed.getOrNull(roman.length) == '.'
+    }
+
+    /**
+     * Reads [source] into what the field draws. Every marker is removed from the visible text, and
+     * every character keeps a pointer back to where it came from.
+     */
+    fun render(source: String): RenderedText {
+        val visible = StringBuilder(source.length)
+        val origToVisible = IntArray(source.length + 1)
+        val visibleToOrig = ArrayList<Int>(source.length + 1)
+        val spans = mutableListOf<TextSpan>()
+        val lines = mutableListOf<LineInfo>()
+
+        fun put(ch: Char, from: Int) {
+            visibleToOrig.add(from)
+            visible.append(ch)
+        }
+
+        var lineStart = 0
+        var i = 0
+        while (lineStart <= source.length) {
+            val newline = source.indexOf('\n', lineStart)
+            val lineEnd = if (newline < 0) source.length else newline
+            val line = source.substring(lineStart, lineEnd)
+            val lineVisibleStart = visible.length
+            val prefix = prefixOf(line)
+            var index = 0
+
+            // The marker at the front is hidden; a checkbox keeps its box as one visible glyph.
+            if (prefix != null && prefix.length > 0) {
+                for (k in 0 until prefix.length) origToVisible[lineStart + k] = visible.length
+                prefix.glyph?.let { glyph ->
+                    glyph.forEach { ch -> put(ch, lineStart) }
+                }
+                index = prefix.length
+            }
+
+            // Inline markers inside the line.
+            var ink: NoteInk? = null
+            var inkStart = -1
+            var boldStart = -1
+            var italicStart = -1
+            var codeStart = -1
+            var highlightStart = -1
+            while (index < line.length) {
+                val at = lineStart + index
+                val rest = line.substring(index)
+                when {
+                    rest.startsWith("[[/]]") -> {
+                        if (ink != null && inkStart >= 0) {
+                            spans += TextSpan(inkStart, visible.length, SpanKind.INK, ink)
+                        }
+                        ink = null
+                        inkStart = -1
+                        for (k in 0 until 5) origToVisible[at + k] = visible.length
+                        index += 5
+                    }
+                    rest.startsWith("[[") && rest.length > 4 && rest[2] != '[' -> {
+                        val close = rest.indexOf("]]")
+                        val key = if (close == 3) rest.substring(2, 3) else null
+                        val chosen = key?.let { NoteInk.fromKey(it) }
+                        if (chosen != null) {
+                            ink = chosen
+                            inkStart = visible.length
+                            for (k in 0 until close + 2) origToVisible[at + k] = visible.length
+                            index += close + 2
+                        } else {
+                            put(line[index], at); origToVisible[at] = visible.length - 1; index++
+                        }
+                    }
+                    rest.startsWith("**") -> {
+                        if (boldStart >= 0) {
+                            spans += TextSpan(boldStart, visible.length, SpanKind.BOLD)
+                            boldStart = -1
+                        } else {
+                            boldStart = visible.length
+                        }
+                        origToVisible[at] = visible.length
+                        origToVisible[at + 1] = visible.length
+                        index += 2
+                    }
+                    rest.startsWith("==") -> {
+                        if (highlightStart >= 0) {
+                            spans += TextSpan(highlightStart, visible.length, SpanKind.HIGHLIGHT)
+                            highlightStart = -1
+                        } else {
+                            highlightStart = visible.length
+                        }
+                        origToVisible[at] = visible.length
+                        origToVisible[at + 1] = visible.length
+                        index += 2
+                    }
+                    line[index] == '`' -> {
+                        if (codeStart >= 0) {
+                            spans += TextSpan(codeStart, visible.length, SpanKind.CODE)
+                            codeStart = -1
+                        } else {
+                            codeStart = visible.length
+                        }
+                        origToVisible[at] = visible.length
+                        index++
+                    }
+                    line[index] == '*' -> {
+                        if (italicStart >= 0) {
+                            spans += TextSpan(italicStart, visible.length, SpanKind.ITALIC)
+                            italicStart = -1
+                        } else {
+                            italicStart = visible.length
+                        }
+                        origToVisible[at] = visible.length
+                        index++
+                    }
+                    linkPattern.matchAt(line, index) != null -> {
+                        val link = linkPattern.matchAt(line, index)!!
+                        val label = link.groupValues[1]
+                        origToVisible[at] = visible.length
+                        val labelStart = visible.length
+                        for (k in label.indices) {
+                            put(label[k], at + 1 + k)
+                            origToVisible[at + 1 + k] = visible.length - 1
+                        }
+                        spans += TextSpan(labelStart, visible.length, SpanKind.LINK)
+                        // Everything from the end of the label to the closing bracket is hidden.
+                        val hideFrom = at + 1 + label.length
+                        val hideTo = at + link.value.length
+                        for (k in hideFrom until hideTo) origToVisible[k] = visible.length
+                        index = link.range.last + 1 - lineStart
+                    }
+                    else -> {
+                        put(line[index], at)
+                        origToVisible[at] = visible.length - 1
+                        index++
+                    }
+                }
+            }
+
+            // A marker that was never closed still styles what follows it on that line.
+            if (inkStart >= 0) spans += TextSpan(inkStart, visible.length, SpanKind.INK, ink)
+            if (boldStart >= 0) spans += TextSpan(boldStart, visible.length, SpanKind.BOLD)
+            if (italicStart >= 0) spans += TextSpan(italicStart, visible.length, SpanKind.ITALIC)
+            if (codeStart >= 0) spans += TextSpan(codeStart, visible.length, SpanKind.CODE)
+            if (highlightStart >= 0) spans += TextSpan(highlightStart, visible.length, SpanKind.HIGHLIGHT)
+
+            val kind = prefix?.kind ?: LineKind.TEXT
+            lines += LineInfo(lineVisibleStart, visible.length, kind)
+
+            if (newline < 0) {
+                origToVisible[source.length] = visible.length
+                break
+            }
+            origToVisible[lineEnd] = visible.length
+            put('\n', lineEnd)
+            lineStart = lineEnd + 1
+        }
+
+        // One extra slot, so a caret at the very end of the text still has a home.
+        visibleToOrig.add(source.length)
+        return RenderedText(
+            text = visible.toString(),
+            spans = spans.filter { it.end > it.start },
+            lines = lines,
+            origToVisible = origToVisible,
+            visibleToOrig = visibleToOrig.toIntArray()
+        )
+    }
+
+    // ---- what the toolbar does to the text ----
+
+    /** [words](address): the words stay, the address is what the link points at. */
+    private val linkPattern = Regex("\\[([^\\]]*)]\\(([^)]*)\\)")
+
+    private val headingPrefixes = listOf("# ", "## ", "### ")
+    private const val QUOTE_PREFIX = "> "
+    private const val CHECK_PREFIX = "- [ ] "
+
+    /** Takes any block marker off the front of [line], leaving the words. */
+    fun stripBlockPrefix(line: String): String {
+        for (prefix in headingPrefixes + listOf(QUOTE_PREFIX, CHECK_PREFIX, "- [x] ", "- [X] ")) {
+            if (line.startsWith(prefix)) return line.removePrefix(prefix)
+        }
+        return line
+    }
+
+    /**
+     * Puts [prefix] in front of every line the selection touches, or takes it off when those lines
+     * already carry it, so the toolbar button toggles instead of stacking markers.
+     */
+    fun togglePrefix(
+        text: String,
+        selectionStart: Int,
+        selectionEnd: Int,
+        prefix: String
+    ): TextEdit {
+        val from = minOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+        val to = maxOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+        val blockStart = text.lastIndexOf('\n', (from - 1).coerceAtLeast(0)).let { if (it < 0 || from == 0) 0 else it + 1 }
+        val newline = text.indexOf('\n', to)
+        val blockEnd = if (newline < 0) text.length else newline
+        val lines = text.substring(blockStart, blockEnd).split("\n")
+        val already = lines.all { it.startsWith(prefix) }
+        val rebuilt = lines.joinToString("\n") { line ->
+            if (already) line.removePrefix(prefix) else stripBlockPrefix(line).let { prefix + it }
+        }
+        val next = text.substring(0, blockStart) + rebuilt + text.substring(blockEnd)
+        val caret = (blockStart + rebuilt.length).coerceIn(0, next.length)
+        return TextEdit(next, caret, caret)
+    }
+
+    /** # -> ## -> ### -> plain, the way a heading button usually behaves. */
+    fun cycleHeading(text: String, selectionStart: Int, selectionEnd: Int): TextEdit {
+        val from = minOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+        val blockStart = text.lastIndexOf('\n', (from - 1).coerceAtLeast(0)).let { if (it < 0 || from == 0) 0 else it + 1 }
+        val lineEnd = text.indexOf('\n', blockStart).let { if (it < 0) text.length else it }
+        val line = text.substring(blockStart, lineEnd)
+        val next = when {
+            line.startsWith("### ") -> line.removePrefix("### ")
+            line.startsWith("## ") -> "### " + line.removePrefix("## ")
+            line.startsWith("# ") -> "## " + line.removePrefix("# ")
+            else -> "# " + stripBlockPrefix(line)
+        }
+        val replaced = text.substring(0, blockStart) + next + text.substring(lineEnd)
+        val caret = (blockStart + next.length).coerceIn(0, replaced.length)
+        return TextEdit(replaced, caret, caret)
+    }
+
+    /** Ticks or unticks the checkbox on the caret's line, adding one when the line has none. */
+    fun toggleCheck(text: String, selectionStart: Int): TextEdit {
+        val at = selectionStart.coerceIn(0, text.length)
+        val blockStart = text.lastIndexOf('\n', (at - 1).coerceAtLeast(0)).let { if (it < 0 || at == 0) 0 else it + 1 }
+        val lineEnd = text.indexOf('\n', blockStart).let { if (it < 0) text.length else it }
+        val line = text.substring(blockStart, lineEnd)
+        val next = when {
+            line.startsWith("- [ ] ") -> "- [x] " + line.removePrefix("- [ ] ")
+            line.startsWith("- [x] ") -> "- [ ] " + line.removePrefix("- [x] ")
+            line.startsWith("- [X] ") -> "- [ ] " + line.removePrefix("- [X] ")
+            else -> CHECK_PREFIX + stripBlockPrefix(line)
+        }
+        val replaced = text.substring(0, blockStart) + next + text.substring(lineEnd)
+        val caret = (blockStart + next.length).coerceIn(0, replaced.length)
+        return TextEdit(replaced, caret, caret)
+    }
+
+    /** Wraps the selection in a marker, or takes it off when it is already there. */
+    fun wrapSelection(
+        text: String,
+        selectionStart: Int,
+        selectionEnd: Int,
+        marker: String
+    ): TextEdit? {
+        val from = minOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+        val to = maxOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+        if (from == to) return null
+        val chosen = text.substring(from, to)
+        val before = text.substring(0, from)
+        val after = text.substring(to)
+        val markerLength = marker.length
+        val surrounded = from >= markerLength && to + markerLength <= text.length &&
+            text.substring(from - markerLength, from) == marker &&
+            text.substring(to, to + markerLength) == marker
+        if (surrounded) {
+            val next = text.substring(0, from - markerLength) + chosen + text.substring(to + markerLength)
+            return TextEdit(next, from - markerLength, to - markerLength)
+        }
+        return if (chosen.startsWith(marker) && chosen.endsWith(marker) && chosen.length > marker.length * 2) {
+            val inner = chosen.removePrefix(marker).removeSuffix(marker)
+            TextEdit(before + inner + after, from, from + inner.length)
+        } else {
+            val wrapped = marker + chosen + marker
+            TextEdit(before + wrapped + after, from + marker.length, from + marker.length + chosen.length)
+        }
+    }
+
+    /** Inserts a link around the selected words, or a whole link when nothing is selected. */
+    fun insertLink(text: String, selectionStart: Int, selectionEnd: Int): TextEdit {
+        val from = minOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+        val to = maxOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+        val label = text.substring(from, to).ifBlank { "link" }
+        val url = "https://"
+        val inserted = "[$label]($url)"
+        val next = text.substring(0, from) + inserted + text.substring(to)
+        val urlStart = from + label.length + 3
+        return TextEdit(next, urlStart, urlStart + url.length)
+    }
+}

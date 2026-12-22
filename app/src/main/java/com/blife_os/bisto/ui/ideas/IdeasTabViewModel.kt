@@ -20,6 +20,12 @@ class IdeasTabViewModel(application: Application) : AndroidViewModel(application
     /** How a new page of this tab opens; every page can still override it for itself. */
     val pageStyle = prefs.ideasPage
 
+    /** The paper every new page of this tab opens on; a single page can change it for itself. */
+    fun setPagePaper(key: String) = prefs.updateIdeasPage { it.copy(paper = key) }
+
+    /** The lettering every new page of this tab opens with. */
+    fun setPageFont(key: String) = prefs.updateIdeasPage { it.copy(font = key) }
+
     val ideas: StateFlow<List<IdeaEntity>> = db.ideaDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 

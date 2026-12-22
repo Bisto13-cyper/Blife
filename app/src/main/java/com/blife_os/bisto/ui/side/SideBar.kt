@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Star
@@ -45,10 +46,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.blife_os.bisto.R
 
-/** The eight rooms behind the three lines at the top right. */
+/** The rooms behind the three lines at the top right. */
 enum class SideEntry(@StringRes val label: Int, val icon: ImageVector) {
     GENERAL(R.string.side_general_settings, Icons.Filled.Settings),
     PROFILE(R.string.side_profile, Icons.Filled.AccountCircle),
+    // The people book: the same one Works opens, not a second copy of it.
+    PEOPLE(R.string.side_people, Icons.Filled.Person),
     MORE(R.string.side_more, Icons.Filled.List),
     ROADMAP(R.string.side_roadmap, Icons.Filled.DateRange),
     MEMORIZATION(R.string.side_memorization, Icons.Filled.Star),

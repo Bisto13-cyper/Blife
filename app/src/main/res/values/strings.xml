@@ -671,4 +671,24 @@
     <string name="settings_ideas_page">Ideas page</string>
     <string name="settings_page_note">The defaults every new page opens with. A single page can still change its own from the Aa button.</string>
     <string name="settings_page_colours">Colours offered when you select words</string>
+    <string name="sheet_restrict_title">Restrict scores</string>
+    <string name="sheet_restrict_body">Refuse a mark higher than the maximum it is out of.</string>
+    <string name="side_people">People</string>
+    <string name="note_paper_title">Paper</string>
+    <string name="paper_blank">Blank</string>
+    <string name="paper_ruled">Ruled</string>
+    <string name="paper_grid">Grid</string>
+    <string name="paper_dots">Dots</string>
+    <string name="note_font_title">Lettering</string>
+    <string name="font_sans">Sans</string>
+    <string name="font_serif">Serif</string>
+    <string name="font_mono">Mono</string>
+    <string name="roadmap_mode_edit">Editing</string>
+    <string name="roadmap_mode_work">Working</string>
+    <string name="task_move_tomorrow">Move to tomorrow</string>
+    <string name="task_moved_tomorrow">Moved to tomorrow</string>
+    <string name="section_featured">Featured</string>
+    <string name="section_appointments">Appointments</string>
+    <string name="today_week_curve">Last seven days</string>
+    <string name="today_week_total">%1$d done</string>
 </resources>

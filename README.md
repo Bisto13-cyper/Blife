@@ -1,5 +1,87 @@
 # Blife
 
+## What is in this build (0.20.0: the map reads, and the day follows itself)
+
+### The roadmap, legible
+
+- **Arrows are proper arrows**: a 5px line with a solid head, running the full height between two
+  rows so it leaves one box and lands on the next, instead of stopping short.
+- **The step's name is the biggest thing on the box**: `headlineSmall` bold, centred, with the
+  description under it in `bodyMedium`; the percentage moved to a small badge in the corner so it
+  no longer competes with the title.
+- **Gas is a cloud now**: 26 small bubbles rising and fading instead of three big circles, so a
+  climb from 20% to 40% is visible while it happens.
+- **Editing and working are two different modes**, and the bar says which one is on. In **Working**
+  there is no pencil, no settings and no add button: tapping a step opens its tasks to tick them,
+  and every step shows its tasks as written lines. In **Editing** everything is available again.
+- The add button is a solid pill with one line of text, so its label no longer collides.
+
+### The day follows itself
+
+- **One tap sends a task to tomorrow** (the arrow on its row). An overdue task jumps to the next day
+  that is still ahead, so pressing it twice cannot land the task back in the past.
+- **Featured tasks** (the starred ones) sit in their own section at the top of the day.
+- **Appointments**: anything with a time on it appears in an "Appointments" section, earliest first,
+  with its time beside the title.
+- **The week's curve**: the last seven days as one line above the list, with the total finished, so
+  progress is a shape rather than a memory. It refreshes itself after every tick and every move.
+
+Schema: version 11, unchanged from 0.19.0.
+
+### Verified locally
+
+`lintDebug` 0 errors, 238 tests, `assembleDebug` green on this source; the APK reports
+`com.blife_os.bisto.debug`, versionCode 21, versionName 0.20.0.
+
+## What is in this build (0.19.0: the Exams score limit)
+
+This is the first item of the new batch. The debug line continues at 0.19.0 / versionCode 20; the
+release line keeps its own number (0.1 / 1).
+
+### A mark cannot be higher than its maximum
+
+- An Exams sheet has a switch in its own settings: **Restrict scores**. With it on, typing a mark
+  above the maximum is refused: the cell keeps what it had, so "1000 out of 100" cannot be entered
+  at all, and the average can no longer be dragged to 1000%.
+- It refuses both ways round: raising the mark past its maximum, and lowering the maximum below a
+  mark that is already there.
+- With the switch off nothing changes, because a bonus mark is a real thing and reads as 110%.
+- The rule itself is a pure function (`SheetMath.overMaximum`, `SheetMath.acceptMark`) with its own
+  tests, and the sheet only asks it.
+
+
+### The writing page, rebuilt
+
+- **A toolbar under the page**, the way his reference image has it: page colours (Aa), a heading,
+  a bullet, a number, a checkbox, a quote, code, a highlight, bold, italic, a link, a divider, and
+  undo/redo at the end. It scrolls sideways instead of growing a second row.
+- **The note is written in Markdown and drawn as it reads.** `# `, `## `, `### ` are real
+  headings at three sizes; `> ` leans; `- [ ] ` and `- [x] ` become a box you can see (and a struck
+  line when ticked); `**bold**`, `*italic*`, `` `code` `` and `==highlight==` style the words;
+  `[words](address)` keeps the words and makes them a link; `---` draws a line. The markers are
+  hidden while writing, and the caret still lands where he put it.
+- The coloured words from 0.18.0 still work on top of all of it, and the colour list still appears
+  the moment words are selected.
+- All of it is data first: `core/RichText.kt` renders the text and reports what is hidden and what
+  is styled, and 14 unit tests check the rendering, the cursor mapping and every toolbar action.
+- **Paper**: the page can be printed on ruled lines, a grid, dots, or nothing at all, chosen from
+  the same Aa panel and remembered per tab. It is drawn behind the words and never over them.
+- **Lettering**: the whole page can be written in a plain, serif or monospaced face, from the same
+  panel.
+- **Tables**: `| a | b |` lines are drawn as table rows in a monospaced band, and the ▦ button drops
+  a two-by-two table in with the caret in the first cell.
+- **Pages**: a note can be several pages long. The `‹ 1/3 ›` buttons walk between them, `+▭` adds a
+  page below the one being written, and the break is a plain line in the text (`--- page ---`), so
+  the note is still searchable and still exports.
+- The same page is used by Notes and by Ideas.
+
+Schema: version 11, migrated from 10 by adding `restrictScores` to `sheets`.
+
+### Verified locally
+
+`lintDebug` 0 errors, 234 tests, `assembleDebug` green on this source; the APK reports
+`com.blife_os.bisto.debug`, versionCode 20, versionName 0.19.0.
+
 ## What is in this build (same app as 0.18.0, plus the release pipeline)
 
 This round changes nothing in the app's behaviour: it is the same 0.18.0 build, with the signing,
@@ -34,7 +116,11 @@ the workflows and the two version lines set up. The debug app is now its own pac
   uploads `blife-debug-<sha>`, then removes the unpacked keystore.
 - `release.yml`: on a `v*` tag it builds the signed release APK, verifies it with `apksigner`,
   names it `blife-<version>-release.apk`, uploads it as an artifact and publishes it on GitHub
-  Releases with `gh release create`.
+  Releases with `gh release create`. The "Run workflow" button publishes too.
+- A published release is never replaced. If `v<version>` is already out, the job stops with a
+  message telling him to bump the version, unless the tag sits on exactly the commit being built,
+  in which case the new APK goes up as an extra file (`blife-<version>-release-r<run>.apk`). No
+  upload ever uses `--clobber`, so a failed upload cannot delete the file already published.
 
 ### What he has to do
 

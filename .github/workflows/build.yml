@@ -106,4 +106,3 @@ jobs:
       - name: Remove the unpacked keystore
         if: always()
         run: rm -rf keystore/debug.keystore
-

@@ -151,6 +151,7 @@ fun HomeScreen(
                 when (entry) {
                     SideEntry.GENERAL -> onOpenSettings()
                     SideEntry.PROFILE -> profileOpen = true
+                    SideEntry.PEOPLE -> onOpenPeople()
                     SideEntry.MORE -> onOpenMore()
                     SideEntry.ROADMAP -> onOpenRoadmap()
                     SideEntry.MEMORIZATION -> onOpenMemorization()

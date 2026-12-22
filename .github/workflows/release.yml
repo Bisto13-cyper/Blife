@@ -121,9 +121,11 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      # A tag push and the "Run workflow" button both publish. A manual run has no tag yet, so it
-      # gets one made for it (v<version>, on the commit that was just built). A re-run uploads over
-      # the same release instead of failing because it already exists.
+      # A tag push and the "Run workflow" button both publish, but a published release is never
+      # replaced by a different build. If the release already exists, the only thing allowed is
+      # uploading an extra file when the commit being built is exactly the commit the tag points
+      # at; anything else stops with a message telling him to bump the version. Nothing is ever
+      # uploaded with --clobber, so a failed upload cannot destroy the file already published.
       - name: Publish it on GitHub Releases
         if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         env:
@@ -133,27 +135,42 @@ jobs:
         run: |
           set -euo pipefail
           NOTES="Signed release build of Blife, version ${VERSION}. Installs next to the debug build (com.blife_os.bisto vs com.blife_os.bisto.debug)."
+
           if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
             TAG="${GITHUB_REF_NAME}"
-            if gh release view "$TAG" > /dev/null 2>&1; then
-              gh release upload "$TAG" "$APK_PATH" --clobber
-            else
-              gh release create "$TAG" "$APK_PATH" --title "Blife ${TAG}" --notes "$NOTES" --verify-tag
-            fi
           else
             TAG="v${VERSION}"
-            if gh release view "$TAG" > /dev/null 2>&1; then
-              gh release upload "$TAG" "$APK_PATH" --clobber
-            else
-              gh release create "$TAG" "$APK_PATH" --title "Blife ${TAG}" --notes "$NOTES" \
-                --target "$GITHUB_SHA"
-            fi
           fi
+
+          git fetch --tags --force --quiet || true
+          TAG_SHA=$(git rev-list -n1 "refs/tags/${TAG}" 2>/dev/null || true)
+          PUBLISHED=""
+          if gh release view "$TAG" > /dev/null 2>&1; then PUBLISHED="yes"; fi
+
+          if [ -n "$PUBLISHED" ]; then
+            # Already out. The tag must be on the very commit this run built, or it is a different
+            # source and must not touch the published one.
+            if [ -z "$TAG_SHA" ] || [ "$TAG_SHA" != "$GITHUB_SHA" ]; then
+              echo "::error::${TAG} is already published (tag is at ${TAG_SHA:-nothing}, this run built ${GITHUB_SHA}). Bump the version and publish a new release. Nothing was replaced."
+              exit 1
+            fi
+            # Same source as the published tag: an extra file goes up beside it, under a new name.
+            NAME="blife-${VERSION}-release-r${GITHUB_RUN_NUMBER}.apk"
+            cp "$APK_PATH" "$NAME"
+            gh release upload "$TAG" "$NAME"
+            echo "Same commit as ${TAG}, so **${NAME}** was uploaded next to the published file. The published APK was not touched." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            gh release create "$TAG" "$APK_PATH" --title "Blife ${TAG}" --notes "$NOTES" --verify-tag
+          else
+            # A manual run has no tag yet, so gh makes one on the commit that was just built.
+            gh release create "$TAG" "$APK_PATH" --title "Blife ${TAG}" --notes "$NOTES" \
+              --target "$GITHUB_SHA"
+          fi
+
           URL=$(gh release view "$TAG" --json url --jq .url)
-          echo "Published **${TAG}**: ${URL}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Release ${TAG} is live at ${URL}"
+          echo "Release **${TAG}**: ${URL}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Release ${TAG} is at ${URL}"
 
       - name: Remove the unpacked keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/blife-release.jks"
-

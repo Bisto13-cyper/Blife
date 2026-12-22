@@ -76,6 +76,10 @@ class TaskRepository(private val db: BlifeDatabase) {
 
     suspend fun task(id: Long): TaskEntity? = tasks.byId(id)
 
+    /** How many tasks were finished on each day since [from], for the week's curve. */
+    suspend fun completedPerDay(from: LocalDate): List<com.blife_os.bisto.data.dao.DayCountRow> =
+        tasks.countsPerDay(TaskStatus.DONE, from)
+
     suspend fun checklistFor(taskId: Long): List<ChecklistItemEntity> = checklist.forTask(taskId)
 
     suspend fun ruleSpec(ruleId: Long): RecurrenceSpec? = rules.byId(ruleId)?.toSpec()
@@ -173,6 +177,17 @@ class TaskRepository(private val db: BlifeDatabase) {
             )
         }
         taskId
+    }
+
+    /** Puts a task on another day: it leaves today's list and waits for that day. */
+    suspend fun moveTo(task: TaskEntity, date: LocalDate) {
+        tasks.update(
+            task.copy(
+                date = date,
+                status = TaskStatus.TODO,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
     }
 
     suspend fun delete(task: TaskEntity) = db.withTransaction {

@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import com.blife_os.bisto.R
 import com.blife_os.bisto.core.Contrast
 import com.blife_os.bisto.core.NoteInk
+import com.blife_os.bisto.core.PaperStyle
 import com.blife_os.bisto.core.TextInk
 
 /**
@@ -69,6 +70,14 @@ fun InkPaletteRow(
     }
 }
 
+/** The word for a paper style, for the little row of buttons. */
+fun paperLabel(style: PaperStyle): Int = when (style) {
+    PaperStyle.BLANK -> R.string.paper_blank
+    PaperStyle.RULED -> R.string.paper_ruled
+    PaperStyle.GRID -> R.string.paper_grid
+    PaperStyle.DOTS -> R.string.paper_dots
+}
+
 /** One text colour, shown as a dot with a ring when it is the one in use. */
 @Composable
 fun TextInkDot(
@@ -107,6 +116,10 @@ fun PageStyleDialog(
     onInk: (String) -> Unit,
     onFont: (Float) -> Unit,
     onDismiss: () -> Unit,
+    paper: String = "blank",
+    onPaper: ((String) -> Unit)? = null,
+    lettering: String = "sans",
+    onLettering: ((String) -> Unit)? = null,
     onFollowDefault: (() -> Unit)? = null
 ) {
     AlertDialog(
@@ -153,6 +166,64 @@ fun PageStyleDialog(
                     )
                     TextButton(onClick = { onFont((fontSp + 1f).coerceIn(12f, 28f)) }) {
                         Text("+", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                if (onPaper != null) {
+                    Text(
+                        text = stringResource(R.string.note_paper_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PaperStyle.entries.forEach { option ->
+                            val selected = option.key == paper
+                            TextButton(onClick = { onPaper(option.key) }) {
+                                Text(
+                                    text = stringResource(paperLabel(option)),
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+                if (onLettering != null) {
+                    Text(
+                        text = stringResource(R.string.note_font_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf(
+                            "sans" to R.string.font_sans,
+                            "serif" to R.string.font_serif,
+                            "mono" to R.string.font_mono
+                        ).forEach { (key, label) ->
+                            val selected = key == lettering
+                            TextButton(onClick = { onLettering(key) }) {
+                                Text(
+                                    text = stringResource(label),
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
                     }
                 }
                 if (onFollowDefault != null) {

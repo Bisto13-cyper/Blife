@@ -33,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -62,6 +63,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -144,16 +146,29 @@ fun RoadmapMapScreen(
                 subtitle = roadmap?.tag?.ifBlank { null },
                 onBack = onBack,
                 extraActions = {
-                    IconButton(onClick = { editMode = !editMode }) {
+                    // One switch between the two ways of using the map, and it says which one is on.
+                    TextButton(onClick = { editMode = !editMode }) {
                         Icon(
-                            Icons.Filled.Edit,
-                            contentDescription = stringResource(R.string.roadmap_edit),
+                            if (editMode) Icons.Filled.Check else Icons.Filled.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
                             tint = if (editMode) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Spacer(Modifier.size(6.dp))
+                        Text(
+                            text = stringResource(
+                                if (editMode) R.string.roadmap_mode_edit else R.string.roadmap_mode_work
+                            ),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (editMode) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                    IconButton(onClick = { settingsOpen = true }) {
-                        Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.roadmap_settings))
+                    if (editMode) {
+                        IconButton(onClick = { settingsOpen = true }) {
+                            Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.roadmap_settings))
+                        }
                     }
                 }
             )
@@ -163,8 +178,16 @@ fun RoadmapMapScreen(
             if (editMode) {
                 ExtendedFloatingActionButton(
                     onClick = { addingStep = true },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                    text = { Text(stringResource(R.string.roadmap_block_add)) }
+                    text = {
+                        Text(
+                            text = stringResource(R.string.roadmap_block_add),
+                            maxLines = 1,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
                 )
             }
         }
@@ -239,6 +262,7 @@ fun RoadmapMapScreen(
                                     block = block,
                                     percent = percent,
                                     items = itemsByBlock[block.id].orEmpty(),
+                                    showItems = !editMode,
                                     width = if (row.size == 2) smallW else bigW,
                                     height = if (row.size == 2) smallH else bigHeight(block),
                                     onClick = {
@@ -328,7 +352,7 @@ private fun ArrowRow(
     shape: ArrowShape,
     color: Color
 ) {
-    Canvas(modifier = Modifier.fillMaxWidth().height(56.dp)) {
+    Canvas(modifier = Modifier.fillMaxWidth().height(64.dp)) {
         val h = size.height
         val starts = if (from.size == 1) List(to.size) { from.first() } else from
         to.forEachIndexed { index, endX ->
@@ -336,31 +360,35 @@ private fun ArrowRow(
             val path = Path()
             path.moveTo(startX, 0f)
             when (shape) {
-                ArrowShape.STRAIGHT -> path.lineTo(endX, h - 8f)
-                ArrowShape.CURVED -> path.quadraticBezierTo((startX + endX) / 2f, h / 2f, endX, h - 8f)
+                ArrowShape.STRAIGHT -> path.lineTo(endX, h - 14f)
+                ArrowShape.CURVED -> path.quadraticBezierTo((startX + endX) / 2f, h / 2f, endX, h - 14f)
                 ArrowShape.WINDING -> path.cubicTo(
                     startX + (endX - startX) * 0.1f - 40f, h * 0.45f,
                     endX - (endX - startX) * 0.1f + 40f, h * 0.55f,
-                    endX, h - 8f
+                    endX, h - 14f
                 )
                 ArrowShape.ZIGZAG -> {
                     val steps = 5
                     for (step in 1..steps) {
                         val t = step.toFloat() / steps
                         val x = startX + (endX - startX) * t + if (step % 2 == 1) 18f else -18f
-                        path.lineTo(x, (h - 8f) * t)
+                        path.lineTo(x, (h - 14f) * t)
                     }
-                    path.lineTo(endX, h - 8f)
+                    path.lineTo(endX, h - 14f)
                 }
-                ArrowShape.DASHED -> path.lineTo(endX, h - 8f)
+                ArrowShape.DASHED -> path.lineTo(endX, h - 14f)
             }
             val effect = if (shape == ArrowShape.DASHED) {
                 androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(12f, 10f))
             } else null
-            drawPath(path, color = color, style = Stroke(width = 3f, pathEffect = effect))
-            // The head of the arrow.
-            drawLine(color, Offset(endX, h), Offset(endX - 9f, h - 12f), strokeWidth = 3f)
-            drawLine(color, Offset(endX, h), Offset(endX + 9f, h - 12f), strokeWidth = 3f)
+            drawPath(path, color = color, style = Stroke(width = 5f, pathEffect = effect))
+            // A solid head, wide enough to read from arm's length.
+            val head = Path()
+            head.moveTo(endX, h)
+            head.lineTo(endX - 13f, h - 18f)
+            head.lineTo(endX + 13f, h - 18f)
+            head.close()
+            drawPath(head, color = color)
         }
     }
 }
@@ -370,6 +398,7 @@ private fun MapBlock(
     block: RoadmapBlockEntity,
     percent: Double?,
     items: List<com.blife_os.bisto.data.entity.RoadmapItemEntity>,
+    showItems: Boolean,
     width: Dp,
     height: Dp,
     onClick: () -> Unit
@@ -469,54 +498,52 @@ private fun MapBlock(
                         drawPath(path, base.copy(alpha = 0.38f))
                     }
                     FillStyle.GAS -> Canvas(Modifier.fillMaxSize()) {
-                        val radius = size.width.coerceAtMost(size.height) * 0.28f
-                        val drift = (sin(phase) + 1f) / 2f
-                        drawCircle(base.copy(alpha = 0.22f), radius, Offset(size.width * 0.3f, size.height * (0.5f - 0.15f * drift)))
-                        drawCircle(base.copy(alpha = 0.26f), radius * 1.2f, Offset(size.width * 0.65f, size.height * (0.45f + 0.12f * drift)))
-                        drawCircle(base.copy(alpha = 0.18f), radius * 0.9f, Offset(size.width * 0.5f, size.height * 0.8f))
+                        // Many small bubbles, so the level is readable while it climbs.
+                        val bubbles = 26
+                        for (index in 0 until bubbles) {
+                            val seed = index * 0.61f
+                            val x = ((seed * 1.7f) % 1f) * size.width
+                            val rise = ((seed * 2.3f + phase / (2f * PI.toFloat())) % 1f)
+                            val y = size.height * (1f - rise)
+                            val radius = 2.5f + (index % 4) * 1.6f
+                            drawCircle(base.copy(alpha = 0.34f), radius, Offset(x, y))
+                        }
                     }
                 }
             }
         }
 
-        Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
-                if (kind == MapBlockKind.NOTE) {
-                    Text(text = "\u270E", color = base, style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.size(6.dp))
-                }
-                Text(
-                    text = block.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (kind == MapBlockKind.PHOTO) Color.White else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (kind != MapBlockKind.NOTE) {
-                    Text(
-                        text = RoadmapMath.format(percent),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = base
-                    )
-                }
-            }
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // The step's name is the biggest thing on the box, and it sits in the middle of it.
+            Text(
+                text = block.title,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                color = if (kind == MapBlockKind.PHOTO) Color.White else MaterialTheme.colorScheme.onSurface,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
             if (block.description.isNotBlank()) {
-                Spacer(Modifier.size(2.dp))
+                Spacer(Modifier.size(6.dp))
                 Text(
                     text = block.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (kind == MapBlockKind.PHOTO) Color.White.copy(alpha = 0.9f)
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                    color = if (kind == MapBlockKind.PHOTO) Color.White.copy(alpha = 0.92f)
                     else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = if (kind == MapBlockKind.NOTE) 6 else 2,
+                    maxLines = if (kind == MapBlockKind.NOTE) 8 else 4,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            // A sheet block shows its lines as a to-do list, right on the map.
-            if (kind == MapBlockKind.SHEET && items.isNotEmpty()) {
-                Spacer(Modifier.size(4.dp))
-                items.take(3).forEach { item ->
+            // In work mode every step shows its tasks as written lines, so the day can be worked
+            // through from the map without opening anything.
+            if (showItems && items.isNotEmpty()) {
+                Spacer(Modifier.size(6.dp))
+                items.take(5).forEach { item ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = if (item.done) "\u2713" else "\u25CB",
@@ -545,6 +572,15 @@ private fun MapBlock(
                     maxLines = 1
                 )
             }
+        }
+
+        if (kind != MapBlockKind.NOTE) {
+            Text(
+                text = RoadmapMath.format(percent),
+                style = MaterialTheme.typography.labelMedium,
+                color = base,
+                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)
+            )
         }
 
         if (isEnd) {

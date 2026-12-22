@@ -20,6 +20,12 @@ class NotesTabViewModel(application: Application) : AndroidViewModel(application
     /** How a new page of this tab opens; every page can still override it for itself. */
     val pageStyle = prefs.notesPage
 
+    /** The paper every new page of this tab opens on; a single page can change it for itself. */
+    fun setPagePaper(key: String) = prefs.updateNotesPage { it.copy(paper = key) }
+
+    /** The lettering every new page of this tab opens with. */
+    fun setPageFont(key: String) = prefs.updateNotesPage { it.copy(font = key) }
+
     val notes: StateFlow<List<NoteEntity>> = db.noteDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 

@@ -1,6 +1,7 @@
 package com.blife_os.bisto.ui.today
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -8,12 +9,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Send
@@ -40,7 +43,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -52,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.blife_os.bisto.R
+import com.blife_os.bisto.core.DayBoard
+import java.time.LocalDate
 import com.blife_os.bisto.core.Feature
 import com.blife_os.bisto.core.model.TaskKind
 import com.blife_os.bisto.core.model.TaskStatus
@@ -75,6 +83,7 @@ fun TodayScreen(
     viewModel: TodayViewModel = viewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val week by viewModel.week.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val messageText by viewModel.messageText.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -165,6 +174,8 @@ fun TodayScreen(
                 }
             }
 
+            item { WeekCurve(week) }
+
             val hiddenId = if (oneThingOn) focus?.id else null
             val overdue = state.overdue.filter { it.id != hiddenId }
             val tasks = state.tasks.filter { it.id != hiddenId }
@@ -177,10 +188,39 @@ fun TodayScreen(
                         meta = taskMeta(task),
                         onToggle = { viewModel.toggle(task) },
                         onClick = { onOpenTask(task.id) },
-                        onLongClick = if (oneThingOn) ({ viewModel.pinOneThing(task) }) else null
+                        onLongClick = if (oneThingOn) ({ viewModel.pinOneThing(task) }) else null,
+                        trailing = { MoveToTomorrowButton { viewModel.moveToTomorrow(task) } }
                     )
                 }
                 item { HorizontalDivider(color = MaterialTheme.colorScheme.outline) }
+            }
+
+            // What he starred, then the day's appointments in the order they happen.
+            val featured = DayBoard.featured(tasks + overdue)
+            if (featured.isNotEmpty()) {
+                item { SectionHeader(stringResource(R.string.section_featured)) }
+                items(items = featured, key = { "featured-${it.id}" }) { task ->
+                    TaskRow(
+                        task = task,
+                        meta = taskMeta(task),
+                        onToggle = { viewModel.toggle(task) },
+                        onClick = { onOpenTask(task.id) },
+                        trailing = { MoveToTomorrowButton { viewModel.moveToTomorrow(task) } }
+                    )
+                }
+            }
+            val appointments = DayBoard.appointments(tasks + overdue, LocalDate.now())
+            if (appointments.isNotEmpty()) {
+                item { SectionHeader(stringResource(R.string.section_appointments)) }
+                items(items = appointments, key = { "appt-${it.id}" }) { task ->
+                    TaskRow(
+                        task = task,
+                        meta = listOfNotNull(DayBoard.timeOf(task)) + taskMeta(task),
+                        onToggle = { viewModel.toggle(task) },
+                        onClick = { onOpenTask(task.id) },
+                        trailing = { MoveToTomorrowButton { viewModel.moveToTomorrow(task) } }
+                    )
+                }
             }
 
             item { SectionHeader(stringResource(R.string.section_tasks)) }
@@ -198,7 +238,8 @@ fun TodayScreen(
                         meta = taskMeta(task),
                         onToggle = { viewModel.toggle(task) },
                         onClick = { onOpenTask(task.id) },
-                        onLongClick = if (oneThingOn) ({ viewModel.pinOneThing(task) }) else null
+                        onLongClick = if (oneThingOn) ({ viewModel.pinOneThing(task) }) else null,
+                        trailing = { MoveToTomorrowButton { viewModel.moveToTomorrow(task) } }
                     )
                 }
             }
@@ -359,4 +400,67 @@ private fun taskMeta(task: TaskEntity): List<String> {
     if (task.kind == TaskKind.HABIT) meta += stringResource(R.string.kind_habit)
     if (task.ruleId != null) meta += stringResource(R.string.recurring_label)
     return meta
+}
+
+/** The small arrow that sends a task to tomorrow without opening it. */
+@Composable
+private fun MoveToTomorrowButton(onMove: () -> Unit) {
+    IconButton(onClick = onMove) {
+        Icon(
+            Icons.AutoMirrored.Filled.ArrowForward,
+            contentDescription = stringResource(R.string.task_move_tomorrow),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+/**
+ * The last seven days as one line: how many tasks were finished each day. A flat week reads as a
+ * flat line, so a good day is visible at a glance without opening anything.
+ */
+@Composable
+private fun WeekCurve(week: List<Pair<LocalDate, Int>>) {
+    if (week.isEmpty()) return
+    val line = MaterialTheme.colorScheme.primary
+    val fill = line.copy(alpha = 0.16f)
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.today_week_curve),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = stringResource(R.string.today_week_total, week.sumOf { it.second }),
+                style = MaterialTheme.typography.labelMedium,
+                color = line
+            )
+        }
+        Spacer(Modifier.size(6.dp))
+        Canvas(modifier = Modifier.fillMaxWidth().height(56.dp)) {
+            val max = (week.maxOfOrNull { it.second } ?: 0).coerceAtLeast(1)
+            val step = size.width / (week.size - 1).coerceAtLeast(1)
+            val points = week.mapIndexed { index, (_, value) ->
+                Offset(index * step, size.height - (value.toFloat() / max) * (size.height - 6f) - 3f)
+            }
+            val path = Path()
+            points.forEachIndexed { index, point ->
+                if (index == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
+            }
+            val area = Path().apply {
+                addPath(path)
+                lineTo(size.width, size.height)
+                lineTo(0f, size.height)
+                close()
+            }
+            drawPath(area, fill)
+            drawPath(path, line, style = Stroke(width = 4f))
+            points.forEach { point -> drawCircle(line, radius = 4f, center = point) }
+        }
+    }
 }

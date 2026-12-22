@@ -19,6 +19,7 @@ import com.blife_os.bisto.work.ReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -114,8 +115,41 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repository.runDailyMaintenance(today) }
     }
 
+    /** The last seven days, oldest first, as (day, tasks finished). */
+    private val _week = MutableStateFlow<List<Pair<LocalDate, Int>>>(emptyList())
+    val week: StateFlow<List<Pair<LocalDate, Int>>> = _week.asStateFlow()
+
+    init { refreshWeek() }
+
+    fun refreshWeek() {
+        viewModelScope.launch {
+            val from = today.minusDays(6)
+            val counts = repository.completedPerDay(from).associate { it.date to it.total }
+            _week.value = (0..6).map { offset ->
+                val day = from.plusDays(offset.toLong())
+                day to (counts[day] ?: 0)
+            }
+        }
+    }
+
     fun toggle(task: TaskEntity) {
-        viewModelScope.launch { repository.toggleStatus(task.id, task.status) }
+        viewModelScope.launch {
+            repository.toggleStatus(task.id, task.status)
+            refreshWeek()
+        }
+    }
+
+    /**
+     * One tap moves a task to tomorrow. An overdue task moves to the next day that is still ahead,
+     * so pressing it twice does not land the task back in the past.
+     */
+    fun moveToTomorrow(task: TaskEntity) {
+        val target = if (task.date.isAfter(today)) task.date.plusDays(1) else today.plusDays(1)
+        viewModelScope.launch {
+            repository.moveTo(task, target)
+            refreshWeek()
+            _message.value = R.string.task_moved_tomorrow
+        }
     }
 
     fun closeDay() {

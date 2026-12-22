@@ -9,6 +9,8 @@ import com.blife_os.bisto.core.ColumnKind
 import com.blife_os.bisto.core.SheetCodec
 import com.blife_os.bisto.core.SheetColumn
 import com.blife_os.bisto.core.SheetGrid
+import com.blife_os.bisto.core.SheetMath
+import com.blife_os.bisto.core.SheetType
 import com.blife_os.bisto.data.entity.SheetEntity
 import com.blife_os.bisto.data.entity.SheetRowEntity
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -137,14 +139,37 @@ class SheetEditorViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun setRestrictScores(on: Boolean) {
+        val sheet = _sheet.value ?: return
+        save(sheet.copy(restrictScores = on))
+    }
+
+    /**
+     * Writes one cell. On an Exams sheet with the restriction on, a mark above its maximum is
+     * refused: the cell keeps what it had, so "1000 out of 100" cannot be typed in at all.
+     */
     fun setCell(rowId: Long, index: Int, value: String) {
         val row = _rows.value.firstOrNull { it.id == rowId } ?: return
         val cells = SheetCodec.decodeStrings(row.cellsJson).toMutableList()
         while (cells.size <= index) cells.add("")
         cells[index] = value
+        if (refuses(sheet = _sheet.value, cells = cells)) return
         val updated = row.copy(cellsJson = SheetCodec.encodeStrings(cells))
         _rows.value = _rows.value.map { if (it.id == rowId) updated else it }
         viewModelScope.launch { db.sheetRowDao().update(updated) }
+    }
+
+    /** True when the restriction is on and the mark this row would hold is above its maximum. */
+    private fun refuses(sheet: SheetEntity?, cells: List<String>): Boolean {
+        if (sheet == null || sheet.type != SheetType.EXAMES || !sheet.restrictScores) return false
+        val numbers = SheetCodec.decodeColumns(sheet.columnsJson)
+            .withIndex()
+            .filter { it.value.kind == ColumnKind.NUMBER }
+        val scoreAt = numbers.getOrNull(0)?.index ?: return false
+        val maxAt = numbers.getOrNull(1)?.index ?: return false
+        val score = SheetMath.parseNumber(cells.getOrNull(scoreAt))
+        val max = SheetMath.parseNumber(cells.getOrNull(maxAt))
+        return SheetMath.overMaximum(score, max)
     }
 
     fun moveRow(from: Int, to: Int) {

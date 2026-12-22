@@ -57,7 +57,11 @@ class Preferences(context: Context) {
     data class PageStyle(
         val ink: String = "auto",
         val fontSp: Float = 16f,
-        val palette: List<String> = listOf("r", "g", "b", "y", "p", "o", "k", "t", "w")
+        val palette: List<String> = listOf("r", "g", "b", "y", "p", "o", "k", "t", "w"),
+        /** What the page is printed on: blank, ruled, grid or dots. */
+        val paper: String = "blank",
+        /** The lettering: sans, serif or mono. */
+        val font: String = "sans"
     )
 
     /** The corner of the home screen: a picture, an emoji and one line about him. */
@@ -117,6 +121,8 @@ class Preferences(context: Context) {
             .putString("${key}_ink", style.ink)
             .putFloat("${key}_font", style.fontSp)
             .putString("${key}_palette", style.palette.joinToString(","))
+            .putString("${key}_paper", style.paper)
+            .putString("${key}_font", style.font)
             .apply()
     }
 
@@ -125,7 +131,9 @@ class Preferences(context: Context) {
         val font = prefs.getFloat("${key}_font", fallback.fontSp)
         val palette = prefs.getString("${key}_palette", fallback.palette.joinToString(","))
             ?.split(",")?.filter { it.isNotBlank() } ?: fallback.palette
-        return PageStyle(ink, font, palette)
+        val paper = prefs.getString("${key}_paper", fallback.paper) ?: fallback.paper
+        val lettering = prefs.getString("${key}_font", fallback.font) ?: fallback.font
+        return PageStyle(ink, font, palette, paper, lettering)
     }
 
     fun setPetCorner(corner: PetCorner) {

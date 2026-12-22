@@ -645,4 +645,24 @@
     <string name="settings_ideas_page">صفحة الأفكار</string>
     <string name="settings_page_note">دي الافتراضيات اللي كل صفحة جديدة بتتفتح بيها. وأي صفحة لوحدها تقدر تغيّرها من زرار Aa.</string>
     <string name="settings_page_colours">الألوان اللي تظهر لما تحدد كلام</string>
+    <string name="sheet_restrict_title">منع الدرجات الزيادة</string>
+    <string name="sheet_restrict_body">يرفض أي درجة أكبر من الدرجة القصوى اللي هي منّه.</string>
+    <string name="side_people">الناس</string>
+    <string name="note_paper_title">الورق</string>
+    <string name="paper_blank">فاضي</string>
+    <string name="paper_ruled">مسطر</string>
+    <string name="paper_grid">مربعات</string>
+    <string name="paper_dots">نقط</string>
+    <string name="note_font_title">الخط</string>
+    <string name="font_sans">عادي</string>
+    <string name="font_serif">مشطوف</string>
+    <string name="font_mono">ثابت</string>
+    <string name="roadmap_mode_edit">تعديل</string>
+    <string name="roadmap_mode_work">عمل</string>
+    <string name="task_move_tomorrow">انقلها لبكرة</string>
+    <string name="task_moved_tomorrow">اتنقلت لبكرة</string>
+    <string name="section_featured">مهام مميزة</string>
+    <string name="section_appointments">مواعيد</string>
+    <string name="today_week_curve">آخر سبع أيام</string>
+    <string name="today_week_total">%1$d خلصوا</string>
 </resources>

@@ -17,6 +17,8 @@ data class SheetEntity(
     val coverUri: String? = null,
     val columnsJson: String = "",
     val bandsJson: String = "",
+    /** Exams only: refuse a mark higher than the maximum it is out of. */
+    val restrictScores: Boolean = false,
     val note: String = "",
     val position: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
