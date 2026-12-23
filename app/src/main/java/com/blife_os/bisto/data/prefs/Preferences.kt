@@ -7,6 +7,9 @@ import com.blife_os.bisto.core.Feature
 import com.blife_os.bisto.core.PetChoice
 import com.blife_os.bisto.core.PetCorner
 import com.blife_os.bisto.core.ThemeMode
+import com.blife_os.bisto.core.EditorAction
+import com.blife_os.bisto.core.EditorToolbarModel
+import com.blife_os.bisto.core.PageStyleCodec
 import com.blife_os.bisto.core.ThemeSchedule
 import com.blife_os.bisto.core.ThemeSlot
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +45,16 @@ class Preferences(context: Context) {
     private val _petCorner = MutableStateFlow(readPetCorner())
     val petCorner: StateFlow<PetCorner> = _petCorner.asStateFlow()
 
+    private val _notesBar = MutableStateFlow(
+        EditorToolbarModel.decode(prefs.getString(KEY_NOTES_BAR, null), EditorToolbarModel.notesDefault)
+    )
+    val notesBar: StateFlow<List<EditorAction>> = _notesBar.asStateFlow()
+
+    private val _ideasBar = MutableStateFlow(
+        EditorToolbarModel.decode(prefs.getString(KEY_IDEAS_BAR, null), EditorToolbarModel.ideasDefault)
+    )
+    val ideasBar: StateFlow<List<EditorAction>> = _ideasBar.asStateFlow()
+
     private val _notesPage = MutableStateFlow(readPage(KEY_NOTES_PAGE, PageStyle()))
     val notesPage: StateFlow<PageStyle> = _notesPage.asStateFlow()
 
@@ -50,10 +63,6 @@ class Preferences(context: Context) {
 
     data class PinnedTask(val taskId: Long, val day: LocalDate)
 
-    /**
-     * How a new page of the notebook opens: the text colour, the text size, and which colours the
-     * palette offers once words are selected. Every note and every idea can override it for itself.
-     */
     data class PageStyle(
         val ink: String = "auto",
         val fontSp: Float = 16f,
@@ -106,6 +115,18 @@ class Preferences(context: Context) {
         _pet.value = pet
     }
 
+    fun setNotesBar(actions: List<EditorAction>) {
+        val fixed = EditorToolbarModel.ordered(actions)
+        prefs.edit().putString(KEY_NOTES_BAR, EditorToolbarModel.encode(fixed)).apply()
+        _notesBar.value = fixed
+    }
+
+    fun setIdeasBar(actions: List<EditorAction>) {
+        val fixed = EditorToolbarModel.ordered(actions)
+        prefs.edit().putString(KEY_IDEAS_BAR, EditorToolbarModel.encode(fixed)).apply()
+        _ideasBar.value = fixed
+    }
+
     fun updateNotesPage(block: (PageStyle) -> PageStyle) {
         writePage(KEY_NOTES_PAGE, block(_notesPage.value))
         _notesPage.value = readPage(KEY_NOTES_PAGE, PageStyle())
@@ -119,22 +140,15 @@ class Preferences(context: Context) {
     private fun writePage(key: String, style: PageStyle) {
         prefs.edit()
             .putString("${key}_ink", style.ink)
-            .putFloat("${key}_font", style.fontSp)
+            .putFloat("${key}_size", style.fontSp)
             .putString("${key}_palette", style.palette.joinToString(","))
             .putString("${key}_paper", style.paper)
-            .putString("${key}_font", style.font)
+            .putString("${key}_lettering", style.font)
             .apply()
     }
 
-    private fun readPage(key: String, fallback: PageStyle): PageStyle {
-        val ink = prefs.getString("${key}_ink", fallback.ink) ?: fallback.ink
-        val font = prefs.getFloat("${key}_font", fallback.fontSp)
-        val palette = prefs.getString("${key}_palette", fallback.palette.joinToString(","))
-            ?.split(",")?.filter { it.isNotBlank() } ?: fallback.palette
-        val paper = prefs.getString("${key}_paper", fallback.paper) ?: fallback.paper
-        val lettering = prefs.getString("${key}_font", fallback.font) ?: fallback.font
-        return PageStyle(ink, font, palette, paper, lettering)
-    }
+    private fun readPage(key: String, fallback: PageStyle): PageStyle =
+        PageStyleCodec.decode(prefs.all, key, fallback)
 
     fun setPetCorner(corner: PetCorner) {
         prefs.edit().putString(KEY_PET_CORNER, corner.name).apply()
@@ -216,6 +230,8 @@ class Preferences(context: Context) {
         const val KEY_THEME_SLOTS = "theme_slots"
         const val KEY_THEME_PINNED_MODE = "theme_pinned_mode"
         const val KEY_THEME_PINNED_ACCENT = "theme_pinned_accent"
+        const val KEY_NOTES_BAR = "notes_bar"
+        const val KEY_IDEAS_BAR = "ideas_bar"
         const val KEY_NOTES_PAGE = "notes_page"
         const val KEY_IDEAS_PAGE = "ideas_page"
         const val KEY_THEME_SUN = "theme_follow_sun"

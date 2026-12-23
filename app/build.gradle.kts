@@ -26,8 +26,8 @@ val releaseKeyPassword: String? =
     envOrProperty("RELEASE_KEY_PASSWORD", "blife.keyPassword") ?: System.getenv("BLIFE_KEY_PASSWORD")
 // Two separate versions, on purpose. The debug build keeps counting where it is, and the release
 // line starts its own life at 0.1 / code 1 and grows on its own.
-val debugVersionCode = 22
-val debugVersionName = "0.21.0"
+val debugVersionCode = 28
+val debugVersionName = "0.27.0"
 val releaseVersionCode = 1
 val releaseVersionName = "0.1"
 
@@ -108,6 +108,14 @@ android {
 
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+    }
+
+    lint {
+        // A lint error fails the build: that rule is the reason 0.14.1 exists.
+        abortOnError = true
+        warningsAsErrors = false
+        // Only this module's own sources, which is what the check is for.
+        checkDependencies = false
     }
 
     testOptions {

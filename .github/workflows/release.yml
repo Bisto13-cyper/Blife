@@ -46,8 +46,30 @@ jobs:
       - name: Set up Gradle with caching
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Make the Gradle wrapper executable
-        run: chmod +x ./gradlew
+      # The zip unpacks into a folder (blife/), so the wrapper may not be in the repository root.
+      # Find it, make it executable, and use its folder for every gradle call below.
+      - name: Locate the project
+        id: locate
+        run: |
+          set -euo pipefail
+          found=""
+          for depth in 0 1 2 3; do
+            pattern=""
+            i=0
+            while [ "$i" -lt "$depth" ]; do pattern="$pattern*/"; i=$((i + 1)); done
+            candidate=$(ls -d ${pattern}gradlew 2>/dev/null | head -1 || true)
+            if [ -n "$candidate" ]; then found="$candidate"; break; fi
+          done
+          if [ -z "$found" ]; then
+            echo "::error::No gradlew found in the repository root or up to three folders down. If you uploaded the folder itself, this step handles it; if the wrapper is genuinely missing, the upload is incomplete."
+            exit 1
+          fi
+          chmod +x "$found"
+          DIR=$(dirname "$found")
+          if [ "$DIR" = "." ]; then DIR="$PWD"; fi
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          echo "Using the Gradle project in: $DIR"
+
 
       - name: Show the toolchain and make sure the SDK tools are there
         run: |
@@ -95,12 +117,12 @@ jobs:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: ./gradlew assembleRelease --stacktrace --console=plain
+        run: ${{ steps.locate.outputs.dir }}/gradlew assembleRelease --stacktrace --console=plain
 
       - name: Verify the APK and name it after its version
         id: apk
         run: |
-          APK=app/build/outputs/apk/release/app-release.apk
+          APK="${{ steps.locate.outputs.dir }}/app/build/outputs/apk/release/app-release.apk"
           test -f "$APK"
           "$ANDROID_HOME"/build-tools/35.0.0/apksigner verify --print-certs "$APK" | head -5
           "$ANDROID_HOME"/build-tools/35.0.0/aapt2 dump badging "$APK" | head -1
@@ -108,7 +130,7 @@ jobs:
           # (0.1, 0.2, ...) while the debug line continues at 0.18.0.
           VERSION=$("$ANDROID_HOME"/build-tools/35.0.0/aapt2 dump badging "$APK" \
             | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)
-          NAMED="app/build/outputs/apk/release/blife-${VERSION}-release.apk"
+          NAMED="${{ steps.locate.outputs.dir }}/app/build/outputs/apk/release/blife-${VERSION}-release.apk"
           cp "$APK" "$NAMED"
           echo "path=$NAMED" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"

@@ -1,6 +1,7 @@
 package com.blife_os.bisto.ui.notes
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -64,7 +65,7 @@ class RichEditorTransformation(private val colours: EditorColours) : VisualTrans
                 SpanKind.INK -> SpanStyle(
                     color = Color(
                         Contrast.adjust(
-                            span.ink?.argb ?: colours.text.value.toLong(),
+                            span.ink?.argb ?: (colours.text.toArgb().toLong() and 0xFFFFFFFFL),
                             colours.ground
                         )
                     )

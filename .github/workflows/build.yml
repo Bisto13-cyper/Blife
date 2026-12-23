@@ -47,8 +47,30 @@ jobs:
       - name: Set up Gradle with caching
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Make the Gradle wrapper executable
-        run: chmod +x ./gradlew
+      # The zip unpacks into a folder (blife/), so the wrapper may not be in the repository root.
+      # Find it, make it executable, and use its folder for every gradle call below.
+      - name: Locate the project
+        id: locate
+        run: |
+          set -euo pipefail
+          found=""
+          for depth in 0 1 2 3; do
+            pattern=""
+            i=0
+            while [ "$i" -lt "$depth" ]; do pattern="$pattern*/"; i=$((i + 1)); done
+            candidate=$(ls -d ${pattern}gradlew 2>/dev/null | head -1 || true)
+            if [ -n "$candidate" ]; then found="$candidate"; break; fi
+          done
+          if [ -z "$found" ]; then
+            echo "::error::No gradlew found in the repository root or up to three folders down. If you uploaded the folder itself, this step handles it; if the wrapper is genuinely missing, the upload is incomplete."
+            exit 1
+          fi
+          chmod +x "$found"
+          DIR=$(dirname "$found")
+          if [ "$DIR" = "." ]; then DIR="$PWD"; fi
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          echo "Using the Gradle project in: $DIR"
+
 
       - name: Show the toolchain and make sure the SDK platform is there
         run: |
@@ -80,11 +102,11 @@ jobs:
           echo "The debug keystore was unpacked." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Assemble debug APK
-        run: ./gradlew assembleDebug --stacktrace --console=plain
+        run: ${{ steps.locate.outputs.dir }}/gradlew assembleDebug --stacktrace --console=plain
 
       - name: Show what was built and which key signed it
         run: |
-          APK=app/build/outputs/apk/debug/app-debug.apk
+          APK="${{ steps.locate.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk"
           test -f "$APK"
           "$ANDROID_HOME"/build-tools/35.0.0/aapt2 dump badging "$APK" | head -1
           "$ANDROID_HOME"/build-tools/35.0.0/apksigner verify --print-certs "$APK" | head -5
@@ -98,8 +120,8 @@ jobs:
         with:
           name: blife-debug-${{ steps.sha.outputs.short }}
           path: |
-            app/build/outputs/apk/debug/*.apk
-            app/build/outputs/mapping/debug/mapping.txt
+            "**/app/build/outputs/apk/debug/*.apk"
+            "**/app/build/outputs/mapping/debug/mapping.txt"
           if-no-files-found: error
           retention-days: 30
 

@@ -74,6 +74,7 @@ fun NoteEditorScreen(
 ) {
     val note by viewModel.editing.collectAsStateWithLifecycle()
     val pageStyle by viewModel.pageStyle.collectAsStateWithLifecycle()
+    val bar by viewModel.bar.collectAsStateWithLifecycle()
     var body by remember { mutableStateOf(TextFieldValue("")) }
     var confirmingDelete by remember { mutableStateOf(false) }
     var styling by remember { mutableStateOf(false) }
@@ -91,6 +92,15 @@ fun NoteEditorScreen(
         body = TextFieldValue(opened.bodyMarkdown, TextRange(opened.bodyMarkdown.length))
         history.start(opened.bodyMarkdown)
         loaded = true
+    }
+
+    // Writing is local state. The row is written once, half a second after the last keystroke,
+    // instead of on every letter: that is what made typing feel heavy.
+    LaunchedEffect(body.text, loaded) {
+        val opened = current ?: return@LaunchedEffect
+        if (!loaded) return@LaunchedEffect
+        kotlinx.coroutines.delay(500)
+        if (body.text != opened.bodyMarkdown) viewModel.edit { it.copy(bodyMarkdown = body.text) }
     }
 
     val inkKey = current?.ink?.takeIf { it.isNotEmpty() } ?: pageStyle.ink
@@ -117,7 +127,6 @@ fun NoteEditorScreen(
 
     fun write(next: TextFieldValue) {
         body = next
-        if (next.text != current?.bodyMarkdown) viewModel.edit { it.copy(bodyMarkdown = next.text) }
     }
 
     /** One toolbar action: remembered as a single undo step, then written straight in. */
@@ -168,7 +177,7 @@ fun NoteEditorScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .imePadding()
-                .padding(horizontal = 18.dp)
+                .padding(start = 18.dp, end = 18.dp, top = 10.dp)
         ) {
             if (current == null) {
                 Box(Modifier.fillMaxSize())
@@ -192,7 +201,15 @@ fun NoteEditorScreen(
                         value = body,
                         onValueChange = { value ->
                             history.record(body)
-                            val edit = ListFormat.autoFormat(body.text, value.text, value.selection.start)
+                            // The formatter is only asked when it can possibly do something: a new
+                            // line, or a marker typed at the start of one. Running its regular
+                            // expressions on every letter is what made the field feel slow.
+                            val caret = value.selection.start
+                            val startedLine = value.text.length == body.text.length + 1 &&
+                                caret > 0 && value.text[caret - 1] == '\n'
+                            val edit = if (startedLine || looksLikeMarker(value.text, caret)) {
+                                ListFormat.autoFormat(body.text, value.text, caret)
+                            } else null
                             write(
                                 if (edit != null) TextFieldValue(edit.text, TextRange(edit.selectionStart))
                                 else value
@@ -276,6 +293,19 @@ fun NoteEditorScreen(
                         val at = com.blife_os.bisto.core.NotePages.jump(body.text, body.selection.min, forward = true)
                         body = TextFieldValue(body.text, TextRange(at))
                     },
+                    onAddPage = { apply(com.blife_os.bisto.core.NotePages.addPage(body.text, body.selection.min)) },
+                    actions = bar,
+                    onStyle = { styling = true }
+                )
+                com.blife_os.bisto.ui.notes.PageSwipeStrip(
+                    pageIndex = com.blife_os.bisto.core.NotePages.pageAt(body.text, body.selection.min) - 1,
+                    pageCount = com.blife_os.bisto.core.NotePages.count(body.text),
+                    onPage = { index ->
+                        body = TextFieldValue(
+                            body.text,
+                            TextRange(com.blife_os.bisto.core.NotePages.startOf(body.text, index))
+                        )
+                    },
                     onAddPage = { apply(com.blife_os.bisto.core.NotePages.addPage(body.text, body.selection.min)) }
                 )
             }
@@ -318,4 +348,12 @@ fun NoteEditorScreen(
             }
         )
     }
+}
+
+
+/** True when the caret's line starts with something the formatter might turn into a marker. */
+private fun looksLikeMarker(text: String, caret: Int): Boolean {
+    val start = text.lastIndexOf('\n', (caret - 1).coerceAtLeast(0)).let { if (it < 0 || caret == 0) 0 else it + 1 }
+    val head = text.substring(start, caret.coerceAtMost(text.length)).take(4)
+    return head.any { it in "#>-*\u2022\u00B0\u066D" } || head.trimEnd('.').all { it.isDigit() } && head.isNotBlank()
 }

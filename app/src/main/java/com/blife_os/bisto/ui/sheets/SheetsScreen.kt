@@ -18,6 +18,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -41,35 +44,182 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import com.blife_os.bisto.R
 import com.blife_os.bisto.core.SheetCodec
 import com.blife_os.bisto.core.SheetColumn
 import com.blife_os.bisto.core.SheetMath
 import com.blife_os.bisto.core.SheetType
 import com.blife_os.bisto.data.entity.SheetEntity
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.blife_os.bisto.ui.components.EmptyState
 
 /**
  * The Sheets tab: a shelf of tables. Each one opens into its own editor; the type decides what
  * the app works out on its own.
  */
+@OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.ExperimentalFoundationApi::class
+)
 @Composable
 fun SheetsScreen(
     onOpenSheet: (Long) -> Unit,
     viewModel: SheetsViewModel = viewModel()
 ) {
     val sheets by viewModel.sheets.collectAsStateWithLifecycle()
+    val savedModels by viewModel.savedModels.collectAsStateWithLifecycle()
     var creating by remember { mutableStateOf(false) }
+    var modelsOpen by remember { mutableStateOf(false) }
+    var plusOpen by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
+    val chosen = remember { androidx.compose.runtime.mutableStateListOf<Long>() }
+    var bulkOpen by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val found by viewModel.found.collectAsStateWithLifecycle()
+    var namingGroup by remember { mutableStateOf(false) }
+    var groupName by remember { mutableStateOf("") }
+    var groupAnswer by remember { mutableStateOf<String?>(null) }
+    var renamingGroup by remember { mutableStateOf<com.blife_os.bisto.data.entity.SheetGroupEntity?>(null) }
+    val collapsed = remember { androidx.compose.runtime.mutableStateListOf<Long>() }
+    val groups by viewModel.groups.collectAsStateWithLifecycle()
+    val sections = remember(sheets, groups) {
+        com.blife_os.bisto.core.SheetGroups.arrange(
+            sheets.map { it.id to it.groupId },
+            groups.map { it.id to it.name }
+        )
+    }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var answer by remember { mutableStateOf<String?>(null) }
+    var exporting by remember { mutableStateOf<com.blife_os.bisto.core.SheetModel?>(null) }
+    val saveModel = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        val model = exporting
+        if (uri != null && model != null) {
+            val text = com.blife_os.bisto.core.SheetExchange.toBcsv(
+                com.blife_os.bisto.core.SheetPayload(
+                    title = model.name,
+                    type = model.type,
+                    columns = model.columns,
+                    bands = model.bands,
+                    restrictScores = model.restrictScores,
+                    rows = emptyList(),
+                    kind = com.blife_os.bisto.core.SheetExchange.KIND_MODEL
+                )
+            )
+            context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+        }
+        exporting = null
+    }
+    val openFile = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
+            val name = uri.lastPathSegment.orEmpty()
+            if (text != null) {
+                scope.launch {
+                    answer = when (val outcome = viewModel.importText(text, name)) {
+                        is SheetsViewModel.ImportOutcome.SheetMade ->
+                            context.getString(R.string.sheet_imported_sheet, outcome.title)
+                        is SheetsViewModel.ImportOutcome.ModelSaved ->
+                            context.getString(R.string.sheet_imported_model, outcome.name)
+                        is SheetsViewModel.ImportOutcome.Refused ->
+                            context.getString(
+                                when (outcome.message) {
+                                    "version 0" -> R.string.sheet_import_refused
+                                    "UNSUPPORTED_VERSION" -> R.string.sheet_import_refused
+                                    "DUPLICATE_NAME" -> R.string.sheet_import_duplicate
+                                    "SAME_SHAPE" -> R.string.sheet_import_same_shape
+                                    "NOT_A_SHEET" -> R.string.sheet_import_not_ours
+                                    "UNREADABLE" -> R.string.sheet_import_unreadable
+                                    "EMPTY" -> R.string.sheet_import_empty
+                                    "NO_COLUMNS" -> R.string.sheet_import_no_columns
+                                    else -> R.string.sheet_import_refused
+                                }
+                            )
+                    }
+                }
+            }
+        }
+    }
+    val subject = stringResource(R.string.sheet_subject)
+    val exam = stringResource(R.string.sheet_exam)
+    val score = stringResource(R.string.sheet_score)
+    val max = stringResource(R.string.sheet_max)
+    val percent = stringResource(R.string.sheet_percent)
+    val weight = stringResource(R.string.sheet_weight)
+    val models = remember(savedModels, subject, exam, score, max, percent) {
+        com.blife_os.bisto.core.SheetModels.offered(
+            viewModel.builtIns(subject, exam, score, max, percent, weight),
+            savedModels
+        )
+    }
 
     Scaffold(
         containerColor = Color.Transparent,
+        bottomBar = {
+            if (selecting) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.sheet_selected, chosen.size),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { bulkOpen = true }, enabled = chosen.isNotEmpty()) {
+                        Text(stringResource(R.string.sheet_apply_settings))
+                    }
+                    TextButton(onClick = { selecting = false; chosen.clear() }) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
+                }
+            }
+        },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { creating = true },
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text(stringResource(R.string.sheet_new)) }
-            )
+            Column(horizontalAlignment = Alignment.End) {
+                if (plusOpen) {
+                    // A short list right above the button, not a screen of its own.
+                    Column(
+                        modifier = Modifier
+                            .padding(bottom = 10.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(vertical = 4.dp)
+                    ) {
+                        TextButton(onClick = { plusOpen = false; creating = true }) {
+                            Text(stringResource(R.string.sheet_new))
+                        }
+                        TextButton(onClick = { plusOpen = false; namingGroup = true; groupAnswer = null }) {
+                            Text(stringResource(R.string.sheet_group_new))
+                        }
+                    }
+                }
+                ExtendedFloatingActionButton(
+                    onClick = { plusOpen = !plusOpen },
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    text = { Text(stringResource(R.string.sheet_add)) }
+                )
+            }
         }
     ) { padding ->
         LazyColumn(
@@ -82,15 +232,34 @@ fun SheetsScreen(
             )
         ) {
             item {
-                Text(
-                    text = stringResource(R.string.sheets_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.sheets_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { modelsOpen = true }) {
+                        Icon(
+                            Icons.Filled.Settings,
+                            contentDescription = stringResource(R.string.sheet_models),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 Text(
                     text = stringResource(R.string.sheets_subtitle),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it; viewModel.search(it) },
+                    label = { Text(stringResource(R.string.sheet_search_all)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
                 )
             }
             if (sheets.isEmpty()) {
@@ -101,32 +270,340 @@ fun SheetsScreen(
                     )
                 }
             }
-            items(items = sheets, key = { it.id }) { sheet ->
-                SheetCard(sheet = sheet, onClick = { onOpenSheet(sheet.id) })
+            val searching = found != null
+            if (searching) {
+                val results = found.orEmpty()
+                if (results.isEmpty()) {
+                    item {
+                        EmptyState(
+                            title = stringResource(R.string.sheet_search_none),
+                            body = stringResource(R.string.sheet_search_none_body)
+                        )
+                    }
+                }
+                items(items = results, key = { "found-${it.id}" }) { sheet ->
+                    SheetCard(sheet = sheet, onClick = { onOpenSheet(sheet.id) })
+                }
+            }
+            if (!searching) sections.forEach { section ->
+                if (section.groupId != com.blife_os.bisto.core.SheetGroups.NO_GROUP) {
+                    item(key = "group-${section.groupId}") {
+                        GroupHeader(
+                            title = section.title,
+                            count = section.sheetIds.size,
+                            collapsed = section.groupId in collapsed,
+                            onToggle = {
+                                if (section.groupId in collapsed) collapsed.remove(section.groupId)
+                                else collapsed.add(section.groupId)
+                            },
+                            onRename = {
+                                renamingGroup = groups.firstOrNull { it.id == section.groupId }
+                            },
+                            onDelete = {
+                                groups.firstOrNull { it.id == section.groupId }?.let { viewModel.deleteGroup(it) }
+                            }
+                        )
+                    }
+                }
+                if (section.groupId !in collapsed) {
+                    items(items = section.sheetIds.mapNotNull { id -> sheets.firstOrNull { it.id == id } }, key = { it.id }) { sheet ->
+                        SheetCard(
+                            sheet = sheet,
+                            selected = sheet.id in chosen,
+                            onClick = {
+                                if (selecting) {
+                                    if (sheet.id in chosen) chosen.remove(sheet.id) else chosen.add(sheet.id)
+                                    if (chosen.isEmpty()) selecting = false
+                                } else {
+                                    onOpenSheet(sheet.id)
+                                }
+                            },
+                            onLongClick = {
+                                selecting = true
+                                if (sheet.id !in chosen) chosen.add(sheet.id)
+                            }
+                        )
+                    }
+                }
             }
         }
     }
 
     if (creating) {
         NewSheetDialog(
+            models = models,
             onDismiss = { creating = false },
-            onCreate = { title, type, columns ->
-                viewModel.create(title, type, columns, SheetCodec.encodeBands(SheetMath.defaultBands()))
+            onCreate = { title, model ->
+                viewModel.create(title, model.type, model.columns, SheetCodec.encodeBands(model.bands))
                 creating = false
             }
         )
     }
+
+    if (bulkOpen) {
+        BulkSettingsDialog(
+            groups = groups,
+            onDismiss = { bulkOpen = false },
+            onApply = { tint, groupId, restrict ->
+                viewModel.applyToMany(chosen.toList(), tint = tint, groupId = groupId, restrict = restrict)
+                bulkOpen = false
+                selecting = false
+                chosen.clear()
+            }
+        )
+    }
+
+    if (namingGroup) {
+        AlertDialog(
+            onDismissRequest = { namingGroup = false },
+            title = { Text(stringResource(R.string.sheet_group_new)) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = groupName,
+                        onValueChange = { groupName = it },
+                        label = { Text(stringResource(R.string.sheet_group_name)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    groupAnswer?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        when (val result = viewModel.createGroup(groupName)) {
+                            is com.blife_os.bisto.core.SheetGroups.NameResult.Made -> {
+                                namingGroup = false
+                                groupName = ""
+                                groupAnswer = null
+                            }
+                            is com.blife_os.bisto.core.SheetGroups.NameResult.Refused ->
+                                groupAnswer = context.getString(groupRefusal(result.reason))
+                        }
+                    }
+                }) { Text(stringResource(R.string.common_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { namingGroup = false }) { Text(stringResource(R.string.common_cancel)) }
+            }
+        )
+    }
+
+    renamingGroup?.let { group ->
+        var edited by remember(group.id) { mutableStateOf(group.name) }
+        AlertDialog(
+            onDismissRequest = { renamingGroup = null },
+            title = { Text(stringResource(R.string.sheet_group_rename)) },
+            text = {
+                OutlinedTextField(
+                    value = edited,
+                    onValueChange = { edited = it },
+                    label = { Text(stringResource(R.string.sheet_group_name)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        viewModel.renameGroup(group, edited)
+                        renamingGroup = null
+                    }
+                }) { Text(stringResource(R.string.common_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingGroup = null }) { Text(stringResource(R.string.common_cancel)) }
+            }
+        )
+    }
+
+    if (modelsOpen) {
+        ModalBottomSheet(
+            onDismissRequest = { modelsOpen = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ) {
+            SheetModelsSheet(
+                models = models,
+                answer = answer,
+                onImport = { openFile.launch(arrayOf("text/*", "application/octet-stream")) },
+                onExport = { model -> exporting = model; saveModel.launch("${model.name}.bcsv") },
+                onDelete = { model -> viewModel.deleteModel(model) }
+            )
+        }
+    }
 }
 
+/**
+ * Applies the same settings to every sheet he picked. Each part is optional on purpose: he chooses
+ * what to change, and everything he leaves alone stays exactly as it was.
+ */
 @Composable
-private fun SheetCard(sheet: SheetEntity, onClick: () -> Unit) {
+private fun BulkSettingsDialog(
+    groups: List<com.blife_os.bisto.data.entity.SheetGroupEntity>,
+    onDismiss: () -> Unit,
+    onApply: (tint: String?, groupId: Long?, restrict: Boolean?) -> Unit
+) {
+    var tint by remember { mutableStateOf<String?>(null) }
+    var groupId by remember { mutableStateOf<Long?>(null) }
+    var restrict by remember { mutableStateOf<Boolean?>(null) }
+    val tints = listOf(
+        "auto" to R.string.sheet_tint_auto,
+        "black" to R.string.sheet_tint_black,
+        "silver" to R.string.sheet_tint_silver,
+        "gold" to R.string.sheet_tint_gold
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.sheet_apply_settings)) },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(stringResource(R.string.sheet_tint), style = MaterialTheme.typography.titleSmall)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    tints.forEach { (key, label) ->
+                        FilterChip(
+                            selected = tint == key,
+                            onClick = { tint = if (tint == key) null else key },
+                            label = { Text(stringResource(label)) }
+                        )
+                    }
+                }
+                Spacer(Modifier.size(10.dp))
+                Text(stringResource(R.string.sheet_group_move), style = MaterialTheme.typography.titleSmall)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(
+                        selected = groupId == 0L,
+                        onClick = { groupId = if (groupId == 0L) null else 0L },
+                        label = { Text(stringResource(R.string.sheet_group_none)) }
+                    )
+                    groups.forEach { group ->
+                        FilterChip(
+                            selected = groupId == group.id,
+                            onClick = { groupId = if (groupId == group.id) null else group.id },
+                            label = { Text(group.name) }
+                        )
+                    }
+                }
+                Spacer(Modifier.size(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(R.string.sheet_restrict_title),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Checkbox(
+                        checked = restrict == true,
+                        onCheckedChange = { restrict = if (it) true else null }
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onApply(tint, groupId, restrict) },
+                enabled = tint != null || groupId != null || restrict != null
+            ) { Text(stringResource(R.string.common_save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+        }
+    )
+}
+
+private fun groupRefusal(reason: com.blife_os.bisto.core.SheetGroups.Refusal): Int = when (reason) {
+    com.blife_os.bisto.core.SheetGroups.Refusal.EMPTY -> R.string.sheet_group_refused_empty
+    com.blife_os.bisto.core.SheetGroups.Refusal.TOO_LONG -> R.string.sheet_group_refused_long
+    com.blife_os.bisto.core.SheetGroups.Refusal.DUPLICATE -> R.string.sheet_group_refused_duplicate
+}
+
+/** A group on the shelf: its name, how many sheets are in it, and a way to fold it away. */
+@Composable
+private fun GroupHeader(
+    title: String,
+    count: Int,
+    collapsed: Boolean,
+    onToggle: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier.weight(1f).clickable(onClick = onToggle),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (collapsed) "\u203A" else "\u2304",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.size(8.dp))
+            Text(text = title, style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.size(8.dp))
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Box {
+            IconButton(onClick = { menu = true }) {
+                Icon(
+                    Icons.Filled.MoreVert,
+                    contentDescription = stringResource(R.string.sheet_group_menu),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(stringResource(R.string.sheet_group_rename)) },
+                    onClick = { menu = false; onRename() }
+                )
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(stringResource(R.string.sheet_group_delete)) },
+                    onClick = { menu = false; onDelete() }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun SheetCard(
+    sheet: SheetEntity,
+    selected: Boolean = false,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {}
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 5.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .clickable(onClick = onClick)
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surface
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         // The cover shows on the card in the shelf, not only inside the sheet.
         if (sheet.coverUri != null) {
@@ -171,6 +648,7 @@ fun typeLabel(type: SheetType): String = when (type) {
     SheetType.SIMPLE -> stringResource(R.string.sheet_type_simple)
     SheetType.EXAMES -> stringResource(R.string.sheet_type_exames)
     SheetType.BER -> stringResource(R.string.sheet_type_ber)
+    SheetType.WEIGHTED -> stringResource(R.string.sheet_type_weighted)
 }
 
 @Composable
@@ -178,26 +656,23 @@ private fun typeDescription(type: SheetType): String = when (type) {
     SheetType.SIMPLE -> stringResource(R.string.sheet_type_simple_desc)
     SheetType.EXAMES -> stringResource(R.string.sheet_type_exames_desc)
     SheetType.BER -> stringResource(R.string.sheet_type_ber_desc)
+    SheetType.WEIGHTED -> stringResource(R.string.sheet_type_weighted_desc)
 }
 
 @Composable
 private fun NewSheetDialog(
+    models: List<com.blife_os.bisto.core.SheetModel>,
     onDismiss: () -> Unit,
-    onCreate: (String, SheetType, List<SheetColumn>) -> Unit
+    onCreate: (String, com.blife_os.bisto.core.SheetModel) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
-    var type by remember { mutableStateOf(SheetType.SIMPLE) }
-    val subject = stringResource(R.string.sheet_subject)
-    val exam = stringResource(R.string.sheet_exam)
-    val score = stringResource(R.string.sheet_score)
-    val max = stringResource(R.string.sheet_max)
-    val percent = stringResource(R.string.sheet_percent)
+    var chosen by remember { mutableStateOf(models.firstOrNull()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.sheet_new)) },
         text = {
-            Column {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -206,29 +681,36 @@ private fun NewSheetDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.size(12.dp))
-                SheetType.entries.forEach { entry ->
-                    Column(
+                Text(
+                    text = stringResource(R.string.sheet_pick_model),
+                    style = MaterialTheme.typography.labelMedium
+                )
+                models.forEach { model ->
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp)
+                            .padding(vertical = 3.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(
-                                if (entry == type) MaterialTheme.colorScheme.primaryContainer
+                                if (model.key == chosen?.key) MaterialTheme.colorScheme.primaryContainer
                                 else MaterialTheme.colorScheme.surface
                             )
-                            .clickable { type = entry }
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .clickable { chosen = model }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            FilterChip(
-                                selected = entry == type,
-                                onClick = { type = entry },
-                                label = { Text(typeLabel(entry)) }
-                            )
-                            Spacer(Modifier.size(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(text = model.name, style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = typeDescription(entry),
-                                style = MaterialTheme.typography.bodySmall,
+                                text = model.columns.joinToString(" \u00B7 ") { it.name },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (model.builtIn) {
+                            Text(
+                                text = stringResource(R.string.sheet_model_builtin),
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -238,14 +720,106 @@ private fun NewSheetDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = {
-                    onCreate(title, type, SheetCodec.defaultColumns(type, subject, exam, score, max, percent))
-                },
-                enabled = title.isNotBlank()
+                onClick = { chosen?.let { onCreate(title, it) } },
+                enabled = title.isNotBlank() && chosen != null
             ) { Text(stringResource(R.string.sheet_create)) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
         }
     )
+}
+
+/** The shapes on offer, and a way to remove the ones he saved himself. */
+@Composable
+private fun SheetModelsSheet(
+    models: List<com.blife_os.bisto.core.SheetModel>,
+    answer: String?,
+    onImport: () -> Unit,
+    onExport: (com.blife_os.bisto.core.SheetModel) -> Unit,
+    onDelete: (com.blife_os.bisto.core.SheetModel) -> Unit
+) {
+    var confirming by remember { mutableStateOf<com.blife_os.bisto.core.SheetModel?>(null) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp)
+            .padding(bottom = 28.dp)
+    ) {
+        Text(text = stringResource(R.string.sheet_models), style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = stringResource(R.string.sheet_models_body),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 10.dp)
+        )
+        models.forEach { model ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = model.name, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = model.columns.joinToString(" \u00B7 ") { it.name },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (model.builtIn) {
+                    Text(
+                        text = stringResource(R.string.sheet_model_builtin),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    TextButton(onClick = { onExport(model) }) {
+                        Text(stringResource(R.string.sheet_export))
+                    }
+                    TextButton(onClick = { confirming = model }) {
+                        Text(stringResource(R.string.sheet_model_delete), color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+        if (models.none { !it.builtIn }) {
+            Text(
+                text = stringResource(R.string.sheet_models_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.size(10.dp))
+        Text(text = stringResource(R.string.sheet_import), style = MaterialTheme.typography.titleSmall)
+        Text(
+            text = stringResource(R.string.sheet_import_body),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        TextButton(onClick = onImport) { Text(stringResource(R.string.sheet_import)) }
+        answer?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+
+    confirming?.let { model ->
+        AlertDialog(
+            onDismissRequest = { confirming = null },
+            title = { Text(stringResource(R.string.sheet_model_delete)) },
+            text = { Text(stringResource(R.string.sheet_model_delete_body, model.name)) },
+            confirmButton = {
+                TextButton(onClick = { onDelete(model); confirming = null }) {
+                    Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirming = null }) { Text(stringResource(R.string.common_cancel)) }
+            }
+        )
+    }
 }

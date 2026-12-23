@@ -7,13 +7,19 @@ package com.blife_os.bisto.core
  * SIMPLE  a plain table: no computed column, the cells are what the writer typed.
  * EXAMES  subject, exam, score, out of, and a percentage the app works out itself.
  * BER     a running total of one column, with each row's share of that total beside it.
+ * WEIGHTED each row carries a mark and a weight, and the final percentage is the marks weighted
+ *          against each other, so a heavy subject counts for more than a light one.
  */
-enum class SheetType { SIMPLE, EXAMES, BER }
+enum class SheetType { SIMPLE, EXAMES, BER, WEIGHTED }
 
 /** The colours a percentage band can be drawn in. The theme maps these to real colours. */
 enum class BandColor { RED, AMBER, BLUE, GREEN, PURPLE, TEAL }
 
-data class ColorBand(val minPercent: Double, val color: BandColor)
+/**
+ * A colour rule: from this percentage upwards, draw it in this colour. [custom] is a colour he
+ * picked himself, as #RRGGBB; when it is set it wins over the named [color].
+ */
+data class ColorBand(val minPercent: Double, val color: BandColor, val custom: String? = null)
 
 object SheetMath {
 
@@ -59,6 +65,24 @@ object SheetMath {
         return ordered.firstOrNull { percent >= it.minPercent }?.color
     }
 
+    /**
+     * The weighted final percentage: each row's mark as a percentage of its maximum, multiplied by
+     * that row's weight, over the sum of the weights. Rows with no weight or no mark are left out
+     * rather than counted as zero, so a half-filled sheet still gives a true answer. Null when
+     * nothing carries a weight, because a percentage of nothing is not zero - it is unknown.
+     */
+    fun weightedFinal(rows: List<Pair<Double?, Double?>>): Double? {
+        var weighted = 0.0
+        var weights = 0.0
+        rows.forEach { (percent, weight) ->
+            if (percent == null || weight == null || weight <= 0.0) return@forEach
+            weighted += percent * weight
+            weights += weight
+        }
+        if (weights <= 0.0) return null
+        return weighted / weights
+    }
+
     /** The total at the bottom of a Ber sheet: the sum of everything entered so far. */
     fun total(values: List<Double?>): Double = values.filterNotNull().sum()
 
@@ -67,6 +91,37 @@ object SheetMath {
         val present = values.filterNotNull()
         if (present.isEmpty()) return null
         return present.sum() / present.size
+    }
+
+    /** How many rows actually carry a value in a column. */
+    fun count(values: List<Double?>): Int = values.count { it != null }
+
+    /**
+     * A formula over other columns' totals, in the order he picked them. Null when a column it
+     * reads has no total, or when it would divide by zero: an answer that cannot be worked out is
+     * shown as a dash, never as a made-up zero.
+     */
+    fun formula(totals: List<Double?>, op: FormulaOp): Double? {
+        if (totals.isEmpty() || totals.any { it == null }) return null
+        val numbers = totals.filterNotNull()
+        return when (op) {
+            FormulaOp.PLUS -> numbers.sum()
+            FormulaOp.MINUS -> numbers.drop(1).fold(numbers.first()) { acc, value -> acc - value }
+            FormulaOp.TIMES -> numbers.fold(1.0) { acc, value -> acc * value }
+            FormulaOp.DIVIDE -> {
+                val divisor = numbers.drop(1).fold(1.0) { acc, value -> acc * value }
+                if (divisor == 0.0) null else numbers.first() / divisor
+            }
+        }
+    }
+
+    /**
+     * The word a cell shows on its own: the highest rule whose minimum the value reaches, or null
+     * when it reaches none. One rule per column here, kept simple on purpose.
+     */
+    fun wordFor(value: Double?, rule: WordRule?): String? {
+        if (value == null || rule == null) return null
+        return if (value >= rule.min) rule.word else null
     }
 
     /** A row's share of the total. Null when the total is zero, which has no percentage. */

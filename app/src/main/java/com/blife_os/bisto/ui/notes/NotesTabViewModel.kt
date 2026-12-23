@@ -20,6 +20,14 @@ class NotesTabViewModel(application: Application) : AndroidViewModel(application
     /** How a new page of this tab opens; every page can still override it for itself. */
     val pageStyle = prefs.notesPage
 
+    /** Which buttons the strip under the page shows in this tab; he chooses them himself. */
+    val bar = prefs.notesBar
+
+    fun setBar(actions: List<com.blife_os.bisto.core.EditorAction>) = prefs.setNotesBar(actions)
+
+    fun updatePage(block: (com.blife_os.bisto.data.prefs.Preferences.PageStyle) -> com.blife_os.bisto.data.prefs.Preferences.PageStyle) =
+        prefs.updateNotesPage(block)
+
     /** The paper every new page of this tab opens on; a single page can change it for itself. */
     fun setPagePaper(key: String) = prefs.updateNotesPage { it.copy(paper = key) }
 

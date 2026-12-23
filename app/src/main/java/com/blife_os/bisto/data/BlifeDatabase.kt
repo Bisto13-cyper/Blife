@@ -33,6 +33,8 @@ import com.blife_os.bisto.data.dao.ProjectStepDao
 import com.blife_os.bisto.data.dao.QuickNoteDao
 import com.blife_os.bisto.data.dao.RecurrenceRuleDao
 import com.blife_os.bisto.data.dao.SheetDao
+import com.blife_os.bisto.data.dao.SheetGroupDao
+import com.blife_os.bisto.data.dao.SheetModelDao
 import com.blife_os.bisto.data.dao.SheetRowDao
 import com.blife_os.bisto.data.dao.SleepLogDao
 import com.blife_os.bisto.data.dao.TaskDao
@@ -66,6 +68,8 @@ import com.blife_os.bisto.data.entity.ProjectStepEntity
 import com.blife_os.bisto.data.entity.QuickNoteEntity
 import com.blife_os.bisto.data.entity.RecurrenceRuleEntity
 import com.blife_os.bisto.data.entity.SheetEntity
+import com.blife_os.bisto.data.entity.SheetGroupEntity
+import com.blife_os.bisto.data.entity.SheetModelEntity
 import com.blife_os.bisto.data.entity.SheetRowEntity
 import com.blife_os.bisto.data.entity.SleepLogEntity
 import com.blife_os.bisto.data.entity.TaskEntity
@@ -99,6 +103,8 @@ import com.blife_os.bisto.data.entity.VaultEntryEntity
         VaultEntryEntity::class,
         SheetEntity::class,
         SheetRowEntity::class,
+        SheetModelEntity::class,
+        SheetGroupEntity::class,
         ProjectMemberEntity::class,
         PersonEntity::class,
         ProjectStepEntity::class,
@@ -112,7 +118,7 @@ import com.blife_os.bisto.data.entity.VaultEntryEntity
         RoadmapBlockEntity::class,
         RoadmapItemEntity::class
     ],
-    version = 13,
+    version = 16,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -151,6 +157,10 @@ abstract class BlifeDatabase : RoomDatabase() {
     abstract fun roadmapDao(): RoadmapDao
     abstract fun roadmapBlockDao(): RoadmapBlockDao
     abstract fun roadmapItemDao(): RoadmapItemDao
+
+    abstract fun sheetModelDao(): SheetModelDao
+
+    abstract fun sheetGroupDao(): SheetGroupDao
 
     companion object {
         const val NAME = "blife.db"

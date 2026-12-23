@@ -1,37 +1,38 @@
 package com.blife_os.bisto.ui.settings
 
 import android.app.Application
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.draw.clip
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
@@ -47,18 +48,12 @@ import com.blife_os.bisto.data.prefs.Preferences
 import com.blife_os.bisto.ui.components.BlifeTopBar
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
-    private val prefs = (application as BlifeApplication).preferences
     private val app = application as BlifeApplication
+    private val prefs = app.preferences
 
     val features = prefs.features
     val theme = prefs.theme
     val preview = app.themePreview
-    val notesPage = prefs.notesPage
-    val ideasPage = prefs.ideasPage
-
-    fun updateNotesPage(block: (Preferences.PageStyle) -> Preferences.PageStyle) = prefs.updateNotesPage(block)
-
-    fun updateIdeasPage(block: (Preferences.PageStyle) -> Preferences.PageStyle) = prefs.updateIdeasPage(block)
 
     fun toggle(feature: Feature, on: Boolean) = prefs.set(feature, on)
 
@@ -71,32 +66,46 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
 private data class FeatureCopy(val feature: Feature, val title: Int, val body: Int)
 
+/** Where the settings are, one page at a time instead of everything stacked on one screen. */
+private enum class SettingsRoute { HUB, THEMES, FEATURES, SHORTCUTS, CRASH }
+
 /**
- * One switch per idea. Nothing here changes data; switching something off only hides its UI,
- * which is what "I can remove what I don't like" has to mean to be true.
+ * Settings is a list of sections, and each section opens on its own page. Nothing here is a pile
+ * of unrelated switches: appearance is appearance, features are features, and the page's own
+ * colours and buttons are not here at all - they live behind the gear inside the Notes and Ideas
+ * tabs, where he writes.
  */
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
     viewModel: SettingsViewModel = viewModel()
 ) {
-    val state by viewModel.features.collectAsStateWithLifecycle()
-    val themeSettings by viewModel.theme.collectAsStateWithLifecycle()
-    val previewing by viewModel.preview.collectAsStateWithLifecycle()
-    val notesPage by viewModel.notesPage.collectAsStateWithLifecycle()
-    val ideasPage by viewModel.ideasPage.collectAsStateWithLifecycle()
-    // The colours on offer are measured against the ground this screen is actually drawn on.
-    val ground = MaterialTheme.colorScheme.background.toArgb().toLong() and 0xFFFFFFFFL
+    var route by remember { mutableStateOf(SettingsRoute.HUB) }
+    val backToHub = { route = SettingsRoute.HUB }
 
-    val rows = listOf(
-        FeatureCopy(Feature.QUICK_CAPTURE, R.string.feature_quick_capture_title, R.string.feature_quick_capture_body),
-        FeatureCopy(Feature.ONE_THING, R.string.feature_one_thing_title, R.string.feature_one_thing_body),
-        FeatureCopy(Feature.SMART_SEARCH, R.string.feature_smart_search_title, R.string.feature_smart_search_body),
-        FeatureCopy(Feature.DAY_COPY, R.string.feature_day_copy_title, R.string.feature_day_copy_body),
-        FeatureCopy(Feature.SHEET_EXAM_AVERAGE, R.string.feature_sheet_exam_average_title, R.string.feature_sheet_exam_average_body),
-        FeatureCopy(Feature.SHEET_BER_TOP, R.string.feature_sheet_ber_top_title, R.string.feature_sheet_ber_top_body)
-    )
+    when (route) {
+        SettingsRoute.HUB -> SettingsHub(
+            onBack = onBack,
+            onThemes = { route = SettingsRoute.THEMES },
+            onFeatures = { route = SettingsRoute.FEATURES },
+            onShortcuts = { route = SettingsRoute.SHORTCUTS },
+            onCrash = { route = SettingsRoute.CRASH }
+        )
+        SettingsRoute.THEMES -> ThemesScreen(viewModel = viewModel, onBack = backToHub)
+        SettingsRoute.FEATURES -> FeaturesScreen(viewModel = viewModel, onBack = backToHub)
+        SettingsRoute.SHORTCUTS -> ShortcutsScreen(onBack = backToHub)
+        SettingsRoute.CRASH -> CrashScreen(onBack = backToHub)
+    }
+}
 
+@Composable
+private fun SettingsHub(
+    onBack: () -> Unit,
+    onThemes: () -> Unit,
+    onFeatures: () -> Unit,
+    onShortcuts: () -> Unit,
+    onCrash: () -> Unit
+) {
     Scaffold(
         topBar = {
             BlifeTopBar(
@@ -117,53 +126,186 @@ fun SettingsScreen(
             )
         ) {
             item {
+                HubRow(
+                    title = stringResource(R.string.settings_hub_themes_title),
+                    body = stringResource(R.string.settings_hub_themes_body),
+                    onClick = onThemes
+                )
+            }
+            item {
+                HubRow(
+                    title = stringResource(R.string.settings_hub_features_title),
+                    body = stringResource(R.string.settings_hub_features_body),
+                    onClick = onFeatures
+                )
+            }
+            item {
+                HubRow(
+                    title = stringResource(R.string.settings_hub_shortcuts_title),
+                    body = stringResource(R.string.settings_hub_shortcuts_body),
+                    onClick = onShortcuts
+                )
+            }
+            item {
+                HubRow(
+                    title = stringResource(R.string.settings_hub_crash_title),
+                    body = stringResource(R.string.settings_hub_crash_body),
+                    onClick = onCrash
+                )
+            }
+            item {
                 Text(
-                    text = stringResource(R.string.settings_note),
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = stringResource(R.string.settings_where_tabs),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 10.dp)
+                    modifier = Modifier.padding(top = 18.dp)
                 )
-            }
-            items(rows.size) { index ->
-                val row = rows[index]
-                FeatureSwitch(
-                    title = stringResource(row.title),
-                    body = stringResource(row.body),
-                    checked = state[row.feature] ?: row.feature.defaultOn,
-                    onChange = { viewModel.toggle(row.feature, it) }
-                )
-            }
-            item {
-                PageStyleSection(
-                    title = stringResource(R.string.settings_notes_page),
-                    style = notesPage,
-                    ground = ground,
-                    onUpdate = { block -> viewModel.updateNotesPage(block) }
-                )
-            }
-            item {
-                PageStyleSection(
-                    title = stringResource(R.string.settings_ideas_page),
-                    style = ideasPage,
-                    ground = ground,
-                    onUpdate = { block -> viewModel.updateIdeasPage(block) }
-                )
-            }
-            item {
-                WritingShortcutsCard()
-            }
-            item {
-                Column {
-                    ThemeSettingsSection(
-                        settings = themeSettings,
-                        previewing = previewing,
-                        onUpdate = { block -> viewModel.updateTheme(block) },
-                        onPreview = { resolution -> viewModel.preview(resolution) },
-                        onClearPreview = { viewModel.clearPreview() }
-                    )
-                }
             }
         }
+    }
+}
+
+@Composable
+private fun HubRow(title: String, body: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(onClick = onClick)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.size(3.dp))
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Text(
+            text = "\u203A",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun SectionScreen(
+    title: Int,
+    body: Int,
+    onBack: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Scaffold(
+        topBar = {
+            BlifeTopBar(
+                title = stringResource(title),
+                subtitle = stringResource(body),
+                onBack = onBack
+            )
+        },
+        containerColor = Color.Transparent
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp)
+        ) { content() }
+    }
+}
+
+@Composable
+private fun ThemesScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
+    val themeSettings by viewModel.theme.collectAsStateWithLifecycle()
+    val previewing by viewModel.preview.collectAsStateWithLifecycle()
+    SectionScreen(
+        title = R.string.settings_hub_themes_title,
+        body = R.string.settings_hub_themes_body,
+        onBack = onBack
+    ) {
+        ThemeSettingsSection(
+            settings = themeSettings,
+            previewing = previewing,
+            onUpdate = { block -> viewModel.updateTheme(block) },
+            onPreview = { resolution -> viewModel.preview(resolution) },
+            onClearPreview = { viewModel.clearPreview() }
+        )
+    }
+}
+
+@Composable
+private fun FeaturesScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
+    val state by viewModel.features.collectAsStateWithLifecycle()
+    val rows = listOf(
+        FeatureCopy(Feature.QUICK_CAPTURE, R.string.feature_quick_capture_title, R.string.feature_quick_capture_body),
+        FeatureCopy(Feature.ONE_THING, R.string.feature_one_thing_title, R.string.feature_one_thing_body),
+        FeatureCopy(Feature.SMART_SEARCH, R.string.feature_smart_search_title, R.string.feature_smart_search_body),
+        FeatureCopy(Feature.DAY_COPY, R.string.feature_day_copy_title, R.string.feature_day_copy_body),
+        FeatureCopy(Feature.SHEET_EXAM_AVERAGE, R.string.feature_sheet_exam_average_title, R.string.feature_sheet_exam_average_body),
+        FeatureCopy(Feature.SHEET_BER_TOP, R.string.feature_sheet_ber_top_title, R.string.feature_sheet_ber_top_body)
+    )
+    SectionScreen(
+        title = R.string.settings_hub_features_title,
+        body = R.string.settings_hub_features_body,
+        onBack = onBack
+    ) {
+        Text(
+            text = stringResource(R.string.settings_note),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 10.dp)
+        )
+        rows.forEach { row ->
+            FeatureSwitch(
+                title = stringResource(row.title),
+                body = stringResource(row.body),
+                checked = state[row.feature] ?: row.feature.defaultOn,
+                onChange = { viewModel.toggle(row.feature, it) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShortcutsScreen(onBack: () -> Unit) {
+    SectionScreen(
+        title = R.string.settings_hub_shortcuts_title,
+        body = R.string.settings_hub_shortcuts_body,
+        onBack = onBack
+    ) {
+        ShortcutRow("1.  ", stringResource(R.string.shortcut_number))
+        ShortcutRow("3.  ", stringResource(R.string.shortcut_number_start))
+        ShortcutRow("I.  ", stringResource(R.string.shortcut_roman))
+        ShortcutRow("\u2022  ", stringResource(R.string.shortcut_dot))
+        ShortcutRow("\u00B0  ", stringResource(R.string.shortcut_ring))
+        ShortcutRow("\u066D  ", stringResource(R.string.shortcut_star))
+        ShortcutRow(stringResource(R.string.shortcut_enter_key), stringResource(R.string.shortcut_enter))
+        ShortcutRow(stringResource(R.string.shortcut_enter_twice_key), stringResource(R.string.shortcut_enter_twice))
+        ShortcutRow("---", stringResource(R.string.shortcut_divider))
+        Text(
+            text = stringResource(R.string.settings_where_tabs),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 18.dp)
+        )
+    }
+}
+
+@Composable
+private fun CrashScreen(onBack: () -> Unit) {
+    SectionScreen(
+        title = R.string.settings_hub_crash_title,
+        body = R.string.settings_hub_crash_body,
+        onBack = onBack
+    ) {
+        CrashLogCard()
     }
 }
 
@@ -196,57 +338,6 @@ private fun FeatureSwitch(title: String, body: String, checked: Boolean, onChang
     }
 }
 
-/**
- * The writing shortcuts, listed where he asked for them: in settings, with what each one does.
- * Nothing here needs a button in the editor, so this page is the manual instead.
- */
-@Composable
-private fun WritingShortcutsCard() {
-    var open by remember { mutableStateOf(false) }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 16.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .clickable { open = true }
-            .padding(16.dp)
-    ) {
-        Text(
-            text = stringResource(R.string.shortcuts_title),
-            style = MaterialTheme.typography.titleMedium
-        )
-        Text(
-            text = stringResource(R.string.shortcuts_body),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-
-    if (open) {
-        AlertDialog(
-            onDismissRequest = { open = false },
-            title = { Text(stringResource(R.string.shortcuts_title)) },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    ShortcutRow("1.  ", stringResource(R.string.shortcut_number))
-                    ShortcutRow("3.  ", stringResource(R.string.shortcut_number_start))
-                    ShortcutRow("I.  ", stringResource(R.string.shortcut_roman))
-                    ShortcutRow("•  ", stringResource(R.string.shortcut_dot))
-                    ShortcutRow("°  ", stringResource(R.string.shortcut_ring))
-                    ShortcutRow("٭  ", stringResource(R.string.shortcut_star))
-                    ShortcutRow(stringResource(R.string.shortcut_enter_key), stringResource(R.string.shortcut_enter))
-                    ShortcutRow(stringResource(R.string.shortcut_enter_twice_key), stringResource(R.string.shortcut_enter_twice))
-                    ShortcutRow("---", stringResource(R.string.shortcut_divider))
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { open = false }) { Text(stringResource(R.string.common_cancel)) }
-            }
-        )
-    }
-}
-
 @Composable
 private fun ShortcutRow(key: String, meaning: String) {
     Row(
@@ -264,5 +355,60 @@ private fun ShortcutRow(key: String, meaning: String) {
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.weight(1f)
         )
+    }
+}
+
+/**
+ * The last crash, if there was one: what it was, which build, and a button that hands it over so it
+ * can be read instead of guessed at.
+ */
+@Composable
+private fun CrashLogCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var log by remember { mutableStateOf(com.blife_os.bisto.core.CrashLog.read(context)) }
+    var expanded by remember { mutableStateOf(false) }
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+        Text(
+            text = stringResource(R.string.crash_title),
+            style = MaterialTheme.typography.titleMedium
+        )
+        Text(
+            text = if (log == null) stringResource(R.string.crash_none) else stringResource(R.string.crash_found),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 2.dp)
+        )
+        if (log != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(stringResource(if (expanded) R.string.crash_hide else R.string.crash_show))
+                }
+                TextButton(onClick = {
+                    val text = log ?: return@TextButton
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(android.content.Intent.EXTRA_SUBJECT, "Blife crash log")
+                        putExtra(android.content.Intent.EXTRA_TEXT, text)
+                    }
+                    context.startActivity(android.content.Intent.createChooser(send, null))
+                }) { Text(stringResource(R.string.crash_send)) }
+                TextButton(onClick = {
+                    com.blife_os.bisto.core.CrashLog.clear(context)
+                    log = null
+                    expanded = false
+                }) { Text(stringResource(R.string.crash_clear), color = MaterialTheme.colorScheme.error) }
+            }
+            if (expanded) {
+                Text(
+                    text = log.orEmpty(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 220.dp)
+                        .verticalScroll(rememberScrollState())
+                )
+            }
+        }
     }
 }

@@ -17,6 +17,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -50,6 +56,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** The Notes tab: full notes, pinned ones first, searchable as he types. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun NotesTabScreen(
     onOpenNote: (Long) -> Unit,
@@ -69,6 +76,10 @@ fun NotesTabScreen(
     val chosen = remember { mutableStateListOf<Long>() }
     var tagging by remember { mutableStateOf(false) }
     var confirmingDelete by remember { mutableStateOf(false) }
+    var styling by remember { mutableStateOf(false) }
+    val pageStyle by viewModel.pageStyle.collectAsStateWithLifecycle()
+    val bar by viewModel.bar.collectAsStateWithLifecycle()
+    val ground = MaterialTheme.colorScheme.background.toArgb().toLong() and 0xFFFFFFFFL
 
     fun toggle(id: Long) {
         if (chosen.contains(id)) chosen.remove(id) else chosen.add(id)
@@ -105,11 +116,23 @@ fun NotesTabScreen(
             )
         ) {
             item {
-                Text(
-                    text = stringResource(R.string.notes_tab_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.notes_tab_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { styling = true }) {
+                        Icon(
+                            Icons.Filled.Settings,
+                            contentDescription = stringResource(R.string.tab_style_title),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 Text(
                     text = stringResource(R.string.notes_tab_subtitle),
                     style = MaterialTheme.typography.labelSmall,
@@ -173,6 +196,23 @@ fun NotesTabScreen(
                 }
             }
         )
+    }
+
+    if (styling) {
+        ModalBottomSheet(
+            onDismissRequest = { styling = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ) {
+            com.blife_os.bisto.ui.settings.TabStyleSheetContent(
+                style = pageStyle,
+                ground = ground,
+                bar = bar,
+                onUpdateStyle = { block -> viewModel.updatePage(block) },
+                onToggleAction = { action ->
+                    viewModel.setBar(com.blife_os.bisto.core.EditorToolbarModel.toggle(bar, action))
+                }
+            )
+        }
     }
 }
 

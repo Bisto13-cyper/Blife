@@ -29,6 +29,13 @@ object NotePages {
 
     fun count(text: String): Int = starts(text).size
 
+    /** Where a page begins, counted from zero. Out-of-range pages clamp to the nearest real one. */
+    fun startOf(text: String, pageIndex: Int): Int {
+        val all = starts(text)
+        if (all.isEmpty()) return 0
+        return all[pageIndex.coerceIn(0, all.size - 1)]
+    }
+
     /** Which page the caret is on, counting from one. */
     fun pageAt(text: String, offset: Int): Int {
         val at = offset.coerceIn(0, text.length)

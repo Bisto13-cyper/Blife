@@ -16,6 +16,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -43,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 
 /** The Ideas tab: a shelf of written ideas, each one opening into the notebook editor. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun IdeasTabScreen(
     onOpenIdea: (Long) -> Unit,
@@ -54,6 +60,10 @@ fun IdeasTabScreen(
     val chosen = remember { mutableStateListOf<Long>() }
     var tagging by remember { mutableStateOf(false) }
     var confirmingDelete by remember { mutableStateOf(false) }
+    var styling by remember { mutableStateOf(false) }
+    val pageStyle by viewModel.pageStyle.collectAsStateWithLifecycle()
+    val bar by viewModel.bar.collectAsStateWithLifecycle()
+    val ground = MaterialTheme.colorScheme.background.toArgb().toLong() and 0xFFFFFFFFL
 
     fun toggle(id: Long) {
         if (chosen.contains(id)) chosen.remove(id) else chosen.add(id)
@@ -90,11 +100,23 @@ fun IdeasTabScreen(
             )
         ) {
             item {
-                Text(
-                    text = stringResource(R.string.ideas_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.ideas_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { styling = true }) {
+                        Icon(
+                            Icons.Filled.Settings,
+                            contentDescription = stringResource(R.string.tab_style_title),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 Text(
                     text = stringResource(R.string.ideas_subtitle),
                     style = MaterialTheme.typography.labelSmall,
@@ -151,6 +173,23 @@ fun IdeasTabScreen(
                 }
             }
         )
+    }
+
+    if (styling) {
+        ModalBottomSheet(
+            onDismissRequest = { styling = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ) {
+            com.blife_os.bisto.ui.settings.TabStyleSheetContent(
+                style = pageStyle,
+                ground = ground,
+                bar = bar,
+                onUpdateStyle = { block -> viewModel.updatePage(block) },
+                onToggleAction = { action ->
+                    viewModel.setBar(com.blife_os.bisto.core.EditorToolbarModel.toggle(bar, action))
+                }
+            )
+        }
     }
 }
 

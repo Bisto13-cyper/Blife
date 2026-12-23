@@ -35,8 +35,30 @@ jobs:
       - name: Set up Gradle with caching
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Make the Gradle wrapper executable
-        run: chmod +x ./gradlew
+      # The zip unpacks into a folder (blife/), so the wrapper may not be in the repository root.
+      # Find it, make it executable, and use its folder for every gradle call below.
+      - name: Locate the project
+        id: locate
+        run: |
+          set -euo pipefail
+          found=""
+          for depth in 0 1 2 3; do
+            pattern=""
+            i=0
+            while [ "$i" -lt "$depth" ]; do pattern="$pattern*/"; i=$((i + 1)); done
+            candidate=$(ls -d ${pattern}gradlew 2>/dev/null | head -1 || true)
+            if [ -n "$candidate" ]; then found="$candidate"; break; fi
+          done
+          if [ -z "$found" ]; then
+            echo "::error::No gradlew found in the repository root or up to three folders down. If you uploaded the folder itself, this step handles it; if the wrapper is genuinely missing, the upload is incomplete."
+            exit 1
+          fi
+          chmod +x "$found"
+          DIR=$(dirname "$found")
+          if [ "$DIR" = "." ]; then DIR="$PWD"; fi
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          echo "Using the Gradle project in: $DIR"
+
 
       - name: Show the toolchain and make sure the SDK tools are there
         run: |
@@ -55,7 +77,14 @@ jobs:
           ls "$ANDROID_HOME/build-tools" || true
 
       - name: Run the unit tests
-        run: ./gradlew testDebugUnitTest --stacktrace --console=plain
+        run: |
+          set -o pipefail
+          LOG="$RUNNER_TEMP/tests.log"
+          if ! ${{ steps.locate.outputs.dir }}/gradlew testDebugUnitTest --stacktrace --console=plain 2>&1 | tee "$LOG"; then
+            echo "::error::testDebugUnitTest failed. The last 200 lines of its log follow."
+            tail -n 200 "$LOG"
+            exit 1
+          fi
 
       - name: Upload the test report
         if: always()
@@ -63,8 +92,8 @@ jobs:
         with:
           name: unit-test-report-${{ github.run_id }}
           path: |
-            app/build/reports/tests/testDebugUnitTest
-            app/build/test-results/testDebugUnitTest
+            "**/app/build/reports/tests/testDebugUnitTest"
+            "**/app/build/test-results/testDebugUnitTest"
           if-no-files-found: warn
           retention-days: 14
 
@@ -89,8 +118,30 @@ jobs:
       - name: Set up Gradle with caching
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Make the Gradle wrapper executable
-        run: chmod +x ./gradlew
+      # The zip unpacks into a folder (blife/), so the wrapper may not be in the repository root.
+      # Find it, make it executable, and use its folder for every gradle call below.
+      - name: Locate the project
+        id: locate
+        run: |
+          set -euo pipefail
+          found=""
+          for depth in 0 1 2 3; do
+            pattern=""
+            i=0
+            while [ "$i" -lt "$depth" ]; do pattern="$pattern*/"; i=$((i + 1)); done
+            candidate=$(ls -d ${pattern}gradlew 2>/dev/null | head -1 || true)
+            if [ -n "$candidate" ]; then found="$candidate"; break; fi
+          done
+          if [ -z "$found" ]; then
+            echo "::error::No gradlew found in the repository root or up to three folders down. If you uploaded the folder itself, this step handles it; if the wrapper is genuinely missing, the upload is incomplete."
+            exit 1
+          fi
+          chmod +x "$found"
+          DIR=$(dirname "$found")
+          if [ "$DIR" = "." ]; then DIR="$PWD"; fi
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          echo "Using the Gradle project in: $DIR"
+
 
       - name: Show the toolchain and make sure the SDK tools are there
         run: |
@@ -109,13 +160,27 @@ jobs:
           ls "$ANDROID_HOME/build-tools" || true
 
       - name: Run lint
-        run: ./gradlew lintDebug --stacktrace --console=plain
+        run: |
+          set -o pipefail
+          LOG="$RUNNER_TEMP/lint.log"
+          # Lint analyses the whole app with the Kotlin front end and needs far more memory than a
+          # plain build. The daemon dying is what leaves no report at all, so it gets its own budget.
+          if ! ${{ steps.locate.outputs.dir }}/gradlew lintDebug --stacktrace --console=plain \
+              -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" 2>&1 | tee "$LOG"; then
+            echo "::error::lintDebug failed. The last 200 lines of its log follow, and the reports are attached to this run."
+            tail -n 200 "$LOG"
+            exit 1
+          fi
 
       - name: Upload the lint report
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: lint-report-${{ github.run_id }}
-          path: app/build/reports/lint-results-debug.html
+          path: |
+            "**/app/build/reports/lint-results*.html"
+            "**/app/build/reports/lint-results*.txt"
+            "**/app/build/reports/lint-results*.xml"
+            "**/app/build/intermediates/lint*/**"
           if-no-files-found: warn
           retention-days: 14

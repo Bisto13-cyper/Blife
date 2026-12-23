@@ -6,6 +6,8 @@ import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Update
 import com.blife_os.bisto.data.entity.SheetEntity
+import com.blife_os.bisto.data.entity.SheetGroupEntity
+import com.blife_os.bisto.data.entity.SheetModelEntity
 import com.blife_os.bisto.data.entity.SheetRowEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -26,6 +28,18 @@ interface SheetDao {
 
     @Query("SELECT * FROM sheets WHERE title LIKE '%' || :query || '%' OR note LIKE '%' || :query || '%' LIMIT 20")
     suspend fun search(query: String): List<SheetEntity>
+
+    /**
+     * Everything a sheet holds, not only its title: the note, the column names and every cell, so
+     * a search for a mark or a word finds the sheet it is in.
+     */
+    @Query(
+        "SELECT DISTINCT s.* FROM sheets s LEFT JOIN sheet_rows r ON r.sheetId = s.id " +
+            "WHERE s.title LIKE '%' || :query || '%' OR s.note LIKE '%' || :query || '%' " +
+            "OR s.columnsJson LIKE '%' || :query || '%' OR r.cellsJson LIKE '%' || :query || '%' " +
+            "ORDER BY s.position ASC, s.updatedAt DESC LIMIT 60"
+    )
+    suspend fun searchDeep(query: String): List<SheetEntity>
 
     @Insert
     suspend fun insert(sheet: SheetEntity): Long
@@ -60,4 +74,45 @@ interface SheetRowDao {
 
     @Query("DELETE FROM sheet_rows WHERE sheetId = :sheetId")
     suspend fun deleteForSheet(sheetId: Long)
+}
+
+@Dao
+interface SheetModelDao {
+
+    @Query("SELECT * FROM sheet_models ORDER BY createdAt ASC, id ASC")
+    fun observeAll(): Flow<List<SheetModelEntity>>
+
+    @Query("SELECT * FROM sheet_models ORDER BY createdAt ASC, id ASC")
+    suspend fun listAll(): List<SheetModelEntity>
+
+    @Query("SELECT * FROM sheet_models WHERE name = :name LIMIT 1")
+    suspend fun byName(name: String): SheetModelEntity?
+
+    @Insert
+    suspend fun insert(model: SheetModelEntity): Long
+
+    @Delete
+    suspend fun delete(model: SheetModelEntity)
+}
+
+@Dao
+interface SheetGroupDao {
+
+    @Query("SELECT * FROM sheet_groups ORDER BY position ASC, id ASC")
+    fun observeAll(): Flow<List<SheetGroupEntity>>
+
+    @Query("SELECT * FROM sheet_groups ORDER BY position ASC, id ASC")
+    suspend fun listAll(): List<SheetGroupEntity>
+
+    @Insert
+    suspend fun insert(group: SheetGroupEntity): Long
+
+    @Update
+    suspend fun update(group: SheetGroupEntity)
+
+    @Delete
+    suspend fun delete(group: SheetGroupEntity)
+
+    @Query("UPDATE sheets SET groupId = 0 WHERE groupId = :groupId")
+    suspend fun ungroup(groupId: Long)
 }

@@ -248,9 +248,49 @@ object BlifeMigrations {
         }
     }
 
+    /**
+     * 13 -> 14: sheets can keep a shape he made himself, so a new sheet can start from it.
+     * Additive only: one new table, nothing existing is touched.
+     */
+    val MIGRATION_13_14 = object : Migration(13, 14) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `sheet_models` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`name` TEXT NOT NULL, " +
+                    "`type` TEXT NOT NULL, " +
+                    "`columnsJson` TEXT NOT NULL, " +
+                    "`bandsJson` TEXT NOT NULL, " +
+                    "`restrictScores` INTEGER NOT NULL DEFAULT 0, " +
+                    "`createdAt` INTEGER NOT NULL DEFAULT 0)"
+            )
+        }
+    }
+
+    /** 14 -> 15: a sheet can be printed on its own colour. Additive: one column, defaulted. */
+    val MIGRATION_14_15 = object : Migration(14, 15) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `sheets` ADD COLUMN `tint` TEXT NOT NULL DEFAULT 'auto'")
+        }
+    }
+
+    /** 15 -> 16: sheets can be grouped. Additive: one new table, one defaulted column. */
+    val MIGRATION_15_16 = object : Migration(15, 16) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `sheet_groups` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`name` TEXT NOT NULL, " +
+                    "`position` INTEGER NOT NULL DEFAULT 0, " +
+                    "`createdAt` INTEGER NOT NULL DEFAULT 0)"
+            )
+            db.execSQL("ALTER TABLE `sheets` ADD COLUMN `groupId` INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
         MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
-        MIGRATION_12_13
+        MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16
     )
 }

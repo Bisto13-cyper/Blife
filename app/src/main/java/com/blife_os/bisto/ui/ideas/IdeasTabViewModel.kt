@@ -20,6 +20,14 @@ class IdeasTabViewModel(application: Application) : AndroidViewModel(application
     /** How a new page of this tab opens; every page can still override it for itself. */
     val pageStyle = prefs.ideasPage
 
+    /** Which buttons the strip under the page shows in this tab; he chooses them himself. */
+    val bar = prefs.ideasBar
+
+    fun setBar(actions: List<com.blife_os.bisto.core.EditorAction>) = prefs.setIdeasBar(actions)
+
+    fun updatePage(block: (com.blife_os.bisto.data.prefs.Preferences.PageStyle) -> com.blife_os.bisto.data.prefs.Preferences.PageStyle) =
+        prefs.updateIdeasPage(block)
+
     /** The paper every new page of this tab opens on; a single page can change it for itself. */
     fun setPagePaper(key: String) = prefs.updateIdeasPage { it.copy(paper = key) }
 

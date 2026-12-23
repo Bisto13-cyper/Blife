@@ -46,6 +46,12 @@ class BlifeApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Keep the last crash on disk before the process goes away.
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            com.blife_os.bisto.core.CrashLog.write(this, error)
+            previous?.uncaughtException(thread, error)
+        }
         Notifications.ensureChannel(this)
         ReminderScheduler.scheduleDailyMaintenance(this)
         ReminderScheduler.scheduleReminderSweep(this)

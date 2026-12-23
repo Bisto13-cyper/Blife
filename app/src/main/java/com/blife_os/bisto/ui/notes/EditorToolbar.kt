@@ -47,6 +47,8 @@ fun EditorToolbar(
     onPrevPage: () -> Unit,
     onNextPage: () -> Unit,
     onAddPage: () -> Unit,
+    actions: List<com.blife_os.bisto.core.EditorAction> = com.blife_os.bisto.core.EditorToolbarModel.notesDefault,
+    onStyle: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
@@ -60,30 +62,40 @@ fun EditorToolbar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Start
     ) {
-        ToolButton("Aa", onColour, MaterialTheme.colorScheme.primary)
-        ToolButton("H", onHeading)
-        ToolButton("\u2022", onBullet)
-        ToolButton("1.", onNumber)
-        ToolButton("\u2610", onCheck)
-        ToolButton("\u201C", onQuote)
-        ToolButton("</>", onCode)
-        ToolButton("\u25A8", onHighlight)
-        ToolButton("B", onBold, weight = FontWeight.Bold)
-        ToolButton("I", onItalic, weight = FontWeight.Normal)
-        ToolButton("\u21B5\u2197", onLink)
-        ToolButton("\u2014", onDivider)
-        ToolButton("\u25A6", onTable)
-        ToolButton("\u2039", onPrevPage)
-        Text(
-            text = pageLabel,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 2.dp)
-        )
-        ToolButton("\u203A", onNextPage)
-        ToolButton("+\u25AD", onAddPage)
-        ToolButton("\u21B6", onUndo, enabled = canUndo)
-        ToolButton("\u21B7", onRedo, enabled = canRedo)
+        com.blife_os.bisto.core.EditorToolbarModel.ordered(actions).forEach { action ->
+            when (action) {
+                com.blife_os.bisto.core.EditorAction.COLOUR ->
+                    ToolButton(action.glyph, onColour, MaterialTheme.colorScheme.primary)
+                com.blife_os.bisto.core.EditorAction.HEADING -> ToolButton(action.glyph, onHeading)
+                com.blife_os.bisto.core.EditorAction.BULLET -> ToolButton(action.glyph, onBullet)
+                com.blife_os.bisto.core.EditorAction.NUMBER -> ToolButton(action.glyph, onNumber)
+                com.blife_os.bisto.core.EditorAction.CHECK -> ToolButton(action.glyph, onCheck)
+                com.blife_os.bisto.core.EditorAction.QUOTE -> ToolButton(action.glyph, onQuote)
+                com.blife_os.bisto.core.EditorAction.CODE -> ToolButton(action.glyph, onCode)
+                com.blife_os.bisto.core.EditorAction.HIGHLIGHT -> ToolButton(action.glyph, onHighlight)
+                com.blife_os.bisto.core.EditorAction.BOLD -> ToolButton(action.glyph, onBold, weight = FontWeight.Bold)
+                com.blife_os.bisto.core.EditorAction.ITALIC -> ToolButton(action.glyph, onItalic, weight = FontWeight.Normal)
+                com.blife_os.bisto.core.EditorAction.LINK -> ToolButton(action.glyph, onLink)
+                com.blife_os.bisto.core.EditorAction.DIVIDER -> ToolButton(action.glyph, onDivider)
+                com.blife_os.bisto.core.EditorAction.TABLE -> ToolButton(action.glyph, onTable)
+                com.blife_os.bisto.core.EditorAction.PREV -> {
+                    ToolButton(action.glyph, onPrevPage)
+                    Text(
+                        text = pageLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 2.dp)
+                    )
+                }
+                com.blife_os.bisto.core.EditorAction.NEXT -> ToolButton(action.glyph, onNextPage)
+                com.blife_os.bisto.core.EditorAction.ADD -> ToolButton(action.glyph, onAddPage)
+                com.blife_os.bisto.core.EditorAction.UNDO -> ToolButton(action.glyph, onUndo, enabled = canUndo)
+                com.blife_os.bisto.core.EditorAction.REDO -> ToolButton(action.glyph, onRedo, enabled = canRedo)
+                com.blife_os.bisto.core.EditorAction.STYLE -> {
+                    if (onStyle != null) ToolButton(action.glyph, onStyle, MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
     }
 }
 

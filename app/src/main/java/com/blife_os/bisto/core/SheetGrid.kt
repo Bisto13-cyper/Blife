@@ -55,4 +55,12 @@ object SheetGrid {
             )
             else -> null
         }
+
+    /** The value printed under a column, or null when the column has no footer. */
+    fun footer(column: SheetColumn, values: List<String>): Double? = when (column.kind) {
+        ColumnKind.SUM -> SheetMath.total(values.map { SheetMath.parseNumber(it) })
+        ColumnKind.AVERAGE -> SheetMath.average(values.map { SheetMath.parseNumber(it) })
+        ColumnKind.COUNT -> SheetMath.count(values.map { SheetMath.parseNumber(it) }).toDouble()
+        else -> null
+    }
 }
