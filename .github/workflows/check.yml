@@ -92,8 +92,8 @@ jobs:
         with:
           name: unit-test-report-${{ github.run_id }}
           path: |
-            "**/app/build/reports/tests/testDebugUnitTest"
-            "**/app/build/test-results/testDebugUnitTest"
+            **/app/build/reports/tests/testDebugUnitTest
+            **/app/build/test-results/testDebugUnitTest
           if-no-files-found: warn
           retention-days: 14
 
@@ -178,9 +178,9 @@ jobs:
         with:
           name: lint-report-${{ github.run_id }}
           path: |
-            "**/app/build/reports/lint-results*.html"
-            "**/app/build/reports/lint-results*.txt"
-            "**/app/build/reports/lint-results*.xml"
-            "**/app/build/intermediates/lint*/**"
+            **/app/build/reports/lint-results*.html
+            **/app/build/reports/lint-results*.txt
+            **/app/build/reports/lint-results*.xml
+            **/app/build/intermediates/lint*/**
           if-no-files-found: warn
           retention-days: 14

@@ -120,8 +120,8 @@ jobs:
         with:
           name: blife-debug-${{ steps.sha.outputs.short }}
           path: |
-            "**/app/build/outputs/apk/debug/*.apk"
-            "**/app/build/outputs/mapping/debug/mapping.txt"
+            **/app/build/outputs/apk/debug/*.apk
+            **/app/build/outputs/mapping/debug/mapping.txt
           if-no-files-found: error
           retention-days: 30
 
