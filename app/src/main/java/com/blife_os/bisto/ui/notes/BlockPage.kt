@@ -225,23 +225,24 @@ private fun BlockImage(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val file = remember(target) { NoteImages.resolve(context, target) }
-    val bitmap by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(
-        null, file?.absolutePath
-    ) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            file?.let { found ->
-                runCatching {
-                    android.graphics.BitmapFactory.decodeFile(found.absolutePath)
-                        ?.asImageBitmap()
-                }.getOrNull()
-            }
+    // The picture starts absent and is decoded off the main thread once the file is known. Until
+    // it arrives the block shows its description, so a slow decode is never a blank space.
+    var picture by remember(target) {
+        mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+    }
+    LaunchedEffect(file?.absolutePath) {
+        val found = file ?: return@LaunchedEffect
+        picture = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                android.graphics.BitmapFactory.decodeFile(found.absolutePath)?.asImageBitmap()
+            }.getOrNull()
         }
     }
-    val picture = bitmap
+    val shown = picture
     Column(Modifier.fillMaxWidth()) {
-    if (picture != null) {
+    if (shown != null) {
         androidx.compose.foundation.Image(
-            bitmap = picture,
+            bitmap = shown,
             contentDescription = alt.ifBlank { null },
             contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
             modifier = Modifier
