@@ -14,7 +14,9 @@ data class SheetSkin(
     val headerGround: Long,
     val line: Long,
     /** True when the table paints its own ground instead of the app's. */
-    val painted: Boolean
+    val painted: Boolean,
+    /** The computed area: the column footers and the special rows. */
+    val computedGround: Long = headerGround
 )
 
 object SheetTints {
@@ -66,6 +68,23 @@ object SheetTints {
         val line = if (Contrast.luminance(ground) > 0.5) Contrast.blend(ground, Contrast.BLACK, 0.25f)
         else Contrast.blend(ground, Contrast.WHITE, 0.25f)
         return SheetSkin(ground = ground, ink = ink, headerGround = header, line = line, painted = painted)
+    }
+
+    /**
+     * The colours for a sheet: its own theme when it has one, otherwise the tint it was given
+     * before themes existed, so no existing sheet changes appearance.
+     */
+    fun skinFor(theme: SheetTheme, tint: String?, themeGround: Long, themeInk: Long): SheetSkin {
+        if (theme.blank) return skin(tint, themeGround, themeInk)
+        val palette = SheetThemes.resolve(theme, themeGround, themeInk)
+        return SheetSkin(
+            ground = palette.ground,
+            ink = palette.ink,
+            headerGround = palette.header,
+            line = palette.line,
+            painted = palette.painted,
+            computedGround = palette.computed
+        )
     }
 
     /** Reads a colour he typed or picked, in #RRGGBB or #AARRGGBB, and refuses anything else. */

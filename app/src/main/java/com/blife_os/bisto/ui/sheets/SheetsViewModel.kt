@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 class SheetsViewModel(application: Application) : AndroidViewModel(application) {
 
     private val db = (application as BlifeApplication).database
+    private val prefs = (application as BlifeApplication).preferences
 
     val sheets: StateFlow<List<SheetEntity>> = db.sheetDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -206,6 +207,26 @@ class SheetsViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** Writes a model from the editor: a new one, or the one he opened, keeping its row. */
+    fun saveModel(model: SheetModel, onDone: () -> Unit = {}) {
+        val name = model.name.trim().ifBlank { return }
+        viewModelScope.launch {
+            val row = SheetModelEntity(
+                id = model.id,
+                name = name,
+                type = model.type,
+                columnsJson = SheetCodec.encodeColumns(model.columns),
+                bandsJson = SheetCodec.encodeBands(model.bands),
+                restrictScores = model.restrictScores,
+                description = model.description,
+                specialRowsJson = com.blife_os.bisto.core.SpecialRows.encode(model.specialRows),
+                themeJson = com.blife_os.bisto.core.SheetThemes.encode(model.theme)
+            )
+            if (model.id == 0L) db.sheetModelDao().insert(row) else db.sheetModelDao().update(row)
+            onDone()
+        }
+    }
+
     fun deleteModel(model: SheetModel) {
         if (model.builtIn || model.id == 0L) return
         viewModelScope.launch {
@@ -224,11 +245,20 @@ class SheetsViewModel(application: Application) : AndroidViewModel(application) 
             bands = SheetCodec.decodeBands(entity.bandsJson),
             restrictScores = entity.restrictScores,
             builtIn = false,
-            id = entity.id
+            id = entity.id,
+            description = entity.description,
+            specialRows = com.blife_os.bisto.core.SpecialRows.decode(entity.specialRowsJson),
+            theme = com.blife_os.bisto.core.SheetThemes.decode(entity.themeJson)
         )
     }
 
-    fun create(title: String, type: SheetType, columns: List<SheetColumn>, bandsJson: String) {
+    fun create(
+        title: String,
+        type: SheetType,
+        columns: List<SheetColumn>,
+        bandsJson: String,
+        groupId: Long = SheetGroups.NO_GROUP
+    ) {
         val name = title.trim().ifBlank { return }
         viewModelScope.launch {
             val id = db.sheetDao().insert(
@@ -236,7 +266,8 @@ class SheetsViewModel(application: Application) : AndroidViewModel(application) 
                     title = name,
                     type = type,
                     columnsJson = SheetCodec.encodeColumns(columns),
-                    bandsJson = bandsJson
+                    bandsJson = bandsJson,
+                    groupId = groupId
                 )
             )
             // A fresh sheet opens as a grid: ten rows, ready to type in.
@@ -252,25 +283,49 @@ class SheetsViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** The named sheet themes, and the one a new table is built with. */
+    val sheetThemes: StateFlow<List<com.blife_os.bisto.core.SheetTheme>> = prefs.sheetThemes
+    val sheetTheme: StateFlow<com.blife_os.bisto.core.SheetTheme> = prefs.sheetTheme
+
+    fun setDefaultTheme(theme: com.blife_os.bisto.core.SheetTheme) = prefs.setSheetTheme(theme)
+    fun saveThemeAs(theme: com.blife_os.bisto.core.SheetTheme) = prefs.saveSheetTheme(theme)
+    fun deleteTheme(name: String) = prefs.deleteSheetTheme(name)
+
     val groups: StateFlow<List<SheetGroupEntity>> = db.sheetGroupDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** Makes a group, or says why it cannot: a blank name or one already in use. */
-    suspend fun createGroup(name: String): SheetGroups.NameResult {
-        val existing = db.sheetGroupDao().listAll().map { it.id to it.name }
-        when (SheetGroups.nameProblem(name, existing)) {
+    /** Every group as the tree needs it. */
+    private suspend fun groupRefs(): List<com.blife_os.bisto.core.GroupRef> =
+        db.sheetGroupDao().listAll().map {
+            com.blife_os.bisto.core.GroupRef(it.id, it.name, it.parentId)
+        }
+
+    /**
+     * Makes a group, or says why it cannot: a blank name or one already used by a group that would
+     * sit beside it. Two subjects may each have a "Term 1"; one level may not have two.
+     */
+    suspend fun createGroup(name: String, parentId: Long = SheetGroups.NO_GROUP): SheetGroups.NameResult {
+        val siblings = db.sheetGroupDao().listAll()
+            .filter { it.parentId == parentId }
+            .map { it.id to it.name }
+        when (SheetGroups.nameProblemAmong(name, siblings)) {
             GroupNameProblem.EMPTY -> return SheetGroups.NameResult.Refused(SheetGroups.Refusal.EMPTY)
             GroupNameProblem.TOO_LONG -> return SheetGroups.NameResult.Refused(SheetGroups.Refusal.TOO_LONG)
             GroupNameProblem.DUPLICATE -> return SheetGroups.NameResult.Refused(SheetGroups.Refusal.DUPLICATE)
             null -> Unit
         }
-        db.sheetGroupDao().insert(SheetGroupEntity(name = name.trim(), position = existing.size))
+        val position = db.sheetGroupDao().listAll().size
+        db.sheetGroupDao().insert(
+            SheetGroupEntity(name = name.trim(), parentId = parentId, position = position)
+        )
         return SheetGroups.NameResult.Made(name.trim())
     }
 
     suspend fun renameGroup(group: SheetGroupEntity, name: String): SheetGroups.NameResult {
-        val existing = db.sheetGroupDao().listAll().map { it.id to it.name }
-        when (SheetGroups.nameProblem(name, existing, selfId = group.id)) {
+        val siblings = db.sheetGroupDao().listAll()
+            .filter { it.parentId == group.parentId }
+            .map { it.id to it.name }
+        when (SheetGroups.nameProblemAmong(name, siblings, selfId = group.id)) {
             GroupNameProblem.EMPTY -> return SheetGroups.NameResult.Refused(SheetGroups.Refusal.EMPTY)
             GroupNameProblem.TOO_LONG -> return SheetGroups.NameResult.Refused(SheetGroups.Refusal.TOO_LONG)
             GroupNameProblem.DUPLICATE -> return SheetGroups.NameResult.Refused(SheetGroups.Refusal.DUPLICATE)
@@ -280,12 +335,90 @@ class SheetsViewModel(application: Application) : AndroidViewModel(application) 
         return SheetGroups.NameResult.Made(name.trim())
     }
 
-    /** Removing a group never removes the sheets in it: they go back to the ungrouped shelf. */
+    /**
+     * Removing a group never removes anything inside it. Its sheets move up to its own parent, and
+     * so do the groups nested inside it, so no branch of the tree is lost by deleting a folder.
+     */
     fun deleteGroup(group: SheetGroupEntity) {
         viewModelScope.launch {
-            db.sheetGroupDao().ungroup(group.id)
+            db.sheetGroupDao().moveSheets(from = group.id, to = group.parentId)
+            db.sheetGroupDao().moveChildren(from = group.id, to = group.parentId)
             db.sheetGroupDao().delete(group)
         }
+    }
+
+    /** Puts a group inside another, refusing to put it inside itself or its own children. */
+    fun moveGroup(group: SheetGroupEntity, parentId: Long, onRefused: () -> Unit = {}) {
+        viewModelScope.launch {
+            val tree = groupRefs()
+            if (!SheetGroups.canMove(tree, group.id, parentId)) {
+                onRefused()
+                return@launch
+            }
+            db.sheetGroupDao().update(group.copy(parentId = parentId))
+        }
+    }
+
+    /** Puts every sheet he picked into one group, or out of all groups when [groupId] is 0. */
+    fun moveManyToGroup(ids: List<Long>, groupId: Long) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            ids.forEach { id ->
+                val sheet = db.sheetDao().byId(id) ?: return@forEach
+                db.sheetDao().update(
+                    sheet.copy(groupId = groupId, updatedAt = System.currentTimeMillis())
+                )
+            }
+        }
+    }
+
+    /**
+     * Copies a sheet: its columns, its tint, its rules and every row, under a name that says it is
+     * a copy and sitting in the same group. The copy is its own sheet from the first moment, so
+     * editing one never touches the other.
+     */
+    fun duplicate(sheet: SheetEntity) {
+        viewModelScope.launch {
+            val copy = sheet.copy(
+                id = 0L,
+                title = copyName(sheet.title),
+                createdAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis()
+            )
+            val id = db.sheetDao().insert(copy)
+            db.sheetRowDao().forSheet(sheet.id).forEach { row ->
+                db.sheetRowDao().insert(
+                    SheetRowEntity(sheetId = id, position = row.position, cellsJson = row.cellsJson)
+                )
+            }
+        }
+    }
+
+    fun duplicateMany(ids: List<Long>) {
+        viewModelScope.launch {
+            ids.forEach { id -> db.sheetDao().byId(id)?.let { duplicate(it) } }
+        }
+    }
+
+    fun deleteMany(ids: List<Long>) {
+        viewModelScope.launch {
+            ids.forEach { id ->
+                db.sheetDao().byId(id)?.let { sheet ->
+                    db.sheetRowDao().deleteForSheet(sheet.id)
+                    db.sheetDao().delete(sheet)
+                }
+            }
+        }
+    }
+
+    /** "Physics" becomes "Physics copy", then "Physics copy 2" if that is taken too. */
+    private suspend fun copyName(title: String): String {
+        val existing = db.sheetDao().listAll().map { it.title }
+        val base = title + " copy"
+        if (base !in existing) return base
+        var index = 2
+        while ("$base $index" in existing) index++
+        return "$base $index"
     }
 
     /**

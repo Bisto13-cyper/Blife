@@ -56,7 +56,8 @@ class SheetExchangeTest {
 
     @Test
     fun a_file_from_another_version_is_refused_with_its_version_number() {
-        val text = SheetExchange.toBcsv(payload).replaceFirst("${SheetExchange.MAGIC} 1", "${SheetExchange.MAGIC} 99")
+        val text = SheetExchange.toBcsv(payload)
+            .replaceFirst("${SheetExchange.MAGIC} ${SheetExchange.VERSION}", "${SheetExchange.MAGIC} 99")
         val answer = SheetExchange.fromBcsv(text) as SheetExchange.Result.Refused
         assertEquals(SheetExchange.Problem.UNSUPPORTED_VERSION, answer.problem)
         assertEquals(99, answer.version)

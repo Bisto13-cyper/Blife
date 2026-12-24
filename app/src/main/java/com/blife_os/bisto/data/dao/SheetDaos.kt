@@ -3,6 +3,7 @@ package com.blife_os.bisto.data.dao
 import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import com.blife_os.bisto.data.entity.SheetEntity
@@ -66,6 +67,10 @@ interface SheetRowDao {
     @Insert
     suspend fun insert(row: SheetRowEntity): Long
 
+    /** Puts rows back as they were, whether they still exist or were deleted. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun restore(rows: List<SheetRowEntity>)
+
     @Update
     suspend fun update(row: SheetRowEntity)
 
@@ -91,6 +96,9 @@ interface SheetModelDao {
     @Insert
     suspend fun insert(model: SheetModelEntity): Long
 
+    @Update
+    suspend fun update(model: SheetModelEntity)
+
     @Delete
     suspend fun delete(model: SheetModelEntity)
 }
@@ -115,4 +123,12 @@ interface SheetGroupDao {
 
     @Query("UPDATE sheets SET groupId = 0 WHERE groupId = :groupId")
     suspend fun ungroup(groupId: Long)
+
+    /** Moves the sheets of one group into another, used when a group is removed. */
+    @Query("UPDATE sheets SET groupId = :to WHERE groupId = :from")
+    suspend fun moveSheets(from: Long, to: Long)
+
+    /** Moves the groups that sit inside one group up to another, so no branch is lost. */
+    @Query("UPDATE sheet_groups SET parentId = :to WHERE parentId = :from")
+    suspend fun moveChildren(from: Long, to: Long)
 }

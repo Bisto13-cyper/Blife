@@ -56,6 +56,39 @@ class Preferences(context: Context) {
     val ideasBar: StateFlow<List<EditorAction>> = _ideasBar.asStateFlow()
 
     /** The defaults every new page starts from, plus how the pages turn. */
+    // ---------- sheet themes ----------
+    //
+    // Themes belong to Sheets, not to the app: they are saved here by name, and a new table is
+    // built with the default one unless he picks another.
+
+    private val _sheetThemes = MutableStateFlow(
+        com.blife_os.bisto.core.SheetThemes.savedThemes(prefs.getString(KEY_SHEET_THEMES, null))
+    )
+    val sheetThemes: StateFlow<List<com.blife_os.bisto.core.SheetTheme>> = _sheetThemes.asStateFlow()
+
+    private val _sheetTheme = MutableStateFlow(
+        com.blife_os.bisto.core.SheetThemes.decode(prefs.getString(KEY_SHEET_THEME, null))
+    )
+    /** The theme a new table is built with. */
+    val sheetTheme: StateFlow<com.blife_os.bisto.core.SheetTheme> = _sheetTheme.asStateFlow()
+
+    fun setSheetTheme(theme: com.blife_os.bisto.core.SheetTheme) {
+        prefs.edit().putString(KEY_SHEET_THEME, com.blife_os.bisto.core.SheetThemes.encode(theme)).apply()
+        _sheetTheme.value = theme
+    }
+
+    fun saveSheetTheme(theme: com.blife_os.bisto.core.SheetTheme) {
+        val next = com.blife_os.bisto.core.SheetThemes.withSaved(_sheetThemes.value, theme)
+        prefs.edit().putString(KEY_SHEET_THEMES, com.blife_os.bisto.core.SheetThemes.encodeSaved(next)).apply()
+        _sheetThemes.value = next
+    }
+
+    fun deleteSheetTheme(name: String) {
+        val next = com.blife_os.bisto.core.SheetThemes.without(_sheetThemes.value, name)
+        prefs.edit().putString(KEY_SHEET_THEMES, com.blife_os.bisto.core.SheetThemes.encodeSaved(next)).apply()
+        _sheetThemes.value = next
+    }
+
     private val _pageDefaults = MutableStateFlow(readPageDefaults())
     val pageDefaults: StateFlow<com.blife_os.bisto.core.PageDefaults.Document> = _pageDefaults.asStateFlow()
 
@@ -290,5 +323,7 @@ class Preferences(context: Context) {
         const val KEY_PROFILE_AVATAR = "profile_avatar_uri"
         const val KEY_PET = "pet_choice"
         const val KEY_PET_CORNER = "pet_corner"
+    private const val KEY_SHEET_THEMES = "sheet_themes"
+    private const val KEY_SHEET_THEME = "sheet_theme_default"
     }
 }

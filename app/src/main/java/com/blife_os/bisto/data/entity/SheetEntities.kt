@@ -23,6 +23,8 @@ data class SheetEntity(
     val tint: String = "auto",
     /** Which group the sheet sits in, or 0 for no group. */
     val groupId: Long = 0L,
+    /** The four colours this sheet is painted with, or empty to follow the Sheets default. */
+    val themeJson: String = "",
     val note: String = "",
     val position: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
@@ -51,7 +53,13 @@ data class SheetModelEntity(
     val columnsJson: String = "",
     val bandsJson: String = "",
     val restrictScores: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /** What the model is for, in his words. */
+    val description: String = "",
+    /** The special rows the model carries, worked out over the whole table. */
+    val specialRowsJson: String = "",
+    /** The four colours the model starts a table with. */
+    val themeJson: String = ""
 )
 
 /**
@@ -62,6 +70,8 @@ data class SheetModelEntity(
 data class SheetGroupEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val name: String,
+    /** The group this one sits inside, or 0 for a group on the shelf itself. */
+    val parentId: Long = 0L,
     val position: Int = 0,
     val createdAt: Long = System.currentTimeMillis()
 )

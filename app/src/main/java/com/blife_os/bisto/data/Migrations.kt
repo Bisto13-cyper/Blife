@@ -384,9 +384,48 @@ object BlifeMigrations {
         }
     }
 
+
+    /**
+     * 18 -> 19: groups can sit inside other groups.
+     *
+     * Additive only: every group that exists becomes a group on the shelf itself, so the shelf looks
+     * exactly as it did the moment before this ran.
+     */
+    val MIGRATION_18_19 = object : Migration(18, 19) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `sheet_groups` ADD COLUMN `parentId` INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
+
+    /**
+     * 19 -> 20: a sheet can carry its own four colours.
+     *
+     * Additive and empty by default, so every existing sheet keeps the tint it already had.
+     */
+    val MIGRATION_19_20 = object : Migration(19, 20) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `sheets` ADD COLUMN `themeJson` TEXT NOT NULL DEFAULT ''")
+        }
+    }
+
+
+    /**
+     * 20 -> 21: a model says what it is for, and carries its special rows and its colours.
+     *
+     * Additive: every model he saved before today keeps working and simply has none of the three.
+     */
+    val MIGRATION_20_21 = object : Migration(20, 21) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `sheet_models` ADD COLUMN `description` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `sheet_models` ADD COLUMN `specialRowsJson` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `sheet_models` ADD COLUMN `themeJson` TEXT NOT NULL DEFAULT ''")
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
         MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
-        MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18
+        MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21
     )
 }

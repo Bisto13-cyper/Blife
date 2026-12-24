@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 class SheetEditorViewModel(application: Application) : AndroidViewModel(application) {
 
     private val db = (application as BlifeApplication).database
+    private val prefs = (application as BlifeApplication).preferences
 
     private val _sheet = MutableStateFlow<SheetEntity?>(null)
     val sheet: StateFlow<SheetEntity?> = _sheet.asStateFlow()
@@ -139,7 +140,10 @@ class SheetEditorViewModel(application: Application) : AndroidViewModel(applicat
                     type = sheet.type,
                     columnsJson = sheet.columnsJson,
                     bandsJson = sheet.bandsJson,
-                    restrictScores = sheet.restrictScores
+                    restrictScores = sheet.restrictScores,
+                    description = "",
+                    specialRowsJson = "",
+                    themeJson = sheet.themeJson
                 )
             )
             onResult(SheetModels.SaveResult.Saved(trimmed))
@@ -175,6 +179,20 @@ class SheetEditorViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     /** What the table is printed on: auto, black, silver, gold, or his own colour. */
+    /** The named themes he can put on this sheet, and the default a new sheet starts with. */
+    val savedThemes: kotlinx.coroutines.flow.StateFlow<List<com.blife_os.bisto.core.SheetTheme>> =
+        prefs.sheetThemes
+
+    fun saveThemeAs(theme: com.blife_os.bisto.core.SheetTheme) = prefs.saveSheetTheme(theme)
+
+    fun deleteTheme(name: String) = prefs.deleteSheetTheme(name)
+
+    /** The sheet's own four colours. An empty theme puts it back on the Sheets default. */
+    fun setTheme(theme: com.blife_os.bisto.core.SheetTheme) {
+        val sheet = _sheet.value ?: return
+        save(sheet.copy(themeJson = com.blife_os.bisto.core.SheetThemes.encode(theme)))
+    }
+
     fun setTint(tint: String) {
         val sheet = _sheet.value ?: return
         save(sheet.copy(tint = tint))
@@ -275,7 +293,9 @@ class SheetEditorViewModel(application: Application) : AndroidViewModel(applicat
         _rows.value = previous
         _canUndo.value = past.isNotEmpty()
         _canRedo.value = true
-        viewModelScope.launch { previous.forEach { db.sheetRowDao().update(it) } }
+        // restore, not update: a row that was deleted is gone from the table, and an update would
+        // quietly do nothing, which is how an undo after a delete used to lose the row for good.
+        viewModelScope.launch { db.sheetRowDao().restore(previous) }
     }
 
     /** Puts back the change that was taken back. */

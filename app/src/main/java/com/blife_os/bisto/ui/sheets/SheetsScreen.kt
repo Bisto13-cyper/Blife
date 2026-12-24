@@ -83,6 +83,10 @@ fun SheetsScreen(
     val savedModels by viewModel.savedModels.collectAsStateWithLifecycle()
     var creating by remember { mutableStateOf(false) }
     var modelsOpen by remember { mutableStateOf(false) }
+    var deletingGroup by remember { mutableStateOf<com.blife_os.bisto.data.entity.SheetGroupEntity?>(null) }
+    var editingModel by remember { mutableStateOf<com.blife_os.bisto.core.SheetModel?>(null) }
+    val savedThemes by viewModel.sheetThemes.collectAsStateWithLifecycle()
+    val defaultTheme by viewModel.sheetTheme.collectAsStateWithLifecycle()
     var plusOpen by remember { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
     val chosen = remember { androidx.compose.runtime.mutableStateListOf<Long>() }
@@ -95,11 +99,21 @@ fun SheetsScreen(
     var renamingGroup by remember { mutableStateOf<com.blife_os.bisto.data.entity.SheetGroupEntity?>(null) }
     val collapsed = remember { androidx.compose.runtime.mutableStateListOf<Long>() }
     val groups by viewModel.groups.collectAsStateWithLifecycle()
-    val sections = remember(sheets, groups) {
-        com.blife_os.bisto.core.SheetGroups.arrange(
+    var currentGroup by remember { mutableStateOf(0L) }
+    var addingToGroup by remember { mutableStateOf(false) }
+    var confirmingBulkDelete by remember { mutableStateOf(false) }
+    val groupRefs = remember(groups) {
+        groups.map { com.blife_os.bisto.core.GroupRef(it.id, it.name, it.parentId) }
+    }
+    val sections = remember(sheets, groupRefs, currentGroup) {
+        com.blife_os.bisto.core.SheetGroups.level(
             sheets.map { it.id to it.groupId },
-            groups.map { it.id to it.name }
+            groupRefs,
+            currentGroup
         )
+    }
+    val trail = remember(groupRefs, currentGroup) {
+        com.blife_os.bisto.core.SheetGroups.path(groupRefs, currentGroup)
     }
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -172,25 +186,35 @@ fun SheetsScreen(
 
     Scaffold(
         containerColor = Color.Transparent,
-        bottomBar = {
+        topBar = {
             if (selecting) {
+                // The bar sits at the top, where his thumb is not covering the sheets he picked.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.surface)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = stringResource(R.string.sheet_selected, chosen.size),
                         style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.padding(start = 8.dp).weight(1f)
                     )
+                    TextButton(onClick = { addingToGroup = true }, enabled = chosen.isNotEmpty()) {
+                        Text(stringResource(R.string.sheet_add_to_group))
+                    }
                     TextButton(onClick = { bulkOpen = true }, enabled = chosen.isNotEmpty()) {
-                        Text(stringResource(R.string.sheet_apply_settings))
+                        Text("\u2699", style = MaterialTheme.typography.titleMedium)
+                    }
+                    TextButton(onClick = { confirmingBulkDelete = true }, enabled = chosen.isNotEmpty()) {
+                        Text("\u2715", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
+                    }
+                    TextButton(onClick = { viewModel.duplicateMany(chosen.toList()) }, enabled = chosen.isNotEmpty()) {
+                        Text(stringResource(R.string.sheet_copy))
                     }
                     TextButton(onClick = { selecting = false; chosen.clear() }) {
-                        Text(stringResource(R.string.common_cancel))
+                        Text("\u2039", style = MaterialTheme.typography.titleMedium)
                     }
                 }
             }
@@ -262,7 +286,26 @@ fun SheetsScreen(
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
                 )
             }
-            if (sheets.isEmpty()) {
+            if (currentGroup != com.blife_os.bisto.core.SheetGroups.NO_GROUP && trail.isNotEmpty()) {
+                item(key = "trail") {
+                    // The path back up: every step is a tap, so a deep group is never a trap.
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = {
+                            currentGroup = trail.getOrNull(trail.size - 2)?.id
+                                ?: com.blife_os.bisto.core.SheetGroups.NO_GROUP
+                        }) { Text("\u2039 " + stringResource(R.string.sheet_group_up)) }
+                        Text(
+                            text = trail.joinToString(" / ") { it.name },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            if (sheets.isEmpty() && currentGroup == com.blife_os.bisto.core.SheetGroups.NO_GROUP) {
                 item {
                     EmptyState(
                         title = stringResource(R.string.sheet_empty),
@@ -291,16 +334,18 @@ fun SheetsScreen(
                         GroupHeader(
                             title = section.title,
                             count = section.sheetIds.size,
+                            inside = section.childGroupIds.size,
                             collapsed = section.groupId in collapsed,
                             onToggle = {
                                 if (section.groupId in collapsed) collapsed.remove(section.groupId)
                                 else collapsed.add(section.groupId)
                             },
+                            onOpen = { currentGroup = section.groupId },
                             onRename = {
                                 renamingGroup = groups.firstOrNull { it.id == section.groupId }
                             },
                             onDelete = {
-                                groups.firstOrNull { it.id == section.groupId }?.let { viewModel.deleteGroup(it) }
+                                deletingGroup = groups.firstOrNull { it.id == section.groupId }
                             }
                         )
                     }
@@ -332,10 +377,53 @@ fun SheetsScreen(
     if (creating) {
         NewSheetDialog(
             models = models,
+            groups = groupRefs,
+            startGroup = currentGroup,
             onDismiss = { creating = false },
-            onCreate = { title, model ->
-                viewModel.create(title, model.type, model.columns, SheetCodec.encodeBands(model.bands))
+            onCreate = { title, model, chosenGroup ->
+                viewModel.create(
+                    title,
+                    model.type,
+                    model.columns,
+                    SheetCodec.encodeBands(model.bands),
+                    groupId = chosenGroup
+                )
                 creating = false
+            }
+        )
+    }
+
+    if (addingToGroup) {
+        GroupPickerDialog(
+            groups = groupRefs,
+            current = com.blife_os.bisto.core.SheetGroups.NO_GROUP,
+            onDismiss = { addingToGroup = false },
+            onPick = { groupId ->
+                viewModel.moveManyToGroup(chosen.toList(), groupId)
+                addingToGroup = false
+                selecting = false
+                chosen.clear()
+            }
+        )
+    }
+
+    if (confirmingBulkDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmingBulkDelete = false },
+            title = { Text(stringResource(R.string.sheet_delete_many_title, chosen.size)) },
+            text = { Text(stringResource(R.string.sheet_delete_many_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteMany(chosen.toList())
+                    confirmingBulkDelete = false
+                    selecting = false
+                    chosen.clear()
+                }) { Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingBulkDelete = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
             }
         )
     }
@@ -378,7 +466,7 @@ fun SheetsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
-                        when (val result = viewModel.createGroup(groupName)) {
+                        when (val result = viewModel.createGroup(groupName, currentGroup)) {
                             is com.blife_os.bisto.core.SheetGroups.NameResult.Made -> {
                                 namingGroup = false
                                 groupName = ""
@@ -425,18 +513,63 @@ fun SheetsScreen(
     }
 
     if (modelsOpen) {
-        ModalBottomSheet(
-            onDismissRequest = { modelsOpen = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ) {
-            SheetModelsSheet(
+        // The settings live on their own screen now, one section at a time.
+        androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+            SheetSettingsScreen(
                 models = models,
-                answer = answer,
-                onImport = { openFile.launch(arrayOf("text/*", "application/octet-stream")) },
-                onExport = { model -> exporting = model; saveModel.launch("${model.name}.bcsv") },
-                onDelete = { model -> viewModel.deleteModel(model) }
+                groups = groupRefs,
+                savedThemes = savedThemes,
+                defaultTheme = defaultTheme,
+                onTheme = { theme -> viewModel.setDefaultTheme(theme) },
+                onSaveTheme = { theme -> viewModel.saveThemeAs(theme) },
+                onDeleteTheme = { name -> viewModel.deleteTheme(name) },
+                onExportModel = { model -> exporting = model },
+                onDeleteModel = { model -> viewModel.deleteModel(model) },
+                onImport = { openFile.launch(arrayOf("*/*")) },
+                onRenameGroup = { ref -> renamingGroup = groups.firstOrNull { it.id == ref.id } },
+                onDeleteGroup = { ref -> deletingGroup = groups.firstOrNull { it.id == ref.id } },
+                onCreateGroup = { name ->
+                    scope.launch { viewModel.createGroup(name, currentGroup) }
+                },
+                onBack = { modelsOpen = false },
+                onEditModel = { model -> editingModel = model },
+                onNewModel = { editingModel = com.blife_os.bisto.core.SheetModel(
+                    key = "new",
+                    name = "",
+                    type = com.blife_os.bisto.core.SheetType.SIMPLE,
+                    columns = emptyList(),
+                    bands = com.blife_os.bisto.core.SheetMath.defaultBands()
+                ) }
             )
         }
+    }
+
+    editingModel?.let { model ->
+        androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+            ModelEditorScreen(
+                start = model,
+                savedThemes = savedThemes,
+                onSave = { edited -> viewModel.saveModel(edited) { editingModel = null } },
+                onBack = { editingModel = null }
+            )
+        }
+    }
+
+    deletingGroup?.let { group ->
+        AlertDialog(
+            onDismissRequest = { deletingGroup = null },
+            title = { Text(stringResource(R.string.sheet_group_delete_title, group.name)) },
+            text = { Text(stringResource(R.string.sheet_group_delete_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteGroup(group)
+                    deletingGroup = null
+                }) { Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingGroup = null }) { Text(stringResource(R.string.common_cancel)) }
+            }
+        )
     }
 }
 
@@ -533,8 +666,10 @@ private fun groupRefusal(reason: com.blife_os.bisto.core.SheetGroups.Refusal): I
 private fun GroupHeader(
     title: String,
     count: Int,
+    inside: Int = 0,
     collapsed: Boolean,
     onToggle: () -> Unit,
+    onOpen: () -> Unit = {},
     onRename: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -546,21 +681,31 @@ private fun GroupHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
-            modifier = Modifier.weight(1f).clickable(onClick = onToggle),
+            modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // The chevron folds the group where it stands; the name opens it.
             Text(
                 text = if (collapsed) "\u203A" else "\u2304",
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clickable(onClick = onToggle)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
             )
-            Spacer(Modifier.size(8.dp))
-            Text(text = title, style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.size(8.dp))
             Text(
-                text = count.toString(),
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(onClick = onOpen)
+                    .padding(vertical = 4.dp)
+            )
+            Text(
+                text = if (inside > 0) "$count \u00B7 $inside \u25B8" else count.toString(),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.clickable(onClick = onOpen).padding(horizontal = 6.dp)
             )
         }
         Box {
@@ -659,15 +804,83 @@ private fun typeDescription(type: SheetType): String = when (type) {
     SheetType.WEIGHTED -> stringResource(R.string.sheet_type_weighted_desc)
 }
 
+/**
+ * Picking where sheets go: any group at any depth, or none at all. Each row shows its whole path,
+ * because two groups can share a name on different branches.
+ */
+@Composable
+private fun GroupPickerDialog(
+    groups: List<com.blife_os.bisto.core.GroupRef>,
+    current: Long,
+    onDismiss: () -> Unit,
+    onPick: (Long) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.sheet_add_to_group)) },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (current == com.blife_os.bisto.core.SheetGroups.NO_GROUP)
+                                MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surface
+                        )
+                        .clickable { onPick(com.blife_os.bisto.core.SheetGroups.NO_GROUP) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Text(stringResource(R.string.sheet_no_group), style = MaterialTheme.typography.bodyMedium)
+                }
+                groups.sortedBy { it.id }.forEach { group ->
+                    val trail = com.blife_os.bisto.core.SheetGroups.path(groups, group.id)
+                        .joinToString(" / ") { it.name }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (current == group.id) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surface
+                            )
+                            .clickable { onPick(group.id) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Text(text = trail, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+        }
+    )
+}
+
 @Composable
 private fun NewSheetDialog(
     models: List<com.blife_os.bisto.core.SheetModel>,
+    groups: List<com.blife_os.bisto.core.GroupRef> = emptyList(),
+    startGroup: Long = com.blife_os.bisto.core.SheetGroups.NO_GROUP,
     onDismiss: () -> Unit,
-    onCreate: (String, com.blife_os.bisto.core.SheetModel) -> Unit
+    onCreate: (String, com.blife_os.bisto.core.SheetModel, Long) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
     var chosen by remember { mutableStateOf(models.firstOrNull()) }
+    var group by remember { mutableStateOf(startGroup) }
+    var pickingGroup by remember { mutableStateOf(false) }
 
+    if (pickingGroup) {
+        GroupPickerDialog(
+            groups = groups,
+            current = group,
+            onDismiss = { pickingGroup = false },
+            onPick = { picked -> group = picked; pickingGroup = false }
+        )
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.sheet_new)) },
@@ -680,6 +893,27 @@ private fun NewSheetDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (groups.isNotEmpty()) {
+                    Spacer(Modifier.size(10.dp))
+                    Text(
+                        text = stringResource(R.string.sheet_pick_group),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    val here = com.blife_os.bisto.core.SheetGroups.path(groups, group)
+                        .joinToString(" / ") { it.name }
+                        .ifBlank { stringResource(R.string.sheet_no_group) }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .clickable { pickingGroup = true }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Text(text = here, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
                 Spacer(Modifier.size(12.dp))
                 Text(
                     text = stringResource(R.string.sheet_pick_model),
@@ -720,7 +954,7 @@ private fun NewSheetDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { chosen?.let { onCreate(title, it) } },
+                onClick = { chosen?.let { onCreate(title, it, group) } },
                 enabled = title.isNotBlank() && chosen != null
             ) { Text(stringResource(R.string.sheet_create)) }
         },

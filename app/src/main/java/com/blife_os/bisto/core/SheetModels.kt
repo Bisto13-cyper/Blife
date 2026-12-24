@@ -18,13 +18,24 @@ data class SheetModel(
     /** True for the three the app ships with; those cannot be deleted. */
     val builtIn: Boolean = false,
     /** The database row, when this model is one he saved. */
-    val id: Long = 0L
+    val id: Long = 0L,
+    /** What the model is for, in his words. */
+    val description: String = "",
+    /** The special rows the model carries. */
+    val specialRows: List<SpecialRow> = emptyList(),
+    /** The four colours a table built from this model starts with. */
+    val theme: SheetTheme = SheetTheme()
 )
 
 object SheetModels {
 
-    /** How many columns a shape can carry. A grid wider than this stops being readable on a phone. */
-    const val MAX_COLUMNS = 8
+    /**
+     * How many columns a shape can carry.
+     *
+     * Wide enough that a real timetable or a marks sheet fits, and still a limit: the grid scrolls
+     * sideways, so a table wider than the screen is usable rather than squeezed.
+     */
+    const val MAX_COLUMNS = 20
 
     fun builtIns(
         subject: String,

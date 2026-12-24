@@ -1,5 +1,8 @@
 package com.blife_os.bisto.ui.sheets
 
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,6 +42,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -137,13 +143,24 @@ fun SheetEditorScreen(
         else SheetMath.total(rows.map { row -> SheetMath.parseNumber(cellText(row, numbers.firstOrNull() ?: -1)) })
     }
     val groups by viewModel.groups.collectAsStateWithLifecycle()
+    val savedThemes by viewModel.savedThemes.collectAsStateWithLifecycle()
     val canUndo by viewModel.canUndo.collectAsStateWithLifecycle()
     val canRedo by viewModel.canRedo.collectAsStateWithLifecycle()
     val hScroll = rememberScrollState()
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val snackbarHost = remember { androidx.compose.material3.SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    var dragRow by remember { mutableStateOf<Int?>(null) }
+    var dragAccum by remember { mutableStateOf(0f) }
+    var revealedRow by remember { mutableStateOf<Long?>(null) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
     val themeGround = MaterialTheme.colorScheme.background.toArgb().toLong() and 0xFFFFFFFFL
     val themeInk = MaterialTheme.colorScheme.onBackground.toArgb().toLong() and 0xFFFFFFFFL
-    val skin = remember(current?.tint, themeGround, themeInk) {
-        com.blife_os.bisto.core.SheetTints.skin(current?.tint, themeGround, themeInk)
+    val sheetTheme = remember(current?.themeJson) {
+        com.blife_os.bisto.core.SheetThemes.decode(current?.themeJson)
+    }
+    val skin = remember(current?.tint, current?.themeJson, themeGround, themeInk) {
+        com.blife_os.bisto.core.SheetTints.skinFor(sheetTheme, current?.tint, themeGround, themeInk)
     }
     val skinInk = Color(skin.ink)
     val exportContext = androidx.compose.ui.platform.LocalContext.current
@@ -175,6 +192,7 @@ fun SheetEditorScreen(
     }
 
     Scaffold(
+        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHost) },
         topBar = {
             BlifeTopBar(
                 title = current?.title?.ifBlank { stringResource(R.string.sheets_title) }
@@ -300,7 +318,7 @@ fun SheetEditorScreen(
             } else {
                 rows.filter { row -> SheetCodec.decodeStrings(row.cellsJson).any { it.contains(searchQuery, ignoreCase = true) } }
             }
-            LazyColumn(modifier = Modifier.weight(1f)) {
+            LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
                 itemsIndexed(items = shown, key = { _, row -> row.id }) { index, row ->
                     val cells = SheetCodec.decodeStrings(row.cellsJson)
                     val percent = if (percentIndex >= 0) {
@@ -314,6 +332,10 @@ fun SheetEditorScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .background(
+                                if (dragRow == index) MaterialTheme.colorScheme.primaryContainer
+                                else Color.Transparent
+                            )
                             .height(ROW_HEIGHT)
                             .background(tint ?: Color.Transparent)
                     ) {
@@ -361,9 +383,47 @@ fun SheetEditorScreen(
                             }
                         }
                         RowHandle(
-                            onDelete = { viewModel.deleteRow(row.id) },
-                            onUp = { if (index > 0) viewModel.moveRow(index, index - 1) },
-                            onDown = { if (index < rows.size - 1) viewModel.moveRow(index, index + 1) }
+                            dragging = dragRow == index,
+                            revealed = revealedRow == row.id,
+                            onReveal = { revealedRow = if (revealedRow == row.id) null else row.id },
+                            onDragStart = { dragRow = index; dragAccum = 0f; revealedRow = null },
+                            onDrag = { dy ->
+                                val from = dragRow ?: return@RowHandle
+                                dragAccum += dy
+                                val rowHeightPx = with(density) { ROW_HEIGHT.toPx() }
+                                val steps = com.blife_os.bisto.core.SheetGrid.steps(dragAccum, rowHeightPx)
+                                if (steps != 0) {
+                                    val to = (from + steps).coerceIn(0, shown.lastIndex)
+                                    if (to != from) {
+                                        viewModel.moveRow(from, to)
+                                        dragRow = to
+                                    }
+                                    dragAccum = 0f
+                                } else if (dragAccum > rowHeightPx || dragAccum < -rowHeightPx) {
+                                    // Dragging past the edge of the list scrolls it, so a row can be
+                                    // taken further than the screen shows.
+                                    scope.launch {
+                                        listState.scrollBy(if (dragAccum > 0) rowHeightPx else -rowHeightPx)
+                                    }
+                                    dragAccum = 0f
+                                }
+                            },
+                            onDragEnd = { dragRow = null; dragAccum = 0f },
+                            onDelete = {
+                                val number = index + 1
+                                viewModel.deleteRow(row.id)
+                                revealedRow = null
+                                scope.launch {
+                                    val answer = snackbarHost.showSnackbar(
+                                        message = exportContext.getString(R.string.sheet_row_deleted, number),
+                                        actionLabel = exportContext.getString(R.string.sheet_row_undo),
+                                        withDismissAction = true
+                                    )
+                                    if (answer == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                                        viewModel.undo()
+                                    }
+                                }
+                            }
                         )
                     }
                 }
@@ -479,6 +539,10 @@ fun SheetEditorScreen(
             onGroup = viewModel::setGroup,
             onDelete = { settingsOpen = false; viewModel.deleteSheet(onDone = onBack) },
             onSaveAsModel = { name, done -> viewModel.saveAsModel(name, done) },
+            savedThemes = savedThemes,
+            onTheme = { theme -> viewModel.setTheme(theme) },
+            onSaveTheme = { theme -> viewModel.saveThemeAs(theme) },
+            onDeleteTheme = { name -> viewModel.deleteTheme(name) },
             onExport = { kind ->
                 exporting = kind
                 val name = current?.title?.ifBlank { "sheet" } ?: "sheet"
@@ -839,29 +903,57 @@ private fun ComputedCell(text: String, width: Dp, color: Color, line: Color) {
  * and the row is moved by dragging its number, so a slip cannot wipe a row he meant to keep.
  */
 @Composable
-private fun RowHandle(onDelete: () -> Unit, onUp: () -> Unit, onDown: () -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    Box(modifier = Modifier.width(ROW_ACTION_WIDTH), contentAlignment = Alignment.Center) {
-        IconButton(onClick = { menu = true }) {
-            Text(
-                text = "\u22EE\u22EE",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            androidx.compose.material3.DropdownMenuItem(
-                text = { Text(stringResource(R.string.sheet_row_up)) },
-                onClick = { menu = false; onUp() }
-            )
-            androidx.compose.material3.DropdownMenuItem(
-                text = { Text(stringResource(R.string.sheet_row_down)) },
-                onClick = { menu = false; onDown() }
-            )
-            androidx.compose.material3.DropdownMenuItem(
-                text = { Text(stringResource(R.string.common_delete)) },
-                onClick = { menu = false; onDelete() }
-            )
+private fun RowHandle(
+    dragging: Boolean,
+    revealed: Boolean,
+    onReveal: () -> Unit,
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Row(
+        modifier = Modifier.width(ROW_ACTION_WIDTH),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        if (revealed) {
+            // A double tap is what shows the delete, so a slip while dragging cannot wipe a row.
+            IconButton(onClick = onDelete) {
+                Text(
+                    text = "\u2715",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(ROW_ACTION_WIDTH)
+                    .pointerInput(Unit) {
+                        detectTapGestures(onDoubleTap = { onReveal() })
+                    }
+                    .pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragStart = { onDragStart() },
+                            onDragEnd = { onDragEnd() },
+                            onDragCancel = { onDragEnd() }
+                        ) { change: androidx.compose.ui.input.pointer.PointerInputChange,
+                            amount: androidx.compose.ui.geometry.Offset ->
+                            change.consume()
+                            onDrag(amount.y)
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "\u2261",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (dragging) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -910,7 +1002,11 @@ private fun SheetSettingsDialog(
     onGroup: (Long) -> Unit,
     onDelete: () -> Unit,
     onSaveAsModel: (String, (com.blife_os.bisto.core.SheetModels.SaveResult) -> Unit) -> Unit,
-    onExport: (com.blife_os.bisto.core.SheetExchange.Kind) -> Unit
+    onExport: (com.blife_os.bisto.core.SheetExchange.Kind) -> Unit,
+    savedThemes: List<com.blife_os.bisto.core.SheetTheme> = emptyList(),
+    onTheme: (com.blife_os.bisto.core.SheetTheme) -> Unit = {},
+    onSaveTheme: (com.blife_os.bisto.core.SheetTheme) -> Unit = {},
+    onDeleteTheme: (String) -> Unit = {}
 ) {
     val pickCover = rememberImagePicker { uri -> onCover(uri) }
     var confirmingDelete by remember { mutableStateOf(false) }
@@ -929,6 +1025,19 @@ private fun SheetSettingsDialog(
                     label = { Text(stringResource(R.string.sheet_title_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.size(10.dp))
+                Text(
+                    text = stringResource(R.string.sheet_theme_title),
+                    style = MaterialTheme.typography.labelLarge
+                )
+                SheetThemeEditor(
+                    theme = com.blife_os.bisto.core.SheetThemes.decode(sheet.themeJson),
+                    saved = savedThemes,
+                    onTheme = onTheme,
+                    onSaveAs = { name -> onSaveTheme(com.blife_os.bisto.core.SheetThemes.decode(sheet.themeJson).copy(name = name)) },
+                    onApplySaved = onTheme,
+                    onDeleteSaved = onDeleteTheme
                 )
                 Spacer(Modifier.size(8.dp))
                 OutlinedTextField(

@@ -23,13 +23,19 @@ data class SheetPayload(
     val rows: List<List<String>>,
     val note: String = "",
     /** "sheet" for a table, "model" for a shape that belongs in the model list. */
-    val kind: String = SheetExchange.KIND_SHEET
+    val kind: String = SheetExchange.KIND_SHEET,
+    /** A model's own description, so a shape says what it is for. */
+    val description: String = "",
+    val specialRows: List<SpecialRow> = emptyList(),
+    val theme: SheetTheme = SheetTheme()
 )
 
 object SheetExchange {
 
     const val MAGIC = "#BLIFE-BCSV"
-    const val VERSION = 1
+    const val VERSION = 2
+    /** Files from before version 2 are still read: they simply carry less. */
+    val READABLE = 1..VERSION
     const val KIND_SHEET = "sheet"
     const val KIND_MODEL = "model"
 
@@ -130,20 +136,20 @@ object SheetExchange {
     // ---------- BCSV ----------
 
     fun toBcsv(payload: SheetPayload): String {
+        // The columns are written with everything they carry - kind, rule, choices, formula, word
+        // rules - because a model that loses its conditions is not a model.
+        val columns = runCatching {
+            MiniJson.parse(SheetCodec.encodeColumns(payload.columns))
+        }.getOrDefault(JsonValue.Arr(emptyList()))
         val body = MiniJson.obj(
+            "schemaVersion" to MiniJson.num(VERSION),
             "title" to MiniJson.str(payload.title),
+            "description" to MiniJson.str(payload.description),
             "note" to MiniJson.str(payload.note),
             "kind" to MiniJson.str(payload.kind),
             "type" to MiniJson.str(payload.type.name),
             "restrict" to JsonValue.Bool(payload.restrictScores),
-            "columns" to MiniJson.arr(
-                payload.columns.map { column ->
-                    MiniJson.obj(
-                        "name" to MiniJson.str(column.name),
-                        "kind" to MiniJson.str(column.kind.name)
-                    )
-                }
-            ),
+            "columns" to columns,
             "bands" to MiniJson.arr(
                 payload.bands.map { band ->
                     MiniJson.obj(
@@ -151,6 +157,16 @@ object SheetExchange {
                         "color" to MiniJson.str(band.color.name)
                     )
                 }
+            ),
+            "specialRows" to runCatching {
+                MiniJson.parse(SpecialRows.encode(payload.specialRows))
+            }.getOrDefault(JsonValue.Arr(emptyList())),
+            "theme" to MiniJson.obj(
+                "name" to MiniJson.str(payload.theme.name),
+                "ground" to MiniJson.str(payload.theme.ground),
+                "ink" to MiniJson.str(payload.theme.ink),
+                "header" to MiniJson.str(payload.theme.header),
+                "computed" to MiniJson.str(payload.theme.computed)
             ),
             "rows" to MiniJson.arr(payload.rows.map { row -> MiniJson.arr(row.map { MiniJson.str(it) }) })
         )
@@ -165,7 +181,7 @@ object SheetExchange {
         val header = trimmed.substring(0, firstBreak).trim()
         val version = header.removePrefix(MAGIC).trim().toIntOrNull()
             ?: return Result.Refused(Problem.UNREADABLE)
-        if (version != VERSION) return Result.Refused(Problem.UNSUPPORTED_VERSION, version)
+        if (version !in READABLE) return Result.Refused(Problem.UNSUPPORTED_VERSION, version)
 
         val body = trimmed.substring(firstBreak + 1)
         val parsed = runCatching { MiniJson.parse(body) }.getOrNull() as? JsonValue.Obj
@@ -191,8 +207,23 @@ object SheetExchange {
                 restrictScores = (parsed.values["restrict"] as? JsonValue.Bool)?.value ?: false,
                 rows = rows,
                 note = (parsed.values["note"] as? JsonValue.Str)?.value.orEmpty(),
-                kind = (parsed.values["kind"] as? JsonValue.Str)?.value
-                    ?.takeIf { it == KIND_MODEL || it == KIND_SHEET } ?: KIND_SHEET
+                // Both keys are accepted: a file written elsewhere may say "type" where this app
+                // writes "kind", and refusing it over a word would be silly.
+                kind = ((parsed.values["kind"] ?: parsed.values["type"]) as? JsonValue.Str)?.value
+                    ?.takeIf { it == KIND_MODEL || it == KIND_SHEET } ?: KIND_SHEET,
+                description = (parsed.values["description"] as? JsonValue.Str)?.value.orEmpty(),
+                specialRows = SpecialRows.decode(
+                    MiniJson.write(parsed.values["specialRows"] ?: JsonValue.Arr(emptyList()))
+                ),
+                theme = (parsed.values["theme"] as? JsonValue.Obj)?.let { theme ->
+                    SheetTheme(
+                        name = (theme.values["name"] as? JsonValue.Str)?.value.orEmpty(),
+                        ground = (theme.values["ground"] as? JsonValue.Str)?.value.orEmpty(),
+                        ink = (theme.values["ink"] as? JsonValue.Str)?.value.orEmpty(),
+                        header = (theme.values["header"] as? JsonValue.Str)?.value.orEmpty(),
+                        computed = (theme.values["computed"] as? JsonValue.Str)?.value.orEmpty()
+                    )
+                } ?: SheetTheme()
             )
         )
     }
