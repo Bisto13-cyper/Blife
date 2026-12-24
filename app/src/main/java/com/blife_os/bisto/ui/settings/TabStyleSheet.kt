@@ -112,9 +112,13 @@ internal fun actionLabel(action: EditorAction): Int = when (action) {
     EditorAction.HIGHLIGHT -> R.string.action_highlight
     EditorAction.BOLD -> R.string.action_bold
     EditorAction.ITALIC -> R.string.action_italic
+    EditorAction.STRIKE -> R.string.action_strike
     EditorAction.LINK -> R.string.action_link
     EditorAction.DIVIDER -> R.string.action_divider
     EditorAction.TABLE -> R.string.action_table
+    EditorAction.TOGGLE -> R.string.action_toggle
+    EditorAction.BLOCK -> R.string.action_block
+    EditorAction.IMAGE -> R.string.action_image
     EditorAction.PREV -> R.string.action_prev
     EditorAction.NEXT -> R.string.action_next
     EditorAction.ADD -> R.string.action_add

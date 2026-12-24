@@ -40,9 +40,13 @@ fun EditorToolbar(
     onHighlight: () -> Unit,
     onBold: () -> Unit,
     onItalic: () -> Unit,
+    onStrike: () -> Unit,
     onLink: () -> Unit,
     onDivider: () -> Unit,
     onTable: () -> Unit,
+    onToggle: () -> Unit,
+    onBlock: () -> Unit,
+    onImage: () -> Unit,
     pageLabel: String,
     onPrevPage: () -> Unit,
     onNextPage: () -> Unit,
@@ -75,9 +79,18 @@ fun EditorToolbar(
                 com.blife_os.bisto.core.EditorAction.HIGHLIGHT -> ToolButton(action.glyph, onHighlight)
                 com.blife_os.bisto.core.EditorAction.BOLD -> ToolButton(action.glyph, onBold, weight = FontWeight.Bold)
                 com.blife_os.bisto.core.EditorAction.ITALIC -> ToolButton(action.glyph, onItalic, weight = FontWeight.Normal)
+                com.blife_os.bisto.core.EditorAction.STRIKE -> ToolButton(
+                    action.glyph,
+                    onStrike,
+                    weight = FontWeight.SemiBold,
+                    decoration = androidx.compose.ui.text.style.TextDecoration.LineThrough
+                )
                 com.blife_os.bisto.core.EditorAction.LINK -> ToolButton(action.glyph, onLink)
                 com.blife_os.bisto.core.EditorAction.DIVIDER -> ToolButton(action.glyph, onDivider)
                 com.blife_os.bisto.core.EditorAction.TABLE -> ToolButton(action.glyph, onTable)
+                com.blife_os.bisto.core.EditorAction.TOGGLE -> ToolButton(action.glyph, onToggle)
+                com.blife_os.bisto.core.EditorAction.BLOCK -> ToolButton(action.glyph, onBlock)
+                com.blife_os.bisto.core.EditorAction.IMAGE -> ToolButton(action.glyph, onImage)
                 com.blife_os.bisto.core.EditorAction.PREV -> {
                     ToolButton(action.glyph, onPrevPage)
                     Text(
@@ -105,14 +118,16 @@ private fun ToolButton(
     onClick: () -> Unit,
     tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
     weight: FontWeight = FontWeight.SemiBold,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    decoration: androidx.compose.ui.text.style.TextDecoration? = null
 ) {
     TextButton(onClick = onClick, enabled = enabled) {
         Text(
             text = label,
             color = if (enabled) tint else tint.copy(alpha = 0.35f),
             fontSize = 15.sp,
-            fontWeight = weight
+            fontWeight = weight,
+            textDecoration = decoration
         )
     }
 }

@@ -55,6 +55,45 @@ class Preferences(context: Context) {
     )
     val ideasBar: StateFlow<List<EditorAction>> = _ideasBar.asStateFlow()
 
+    /** The defaults every new page starts from, plus how the pages turn. */
+    private val _pageDefaults = MutableStateFlow(readPageDefaults())
+    val pageDefaults: StateFlow<com.blife_os.bisto.core.PageDefaults.Document> = _pageDefaults.asStateFlow()
+
+    fun updatePageDefaults(block: (com.blife_os.bisto.core.PageDefaults.Document) -> com.blife_os.bisto.core.PageDefaults.Document) {
+        val next = block(_pageDefaults.value)
+        prefs.edit()
+            .putString(KEY_PAGE_PAPER, next.look.paper)
+            .putString(KEY_PAGE_BACKGROUND, next.look.background.orEmpty())
+            .putString(KEY_PAGE_INK, next.look.ink)
+            .putFloat(KEY_PAGE_SIZE, next.look.fontSp)
+            .putString(KEY_PAGE_FONT, next.look.font)
+            .putString(KEY_PAGE_NAV, next.nav.name)
+            .putString(KEY_PAGE_SEPARATOR, next.separator.name)
+            .apply()
+        _pageDefaults.value = next
+    }
+
+    private fun readPageDefaults(): com.blife_os.bisto.core.PageDefaults.Document {
+        val look = com.blife_os.bisto.core.PageLook(
+            paper = prefs.getString(KEY_PAGE_PAPER, null) ?: com.blife_os.bisto.core.PaperStyle.RULED.key,
+            background = prefs.getString(KEY_PAGE_BACKGROUND, null)?.takeIf { it.isNotBlank() },
+            ink = prefs.getString(KEY_PAGE_INK, null) ?: "auto",
+            fontSp = prefs.getFloat(KEY_PAGE_SIZE, 16f).takeIf { it.isFinite() && it > 0f } ?: 16f,
+            font = prefs.getString(KEY_PAGE_FONT, null) ?: "sans"
+        )
+        val nav = runCatching {
+            com.blife_os.bisto.core.PageNav.valueOf(
+                prefs.getString(KEY_PAGE_NAV, com.blife_os.bisto.core.PageNav.HORIZONTAL.name)!!
+            )
+        }.getOrDefault(com.blife_os.bisto.core.PageNav.HORIZONTAL)
+        val separator = runCatching {
+            com.blife_os.bisto.core.PageSeparator.valueOf(
+                prefs.getString(KEY_PAGE_SEPARATOR, com.blife_os.bisto.core.PageSeparator.VERTICAL.name)!!
+            )
+        }.getOrDefault(com.blife_os.bisto.core.PageSeparator.VERTICAL)
+        return com.blife_os.bisto.core.PageDefaults.Document(look = look, nav = nav, separator = separator)
+    }
+
     private val _notesPage = MutableStateFlow(readPage(KEY_NOTES_PAGE, PageStyle()))
     val notesPage: StateFlow<PageStyle> = _notesPage.asStateFlow()
 
@@ -230,6 +269,13 @@ class Preferences(context: Context) {
         const val KEY_THEME_SLOTS = "theme_slots"
         const val KEY_THEME_PINNED_MODE = "theme_pinned_mode"
         const val KEY_THEME_PINNED_ACCENT = "theme_pinned_accent"
+        const val KEY_PAGE_PAPER = "page_default_paper"
+        const val KEY_PAGE_BACKGROUND = "page_default_background"
+        const val KEY_PAGE_INK = "page_default_ink"
+        const val KEY_PAGE_SIZE = "page_default_size"
+        const val KEY_PAGE_FONT = "page_default_font"
+        const val KEY_PAGE_NAV = "page_nav"
+        const val KEY_PAGE_SEPARATOR = "page_separator"
         const val KEY_NOTES_BAR = "notes_bar"
         const val KEY_IDEAS_BAR = "ideas_bar"
         const val KEY_NOTES_PAGE = "notes_page"

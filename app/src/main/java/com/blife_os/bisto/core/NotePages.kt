@@ -72,4 +72,41 @@ object NotePages {
         val caret = insertAt + block.length
         return TextEdit(next, caret, caret)
     }
+
+    /**
+     * The pages held in a one-string document, with the marker lines themselves removed and every
+     * other character kept. This is what turns an existing note into real pages during the
+     * migration, so nothing he wrote is lost and no empty page is invented.
+     */
+    fun split(text: String): List<String> {
+        if (text.isEmpty()) return listOf("")
+        val pages = mutableListOf<String>()
+        val current = StringBuilder()
+        var index = 0
+        while (index <= text.length) {
+            val newline = text.indexOf('\n', index)
+            val end = if (newline < 0) text.length else newline
+            val line = text.substring(index, end)
+            if (isBreak(line)) {
+                pages += current.toString()
+                current.setLength(0)
+            } else {
+                current.append(line)
+                if (newline >= 0) current.append('\n')
+            }
+            if (newline < 0) break
+            index = newline + 1
+        }
+        pages += current.toString()
+        // A trailing newline before the next marker belongs to the page boundary, not to the text.
+        val cleaned = pages.map { it.removeSuffix("\n") }
+        // A document that ends on a marker has nothing after it: that is not a second blank page,
+        // it is the end of the last one, so it is dropped instead of inventing an empty page.
+        val trimmed = if (cleaned.size > 1 && cleaned.last().isEmpty()) cleaned.dropLast(1) else cleaned
+        return trimmed.ifEmpty { listOf("") }
+    }
+
+    /** The one-string form of [pages], which is what the migration writes back and search reads. */
+    fun join(pages: List<String>): String =
+        pages.joinToString("\n" + MARKER + "\n")
 }

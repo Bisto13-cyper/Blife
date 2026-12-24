@@ -2,6 +2,8 @@ package com.blife_os.bisto.data
 
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.blife_os.bisto.core.BlockSplit
+import com.blife_os.bisto.core.NotePages
 
 /**
  * Schema history. Version 1 is the first release, so there is nothing to migrate yet.
@@ -288,9 +290,103 @@ object BlifeMigrations {
         }
     }
 
+    /**
+     * 16 -> 17: pages become real rows with their own identity and their own appearance.
+     *
+     * Additive only: one new table, and a backfill that reads the existing notes and ideas and
+     * writes their pages into it. Nothing existing is altered or removed, so a note written in an
+     * older build opens with the same words in the same order; the marker lines that used to stand
+     * for page breaks are the only thing that does not come across, because they were never text.
+     */
+    val MIGRATION_16_17 = object : Migration(16, 17) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `note_pages` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`ownerId` INTEGER NOT NULL, " +
+                    "`ownerKind` TEXT NOT NULL, " +
+                    "`position` INTEGER NOT NULL DEFAULT 0, " +
+                    "`text` TEXT NOT NULL, " +
+                    "`paper` TEXT, `background` TEXT, `ink` TEXT, `fontSp` REAL, `font` TEXT)"
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_note_pages_ownerId` ON `note_pages` (`ownerId`)")
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_note_pages_ownerId_position` " +
+                    "ON `note_pages` (`ownerId`, `position`)"
+            )
+
+            fun backfill(table: String, column: String, kind: String) {
+                db.query("SELECT `id`, `$column` FROM `$table` ORDER BY `id` ASC").use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val ownerId = cursor.getLong(0)
+                        val body = if (cursor.isNull(1)) "" else cursor.getString(1)
+                        NotePages.split(body).forEachIndexed { index, text ->
+                            db.execSQL(
+                                "INSERT INTO `note_pages` (`ownerId`, `ownerKind`, `position`, `text`) " +
+                                    "VALUES (?, ?, ?, ?)",
+                                arrayOf(ownerId, kind, index, text)
+                            )
+                        }
+                    }
+                }
+            }
+            backfill("notes", "bodyMarkdown", "note")
+            backfill("ideas", "notes", "idea")
+        }
+    }
+
+
+    /**
+     * 17 -> 18: every page becomes a list of blocks that each have their own identity.
+     *
+     * The page's text is not touched and not replaced: it stays the derived copy that search,
+     * export and the lists read. The blocks are cut out of it with the same splitter the editor
+     * uses, which keeps every character - joining the blocks back in order gives the page exactly
+     * as it was before this migration ran.
+     */
+    val MIGRATION_17_18 = object : Migration(17, 18) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `note_blocks` (" +
+                    "`id` TEXT NOT NULL, " +
+                    "`pageId` INTEGER NOT NULL, " +
+                    "`position` INTEGER NOT NULL, " +
+                    "`kind` TEXT NOT NULL, " +
+                    "`content` TEXT NOT NULL, " +
+                    "`data` TEXT NOT NULL DEFAULT '', " +
+                    "PRIMARY KEY(`id`))"
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_note_blocks_pageId` ON `note_blocks` (`pageId`)")
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_note_blocks_pageId_position` " +
+                    "ON `note_blocks` (`pageId`, `position`)"
+            )
+
+            db.query("SELECT `id`, `text` FROM `note_pages` ORDER BY `id` ASC").use { cursor ->
+                while (cursor.moveToNext()) {
+                    val pageId = cursor.getLong(0)
+                    val body = if (cursor.isNull(1)) "" else cursor.getString(1)
+                    BlockSplit.split(body).forEachIndexed { index, seed ->
+                        db.execSQL(
+                            "INSERT INTO `note_blocks` (`id`, `pageId`, `position`, `kind`, `content`, `data`) " +
+                                "VALUES (?, ?, ?, ?, ?, '')",
+                            arrayOf(
+                                java.util.UUID.randomUUID().toString(),
+                                pageId,
+                                index,
+                                seed.kind.name,
+                                seed.content
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
         MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
-        MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16
+        MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18
     )
 }

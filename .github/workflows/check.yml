@@ -92,6 +92,8 @@ jobs:
         with:
           name: unit-test-report-${{ github.run_id }}
           path: |
+            # Glob patterns are written bare on purpose: quotes would become part of the
+            # pattern, match nothing, and turn a good build into a failed upload.
             **/app/build/reports/tests/testDebugUnitTest
             **/app/build/test-results/testDebugUnitTest
           if-no-files-found: warn

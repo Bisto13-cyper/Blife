@@ -74,6 +74,7 @@ fun InkPaletteRow(
 fun paperLabel(style: PaperStyle): Int = when (style) {
     PaperStyle.BLANK -> R.string.paper_blank
     PaperStyle.RULED -> R.string.paper_ruled
+    PaperStyle.WIDE_RULED -> R.string.paper_wide_ruled
     PaperStyle.GRID -> R.string.paper_grid
     PaperStyle.DOTS -> R.string.paper_dots
 }

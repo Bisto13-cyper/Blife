@@ -30,6 +30,14 @@ fun PagePaper(
                     y += step
                 }
             }
+            PaperStyle.WIDE_RULED -> {
+                val wide = step * 1.6f
+                var y = wide
+                while (y < size.height) {
+                    drawLine(colour, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+                    y += wide
+                }
+            }
             PaperStyle.GRID -> {
                 var y = step
                 while (y < size.height) {

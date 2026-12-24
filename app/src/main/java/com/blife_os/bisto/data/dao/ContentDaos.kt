@@ -160,6 +160,9 @@ interface IdeaDao {
     @Query("SELECT * FROM ideas ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<IdeaEntity>>
 
+    @Query("SELECT * FROM ideas WHERE id = :id")
+    suspend fun byId(id: Long): IdeaEntity?
+
     @Query("SELECT * FROM ideas ORDER BY id ASC")
     suspend fun listAll(): List<IdeaEntity>
 

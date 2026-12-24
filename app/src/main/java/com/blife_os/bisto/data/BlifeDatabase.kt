@@ -32,6 +32,10 @@ import com.blife_os.bisto.data.dao.ProjectMemberDao
 import com.blife_os.bisto.data.dao.ProjectStepDao
 import com.blife_os.bisto.data.dao.QuickNoteDao
 import com.blife_os.bisto.data.dao.RecurrenceRuleDao
+import com.blife_os.bisto.data.dao.NoteBlockDao
+import com.blife_os.bisto.data.dao.NotePageDao
+import com.blife_os.bisto.data.entity.NoteBlockEntity
+import com.blife_os.bisto.data.entity.NotePageEntity
 import com.blife_os.bisto.data.dao.SheetDao
 import com.blife_os.bisto.data.dao.SheetGroupDao
 import com.blife_os.bisto.data.dao.SheetModelDao
@@ -105,6 +109,8 @@ import com.blife_os.bisto.data.entity.VaultEntryEntity
         SheetRowEntity::class,
         SheetModelEntity::class,
         SheetGroupEntity::class,
+        NotePageEntity::class,
+        NoteBlockEntity::class,
         ProjectMemberEntity::class,
         PersonEntity::class,
         ProjectStepEntity::class,
@@ -118,7 +124,7 @@ import com.blife_os.bisto.data.entity.VaultEntryEntity
         RoadmapBlockEntity::class,
         RoadmapItemEntity::class
     ],
-    version = 16,
+    version = 18,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -161,6 +167,10 @@ abstract class BlifeDatabase : RoomDatabase() {
     abstract fun sheetModelDao(): SheetModelDao
 
     abstract fun sheetGroupDao(): SheetGroupDao
+
+    abstract fun notePageDao(): NotePageDao
+
+    abstract fun noteBlockDao(): NoteBlockDao
 
     companion object {
         const val NAME = "blife.db"

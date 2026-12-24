@@ -10,7 +10,7 @@ package com.blife_os.bisto.core
  */
 enum class LineKind { HEADING1, HEADING2, HEADING3, BULLET, NUMBERED, CHECK_OPEN, CHECK_DONE, QUOTE, CODE, DIVIDER, TABLE, TEXT }
 
-enum class SpanKind { BOLD, ITALIC, CODE, HIGHLIGHT, LINK, INK }
+enum class SpanKind { BOLD, ITALIC, STRIKE, CODE, HIGHLIGHT, LINK, INK }
 
 /** One styled stretch, in the coordinates of the text as stored. */
 data class TextSpan(
@@ -105,13 +105,58 @@ object RichText {
             visible.append(ch)
         }
 
+        // A closed toggle hides its body: those lines take no room on screen, but their offsets
+        // still map into the text so the caret can never land in the wrong place.
+        val collapsedBody = mutableSetOf<Int>()
+        run {
+            val allLines = source.split("\n")
+            var lineNumber = 0
+            for (line in allLines) {
+                val header = com.blife_os.bisto.core.Toggles.header(line)
+                if (header != null && header.first) {
+                    var next = lineNumber + 1
+                    while (next < allLines.size && allLines[next].trimStart().startsWith(">")) {
+                        collapsedBody += next
+                        next++
+                    }
+                }
+                lineNumber++
+            }
+        }
+
         var lineStart = 0
         var i = 0
+        var lineNumber = 0
         while (lineStart <= source.length) {
             val newline = source.indexOf('\n', lineStart)
             val lineEnd = if (newline < 0) source.length else newline
             val line = source.substring(lineStart, lineEnd)
             val lineVisibleStart = visible.length
+            if (lineNumber in collapsedBody) {
+                for (k in 0..line.length) origToVisible[lineStart + k] = visible.length
+                lineNumber++
+                val nextStart = lineStart + line.length + 1
+                if (nextStart > source.length) break
+                lineStart = nextStart
+                continue
+            }
+            val toggle = com.blife_os.bisto.core.Toggles.header(line)
+            if (toggle != null) {
+                val (collapsed, title) = toggle
+                val headerLine = line
+                for (k in 0 until headerLine.length) origToVisible[lineStart + k] = visible.length
+                put(if (collapsed) '\u25B8' else '\u25BE', lineStart)
+                put(' ', lineStart)
+                val titleStart = visible.length
+                title.forEach { ch -> put(ch, lineStart) }
+                lines += LineInfo(lineVisibleStart, visible.length, LineKind.TEXT)
+                spans += TextSpan(titleStart, visible.length, SpanKind.BOLD)
+                lineNumber++
+                val nextStart = lineStart + line.length + 1
+                if (nextStart > source.length) break
+                lineStart = nextStart
+                continue
+            }
             val prefix = prefixOf(line)
             var index = 0
 
@@ -128,6 +173,7 @@ object RichText {
             var ink: NoteInk? = null
             var inkStart = -1
             var boldStart = -1
+            var strikeStart = -1
             var italicStart = -1
             var codeStart = -1
             var highlightStart = -1
@@ -163,6 +209,18 @@ object RichText {
                             boldStart = -1
                         } else {
                             boldStart = visible.length
+                        }
+                        origToVisible[at] = visible.length
+                        origToVisible[at + 1] = visible.length
+                        index += 2
+                    }
+                    rest.startsWith("~~") -> {
+                        // Strikethrough: the tildes are hidden, the words are struck through.
+                        if (strikeStart >= 0) {
+                            spans += TextSpan(strikeStart, visible.length, SpanKind.STRIKE)
+                            strikeStart = -1
+                        } else {
+                            strikeStart = visible.length
                         }
                         origToVisible[at] = visible.length
                         origToVisible[at + 1] = visible.length

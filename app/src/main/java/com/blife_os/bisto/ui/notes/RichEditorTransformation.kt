@@ -59,6 +59,7 @@ class RichEditorTransformation(private val colours: EditorColours) : VisualTrans
             val style = when (span.kind) {
                 SpanKind.BOLD -> SpanStyle(fontWeight = FontWeight.Bold)
                 SpanKind.ITALIC -> SpanStyle(fontStyle = FontStyle.Italic)
+                SpanKind.STRIKE -> SpanStyle(textDecoration = TextDecoration.LineThrough)
                 SpanKind.CODE -> SpanStyle(fontFamily = FontFamily.Monospace, background = colours.code)
                 SpanKind.HIGHLIGHT -> SpanStyle(background = colours.highlight)
                 SpanKind.LINK -> SpanStyle(color = colours.accent, textDecoration = TextDecoration.Underline)

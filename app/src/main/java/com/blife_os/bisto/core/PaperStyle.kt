@@ -4,6 +4,8 @@ package com.blife_os.bisto.core
 enum class PaperStyle(val key: String) {
     BLANK("blank"),
     RULED("ruled"),
+    /** Ruled, but with roomier lines: the paper a child writes on. */
+    WIDE_RULED("wide_ruled"),
     GRID("grid"),
     DOTS("dots");
 
