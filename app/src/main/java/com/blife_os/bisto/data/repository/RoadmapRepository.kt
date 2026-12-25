@@ -2,7 +2,9 @@ package com.blife_os.bisto.data.repository
 
 import com.blife_os.bisto.data.BlifeDatabase
 import com.blife_os.bisto.data.entity.RoadmapBlockEntity
+import com.blife_os.bisto.core.ItemKind
 import com.blife_os.bisto.data.entity.RoadmapEntity
+import com.blife_os.bisto.data.entity.RoadmapPersonEntity
 import com.blife_os.bisto.data.entity.RoadmapItemEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -92,4 +94,68 @@ class RoadmapRepository(private val db: BlifeDatabase) {
     }
 
     suspend fun deleteItem(item: RoadmapItemEntity) = db.roadmapItemDao().delete(item)
+
+    // --- work mode ---
+
+    /** Work mode is a property of the roadmap, not of the screen: it survives leaving the map. */
+    suspend fun setWorkMode(roadmap: RoadmapEntity, on: Boolean) =
+        updateRoadmap(roadmap.copy(workMode = on))
+
+    // --- pinned notes and pictures ---
+
+    /** Pins a note or a picture at a place on the map, as a share of its width and height. */
+    suspend fun pinBlock(block: RoadmapBlockEntity, xPercent: Double, yPercent: Double) =
+        updateBlock(block.copy(xPercent = xPercent.coerceIn(0.0, 1.0), yPercent = yPercent.coerceIn(0.0, 1.0)))
+
+    suspend fun unpinBlock(block: RoadmapBlockEntity) =
+        updateBlock(block.copy(xPercent = -1.0, yPercent = -1.0))
+
+    // --- who did it ---
+
+    /** Records whether he did this block or someone linked to the roadmap did. */
+    suspend fun setBlockOwner(block: RoadmapBlockEntity, personId: Long?) =
+        updateBlock(block.copy(byPersonId = personId?.takeIf { it > 0L }))
+
+    // --- the people on this roadmap ---
+
+    fun observeLinks(): Flow<List<RoadmapPersonEntity>> = db.roadmapPersonDao().observeAll()
+
+    fun observeLinksOf(roadmapId: Long): Flow<List<RoadmapPersonEntity>> =
+        db.roadmapPersonDao().observeForRoadmap(roadmapId)
+
+    fun observeLinksForPerson(personId: Long): Flow<List<RoadmapPersonEntity>> =
+        db.roadmapPersonDao().observeForPerson(personId)
+
+    suspend fun linkPerson(roadmapId: Long, personId: Long) =
+        db.roadmapPersonDao().insert(RoadmapPersonEntity(roadmapId = roadmapId, personId = personId))
+
+    suspend fun unlinkPerson(roadmapId: Long, personId: Long) =
+        db.roadmapPersonDao().remove(roadmapId, personId)
+
+    /** The roadmaps one person is part of, for their profile. */
+    suspend fun roadmapsOfPerson(personId: Long): List<RoadmapEntity> =
+        db.roadmapPersonDao().roadmapIdsOf(personId).mapNotNull { id -> db.roadmapDao().byId(id) }
+
+    // --- the new line kinds ---
+
+    suspend fun addItem(blockId: Long, title: String, kind: ItemKind, weight: Double, number: Double?): Long =
+        db.roadmapItemDao().insert(
+            RoadmapItemEntity(
+                blockId = blockId,
+                title = title.trim(),
+                kind = kind.name,
+                weight = if (weight > 0.0) weight else 1.0,
+                numberValue = number,
+                percent = if (kind == ItemKind.PERCENT) number else null,
+                position = db.roadmapItemDao().forBlock(blockId).size
+            )
+        )
+
+    /** A counter goes up (or down) by one, and never below zero. */
+    suspend fun bumpCounter(item: RoadmapItemEntity, by: Double) =
+        updateItem(item.copy(numberValue = ((item.numberValue ?: 0.0) + by).coerceAtLeast(0.0)))
+
+    /** A percentage he types himself, kept inside 0..100 but free to stop anywhere. */
+    suspend fun setPercent(item: RoadmapItemEntity, percent: Double) =
+        updateItem(item.copy(percent = percent.coerceIn(0.0, 100.0)))
 }

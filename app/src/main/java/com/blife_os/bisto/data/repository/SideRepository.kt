@@ -4,6 +4,7 @@ import com.blife_os.bisto.core.DebtDirection
 import com.blife_os.bisto.data.BlifeDatabase
 import com.blife_os.bisto.data.entity.DebtEntity
 import com.blife_os.bisto.data.entity.ImportantCardEntity
+import com.blife_os.bisto.core.Progress
 import com.blife_os.bisto.data.entity.MemCardEntity
 import com.blife_os.bisto.data.entity.MemGroupEntity
 import com.blife_os.bisto.data.entity.RankGroupEntity
@@ -36,13 +37,25 @@ class SideRepository(private val db: BlifeDatabase) {
     suspend fun addMemCard(groupId: Long, title: String, required: Double, done: Double): Long {
         if (title.isBlank()) return 0L
         val position = db.memCardDao().forGroup(groupId).size
+        // A completed amount can never be more than what was asked for, whichever screen wrote it.
         return db.memCardDao().insert(
-            MemCardEntity(groupId = groupId, title = title.trim(), required = required, done = done, position = position)
+            MemCardEntity(
+                groupId = groupId,
+                title = title.trim(),
+                required = required,
+                done = Progress.clampDone(required, done),
+                position = position
+            )
         )
     }
 
     suspend fun updateMemCard(card: MemCardEntity) =
-        db.memCardDao().update(card.copy(updatedAt = System.currentTimeMillis()))
+        db.memCardDao().update(
+            card.copy(
+                done = Progress.clampDone(card.required, card.done),
+                updatedAt = System.currentTimeMillis()
+            )
+        )
 
     suspend fun deleteMemCard(card: MemCardEntity) = db.memCardDao().delete(card)
 

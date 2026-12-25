@@ -39,6 +39,27 @@ class Preferences(context: Context) {
     private val _profile = MutableStateFlow(readProfile())
     val profile: StateFlow<Profile> = _profile.asStateFlow()
 
+    private val _profileDisplay = MutableStateFlow(
+        ProfileDisplay(
+            showDate = prefs.getBoolean(KEY_PROFILE_SHOW_DATE, true),
+            showHijri = prefs.getBoolean(KEY_PROFILE_SHOW_HIJRI, true),
+            showBirthday = prefs.getBoolean(KEY_PROFILE_SHOW_BIRTHDAY, true)
+        )
+    )
+    val profileDisplay: StateFlow<ProfileDisplay> = _profileDisplay.asStateFlow()
+
+    private val _look = MutableStateFlow(
+        com.blife_os.bisto.core.Looks.decode(prefs.getString(KEY_LOOK, null))
+    )
+    /** The look the app is painted with right now. */
+    val look: StateFlow<com.blife_os.bisto.core.Look> = _look.asStateFlow()
+
+    private val _looks = MutableStateFlow(
+        com.blife_os.bisto.core.Looks.decodeSaved(prefs.getString(KEY_LOOKS, null))
+    )
+    /** The looks he saved himself, by name. */
+    val savedLooks: StateFlow<List<com.blife_os.bisto.core.Look>> = _looks.asStateFlow()
+
     private val _pet = MutableStateFlow(readPet())
     val pet: StateFlow<PetChoice> = _pet.asStateFlow()
 
@@ -150,7 +171,24 @@ class Preferences(context: Context) {
         val name: String = "",
         val emoji: String = "\uD83D\uDE3C",
         val tagline: String = "",
-        val avatarUri: String? = null
+        val avatarUri: String? = null,
+        /** The nickname shown beside the name on his own profile (اللقب). */
+        val nickname: String = "",
+        /** Birthday as an ISO day (yyyy-MM-dd), empty when he has not set one. */
+        val birthday: String = "",
+        /** The emoji clouds above his picture, comma-separated. */
+        val clouds: String = "",
+        /** Numbers, emails and links, in the same `label|value` form the people book uses. */
+        val phones: String = "",
+        val emails: String = "",
+        val links: String = ""
+    )
+
+    /** Which of the three lines his own profile shows at the top. Each is separate. */
+    data class ProfileDisplay(
+        val showDate: Boolean = true,
+        val showHijri: Boolean = true,
+        val showBirthday: Boolean = true
     )
 
     data class ThemeSettings(
@@ -241,8 +279,49 @@ class Preferences(context: Context) {
             .putString(KEY_PROFILE_EMOJI, next.emoji)
             .putString(KEY_PROFILE_TAGLINE, next.tagline)
             .putString(KEY_PROFILE_AVATAR, next.avatarUri)
+            .putString(KEY_PROFILE_NICKNAME, next.nickname)
+            .putString(KEY_PROFILE_BIRTHDAY, next.birthday)
+            .putString(KEY_PROFILE_CLOUDS, next.clouds)
+            .putString(KEY_PROFILE_PHONES, next.phones)
+            .putString(KEY_PROFILE_EMAILS, next.emails)
+            .putString(KEY_PROFILE_LINKS, next.links)
             .apply()
         _profile.value = next
+    }
+
+    /** The three switches on his own profile. Each one leaves the other two alone. */
+    fun updateProfileDisplay(block: (ProfileDisplay) -> ProfileDisplay) {
+        val next = block(_profileDisplay.value)
+        prefs.edit()
+            .putBoolean(KEY_PROFILE_SHOW_DATE, next.showDate)
+            .putBoolean(KEY_PROFILE_SHOW_HIJRI, next.showHijri)
+            .putBoolean(KEY_PROFILE_SHOW_BIRTHDAY, next.showBirthday)
+            .apply()
+        _profileDisplay.value = next
+    }
+
+    // ---------- looks ----------
+    //
+    // A look is every colour plus the corners, the shadows and the speed of the small movements.
+    // The app is painted with the current one; the saved ones are his own, kept by name.
+
+    fun setLook(look: com.blife_os.bisto.core.Look) {
+        prefs.edit().putString(KEY_LOOK, com.blife_os.bisto.core.Looks.encode(look)).apply()
+        _look.value = look
+    }
+
+    fun saveLook(look: com.blife_os.bisto.core.Look) {
+        val next = com.blife_os.bisto.core.Looks.withSaved(_looks.value, look)
+        prefs.edit().putString(KEY_LOOKS, com.blife_os.bisto.core.Looks.encodeSaved(next)).apply()
+        _looks.value = next
+        setLook(look)
+    }
+
+    fun deleteLook(name: String) {
+        val next = com.blife_os.bisto.core.Looks.without(_looks.value, name)
+        prefs.edit().putString(KEY_LOOKS, com.blife_os.bisto.core.Looks.encodeSaved(next)).apply()
+        _looks.value = next
+        if (_look.value.name.equals(name, ignoreCase = true)) setLook(com.blife_os.bisto.core.Look.BLIFE)
     }
 
     fun updateTheme(block: (ThemeSettings) -> ThemeSettings) {
@@ -264,7 +343,13 @@ class Preferences(context: Context) {
         name = prefs.getString(KEY_PROFILE_NAME, "") ?: "",
         emoji = prefs.getString(KEY_PROFILE_EMOJI, null) ?: "\uD83D\uDE3C",
         tagline = prefs.getString(KEY_PROFILE_TAGLINE, "") ?: "",
-        avatarUri = prefs.getString(KEY_PROFILE_AVATAR, null)
+        avatarUri = prefs.getString(KEY_PROFILE_AVATAR, null),
+        nickname = prefs.getString(KEY_PROFILE_NICKNAME, "") ?: "",
+        birthday = prefs.getString(KEY_PROFILE_BIRTHDAY, "") ?: "",
+        clouds = prefs.getString(KEY_PROFILE_CLOUDS, "") ?: "",
+        phones = prefs.getString(KEY_PROFILE_PHONES, "") ?: "",
+        emails = prefs.getString(KEY_PROFILE_EMAILS, "") ?: "",
+        links = prefs.getString(KEY_PROFILE_LINKS, "") ?: ""
     )
 
     private fun readFeatures(): Map<Feature, Boolean> =
@@ -321,6 +406,17 @@ class Preferences(context: Context) {
         const val KEY_PROFILE_EMOJI = "profile_emoji"
         const val KEY_PROFILE_TAGLINE = "profile_tagline"
         const val KEY_PROFILE_AVATAR = "profile_avatar_uri"
+        const val KEY_PROFILE_NICKNAME = "profile_nickname"
+        const val KEY_PROFILE_BIRTHDAY = "profile_birthday"
+        const val KEY_PROFILE_CLOUDS = "profile_clouds"
+        const val KEY_PROFILE_PHONES = "profile_phones"
+        const val KEY_PROFILE_EMAILS = "profile_emails"
+        const val KEY_PROFILE_LINKS = "profile_links"
+        const val KEY_PROFILE_SHOW_DATE = "profile_show_date"
+        const val KEY_PROFILE_SHOW_HIJRI = "profile_show_hijri"
+        const val KEY_PROFILE_SHOW_BIRTHDAY = "profile_show_birthday"
+        const val KEY_LOOK = "look_current"
+        const val KEY_LOOKS = "look_saved"
         const val KEY_PET = "pet_choice"
         const val KEY_PET_CORNER = "pet_corner"
     private const val KEY_SHEET_THEMES = "sheet_themes"

@@ -935,4 +935,94 @@
     <string name="model_preview_note">Temporary numbers, only to look at. They are never saved.</string>
     <string name="sheet_row_undo">Undo</string>
     <string name="sheet_row_deleted">Row %1$d deleted</string>
+    <string name="age_both">%1$d years · %2$d Hijri</string>
+    <string name="age_years">%1$d years</string>
+    <string name="age_compact">%1$d years</string>
+    <string name="hijri_format">%1$d %2$s %3$d</string>
+    <string name="profile_nickname">Nickname</string>
+    <string name="profile_birthday">Birthday</string>
+    <string name="profile_birthday_line">%1$s · %2$s</string>
+    <string name="profile_birthday_line_short">%1$s</string>
+    <string name="profile_clouds">Clouds</string>
+    <string name="profile_clouds_type">Or type an emoji</string>
+    <string name="profile_show_date">Show the date</string>
+    <string name="profile_show_hijri">Show the Hijri date</string>
+    <string name="profile_show_birthday">Show the birthday</string>
+    <string name="person_picker_title">Choose a person</string>
+    <string name="person_picker_search">Search the people</string>
+    <string name="person_picker_nobody">No person</string>
+    <string name="person_picker_choose">Choose a person</string>
+    <string name="person_picker_empty">Nobody matches that name yet.</string>
+    <string name="person_tags_title">Relationship tags</string>
+    <string name="person_tag_add">Add a tag</string>
+    <string name="person_tag_none">No tags yet</string>
+    <string name="person_tags_after_save">Save the person first, then give them their tags.</string>
+    <string name="person_tags_note">A tag is what this person is to you. Deleting one takes it off everyone; the people themselves stay.</string>
+    <string name="person_tag_delete_body">It will be taken off everyone who has it. The people themselves are not deleted.</string>
+    <string name="tag_duplicate">That tag already exists.</string>
+    <string name="tag_empty">Give the tag a name.</string>
+    <string name="person_delete_body">Their page and their tags go with them. Their debts stay in the debts list.</string>
+    <string name="settings_hub_look_title">Looks</string>
+    <string name="settings_hub_look_body">Preset looks, colours, corners, shadows and the speed of the small movements</string>
+    <string name="settings_hub_people_title">Profile and people</string>
+    <string name="settings_hub_people_body">What your profile shows, and the relationship tags</string>
+    <string name="settings_profile_lines">Lines at the top of your profile</string>
+    <string name="appearance_presets">Presets</string>
+    <string name="appearance_this_look">This look</string>
+    <string name="appearance_dark">Dark ground</string>
+    <string name="appearance_light">Light ground</string>
+    <string name="appearance_ground">Ground</string>
+    <string name="appearance_cards">Cards</string>
+    <string name="appearance_accent">Accent</string>
+    <string name="appearance_text">Text</string>
+    <string name="appearance_ink_fixed">That text colour is too faint to read, so it is drawn darker than it is set here.</string>
+    <string name="appearance_corner">Corners</string>
+    <string name="appearance_shadow">Shadows</string>
+    <string name="appearance_motion">Movement</string>
+    <string name="appearance_save">Save this look</string>
+    <string name="appearance_name">Name</string>
+    <string name="appearance_name_taken">You already have a look with that name.</string>
+    <string name="appearance_save_action">Save</string>
+    <string name="appearance_mine">My looks</string>
+    <string name="appearance_apply">Use</string>
+    <string name="appearance_file">File</string>
+    <string name="appearance_export">Export as JSON</string>
+    <string name="appearance_import">Import from JSON</string>
+    <string name="appearance_exported">The look was written to that file.</string>
+    <string name="appearance_imported">The look was imported and is in force.</string>
+    <string name="appearance_import_failed">That file is not a Blife look.</string>
+    <string name="appearance_file_note">The file is plain JSON, so it works on any phone and can be read by eye.</string>
+    <string-array name="hijri_months">
+        <item>Muharram</item>
+        <item>Safar</item>
+        <item>Rabi I</item>
+        <item>Rabi II</item>
+        <item>Jumada I</item>
+        <item>Jumada II</item>
+        <item>Rajab</item>
+        <item>Shaban</item>
+        <item>Ramadan</item>
+        <item>Shawwal</item>
+        <item>Dhu al-Qidah</item>
+        <item>Dhu al-Hijjah</item>
+    </string-array>
+    <string name="roadmap_people_title">People on this roadmap</string>
+    <string name="roadmap_people_none">Nobody is linked yet. Link someone and each achievement can say who did it.</string>
+    <string name="roadmap_people_add">Link someone</string>
+    <string name="roadmap_who_did_it">Who did it</string>
+    <string name="roadmap_who_me">Me</string>
+    <string name="roadmap_line_text">Text</string>
+    <string name="roadmap_line_todo">To-do</string>
+    <string name="roadmap_line_counter">Counter</string>
+    <string name="roadmap_line_percent">Percentage</string>
+    <string name="roadmap_line_sheet">Sheet</string>
+    <string name="roadmap_line_photo">Picture</string>
+    <string name="person_part_of">Part of</string>
+    <string name="roadmap_kind_container">Container</string>
+    <string name="roadmap_pin">Hang on the map</string>
+    <string name="roadmap_unpin">Take off the map</string>
+    <string name="important_copy">Copy</string>
+    <string name="important_copied">Copied</string>
+    <string name="important_weight_once">The importance is written once, when the card is made.</string>
+    <string name="roadmap_who_pick">Choose who</string>
 </resources>

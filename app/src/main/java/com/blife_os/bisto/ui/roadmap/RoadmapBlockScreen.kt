@@ -130,7 +130,36 @@ fun RoadmapBlockScreen(
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Checkbox(checked = item.done, onCheckedChange = { viewModel.toggleItem(item) })
+                    val lineKind = com.blife_os.bisto.core.ItemKind.entries
+                        .firstOrNull { it.name == item.kind } ?: com.blife_os.bisto.core.ItemKind.TODO
+                    when (lineKind) {
+                        com.blife_os.bisto.core.ItemKind.TODO ->
+                            Checkbox(checked = item.done, onCheckedChange = { viewModel.toggleItem(item) })
+                        com.blife_os.bisto.core.ItemKind.COUNTER -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.TextButton(onClick = { viewModel.bumpCounter(item, -1.0) }) {
+                                Text("\u2212")
+                            }
+                            Text(
+                                text = "${(item.numberValue ?: 0.0).toInt()}",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            androidx.compose.material3.TextButton(onClick = { viewModel.bumpCounter(item, 1.0) }) {
+                                Text("+")
+                            }
+                        }
+                        com.blife_os.bisto.core.ItemKind.PERCENT -> Text(
+                            text = "${Math.round(item.percent ?: 0.0)}%",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 10.dp)
+                        )
+                        else -> Text(
+                            text = "\u2022",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp)
+                        )
+                    }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = item.title,
@@ -165,11 +194,21 @@ fun RoadmapBlockScreen(
         var title by remember { mutableStateOf("") }
         var weight by remember { mutableStateOf("1") }
         var number by remember { mutableStateOf("") }
+        var kind by remember { mutableStateOf(com.blife_os.bisto.core.ItemKind.TODO) }
         AlertDialog(
             onDismissRequest = { adding = false },
             title = { Text(stringResource(R.string.roadmap_item_add)) },
             text = {
                 Column {
+                    Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                        com.blife_os.bisto.core.ItemKind.entries.forEach { option ->
+                            androidx.compose.material3.FilterChip(
+                                selected = kind == option,
+                                onClick = { kind = option },
+                                label = { Text(lineKindLabel(option), style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
                     OutlinedTextField(
                         value = title,
                         onValueChange = { title = it },
@@ -201,11 +240,12 @@ fun RoadmapBlockScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        viewModel.addItem(
-                            blockId,
-                            title,
-                            (SheetMath.parseNumber(weight) ?: 1.0).coerceAtLeast(0.1),
-                            SheetMath.parseNumber(number)
+                        viewModel.addLine(
+                            blockId = blockId,
+                            title = title,
+                            kind = kind,
+                            weight = (SheetMath.parseNumber(weight) ?: 1.0).coerceAtLeast(0.1),
+                            number = SheetMath.parseNumber(number)
                         )
                         adding = false
                     },
@@ -218,3 +258,16 @@ fun RoadmapBlockScreen(
         )
     }
 }
+
+/** What each kind of line is called where he picks it. */
+@androidx.compose.runtime.Composable
+private fun lineKindLabel(kind: com.blife_os.bisto.core.ItemKind): String = androidx.compose.ui.res.stringResource(
+    when (kind) {
+        com.blife_os.bisto.core.ItemKind.TEXT -> R.string.roadmap_line_text
+        com.blife_os.bisto.core.ItemKind.TODO -> R.string.roadmap_line_todo
+        com.blife_os.bisto.core.ItemKind.COUNTER -> R.string.roadmap_line_counter
+        com.blife_os.bisto.core.ItemKind.PERCENT -> R.string.roadmap_line_percent
+        com.blife_os.bisto.core.ItemKind.SHEET -> R.string.roadmap_line_sheet
+        com.blife_os.bisto.core.ItemKind.PHOTO -> R.string.roadmap_line_photo
+    }
+)

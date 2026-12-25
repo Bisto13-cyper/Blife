@@ -68,6 +68,7 @@ fun BlifeThemeHost(
     content: @Composable () -> Unit
 ) {
     val settings by preferences.theme.collectAsStateWithLifecycle()
+    val look by preferences.look.collectAsStateWithLifecycle()
     var minute by remember { mutableIntStateOf(nowMinute()) }
 
     val context = LocalContext.current
@@ -132,7 +133,10 @@ fun BlifeThemeHost(
         }
     }
 
-    BlifeTheme(mode = resolved.mode, accent = resolved.accent) {
+    // A look he chose wins over the schedule: it names its own ground, cards, accent and text.
+    // The original look is not a choice, it is the app, so the schedule and the accent stay in
+    // charge exactly as before when nothing else has been picked.
+    val body: @Composable () -> Unit = {
         Box(modifier = Modifier.fillMaxSize()) {
             content()
             // My idea: a night slot can dim rather than recolour, for reading in bed.
@@ -140,5 +144,10 @@ fun BlifeThemeHost(
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)))
             }
         }
+    }
+    if (look.isBlife) {
+        BlifeTheme(mode = resolved.mode, accent = resolved.accent) { body() }
+    } else {
+        BlifeTheme(look = look) { body() }
     }
 }

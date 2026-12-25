@@ -53,6 +53,12 @@ data class PersonEntity(
     val emails: String = "",
     /** Links, each as `label|value`, one per line. */
     val links: String = "",
+    /** The nickname he has for this person (اللقب), shown beside the name. */
+    val nickname: String = "",
+    /** Birthday as an ISO day (yyyy-MM-dd), empty when it is not known. */
+    val birthday: String = "",
+    /** The emoji clouds above the picture, one comma-separated string. */
+    val clouds: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )

@@ -12,6 +12,8 @@ data class RoadmapEntity(
     val tag: String = "",
     val coverUri: String? = null,
     val note: String = "",
+    /** Work mode: nothing is added or changed, only the interactive things answer. */
+    val workMode: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )
@@ -33,6 +35,11 @@ data class RoadmapBlockEntity(
     /** Height of a big block as a share of the screen height; he asked for 40 and can move it. */
     val heightPercent: Double = 40.0,
     val imageUri: String? = null,
+    /** Where a pinned note or picture sits, as a share of the map; -1 means "not pinned". */
+    val xPercent: Double = -1.0,
+    val yPercent: Double = -1.0,
+    /** Who did it. Empty means he did it himself. */
+    val byPersonId: Long? = null,
     val position: Int = 0,
     val lastDoneAt: Long? = null,
     val createdAt: Long = System.currentTimeMillis(),
@@ -45,9 +52,16 @@ data class RoadmapItemEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val blockId: Long,
     val title: String,
+    /** TEXT, TODO, COUNTER, PERCENT, SHEET or PHOTO. */
+    val kind: String = "TODO",
     val done: Boolean = false,
     val weight: Double = 1.0,
     val numberValue: Double? = null,
+    /** The percentage he typed into a PERCENT line, 0..100, which need not reach 100. */
+    val percent: Double? = null,
+    /** The sheet a SHEET line shows, and the picture a PHOTO line shows. */
+    val sheetId: Long? = null,
+    val imageUri: String? = null,
     val position: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
     val doneAt: Long? = null

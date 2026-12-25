@@ -13,7 +13,7 @@ enum class FillStyle { PLAIN, WATER, GAS }
 enum class ArrowShape { STRAIGHT, CURVED, WINDING, DASHED, ZIGZAG }
 
 /** What a block holds. Only BLOCK is built so far; SHEET and NOTE are in the model from the start. */
-enum class MapBlockKind { BLOCK, SHEET, NOTE, PHOTO, CHECKPOINT }
+enum class MapBlockKind { BLOCK, CONTAINER, SHEET, NOTE, PHOTO, CHECKPOINT }
 
 /** The finish line's metal, picked by the user. */
 enum class Medal { NONE, BRONZE, SILVER, GOLD, DIAMOND }

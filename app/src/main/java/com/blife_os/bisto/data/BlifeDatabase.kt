@@ -18,6 +18,7 @@ import com.blife_os.bisto.data.dao.MemGroupDao
 import com.blife_os.bisto.data.dao.RankGroupDao
 import com.blife_os.bisto.data.dao.RoadmapBlockDao
 import com.blife_os.bisto.data.dao.RoadmapDao
+import com.blife_os.bisto.data.dao.RoadmapPersonDao
 import com.blife_os.bisto.data.dao.RoadmapItemDao
 import com.blife_os.bisto.data.dao.RankRowDao
 import com.blife_os.bisto.data.dao.GoalDao
@@ -28,6 +29,8 @@ import com.blife_os.bisto.data.dao.NoteDao
 import com.blife_os.bisto.data.dao.PotDao
 import com.blife_os.bisto.data.dao.ProjectDao
 import com.blife_os.bisto.data.dao.PersonDao
+import com.blife_os.bisto.data.dao.PersonTagDao
+import com.blife_os.bisto.data.dao.RelationTagDao
 import com.blife_os.bisto.data.dao.ProjectMemberDao
 import com.blife_os.bisto.data.dao.ProjectStepDao
 import com.blife_os.bisto.data.dao.QuickNoteDao
@@ -56,7 +59,10 @@ import com.blife_os.bisto.data.entity.MemCardEntity
 import com.blife_os.bisto.data.entity.MemGroupEntity
 import com.blife_os.bisto.data.entity.RankGroupEntity
 import com.blife_os.bisto.data.entity.RoadmapBlockEntity
+import com.blife_os.bisto.data.entity.PersonTagEntity
+import com.blife_os.bisto.data.entity.RelationTagEntity
 import com.blife_os.bisto.data.entity.RoadmapEntity
+import com.blife_os.bisto.data.entity.RoadmapPersonEntity
 import com.blife_os.bisto.data.entity.RoadmapItemEntity
 import com.blife_os.bisto.data.entity.RankRowEntity
 import com.blife_os.bisto.data.entity.GoalEntity
@@ -122,9 +128,12 @@ import com.blife_os.bisto.data.entity.VaultEntryEntity
         DebtEntity::class,
         RoadmapEntity::class,
         RoadmapBlockEntity::class,
-        RoadmapItemEntity::class
+        RoadmapItemEntity::class,
+        RelationTagEntity::class,
+        PersonTagEntity::class,
+        RoadmapPersonEntity::class
     ],
-    version = 21,
+    version = 23,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -164,6 +173,8 @@ abstract class BlifeDatabase : RoomDatabase() {
     abstract fun roadmapBlockDao(): RoadmapBlockDao
     abstract fun roadmapItemDao(): RoadmapItemDao
 
+    abstract fun roadmapPersonDao(): RoadmapPersonDao
+
     abstract fun sheetModelDao(): SheetModelDao
 
     abstract fun sheetGroupDao(): SheetGroupDao
@@ -171,6 +182,10 @@ abstract class BlifeDatabase : RoomDatabase() {
     abstract fun notePageDao(): NotePageDao
 
     abstract fun noteBlockDao(): NoteBlockDao
+
+    abstract fun relationTagDao(): RelationTagDao
+
+    abstract fun personTagDao(): PersonTagDao
 
     companion object {
         const val NAME = "blife.db"

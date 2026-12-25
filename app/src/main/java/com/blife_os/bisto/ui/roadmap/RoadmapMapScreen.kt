@@ -11,6 +11,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,8 +60,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -70,13 +74,19 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.blife_os.bisto.R
+import com.blife_os.bisto.core.ArrowGeometry
 import com.blife_os.bisto.core.ArrowShape
+import com.blife_os.bisto.core.MapRows
+import com.blife_os.bisto.core.MapSize
+import com.blife_os.bisto.core.BlockOwner
+import com.blife_os.bisto.core.MapStep
+import com.blife_os.bisto.core.RoadmapPeople
 import com.blife_os.bisto.core.FillStyle
 import com.blife_os.bisto.core.MapBlockKind
 import com.blife_os.bisto.core.MapPlacement
-import com.blife_os.bisto.core.MapSize
 import com.blife_os.bisto.core.Medal
 import com.blife_os.bisto.core.RoadmapMath
+import com.blife_os.bisto.data.entity.PersonEntity
 import com.blife_os.bisto.data.entity.RoadmapBlockEntity
 import com.blife_os.bisto.data.entity.RoadmapEntity
 import com.blife_os.bisto.ui.components.BlifeTopBar
@@ -123,6 +133,8 @@ fun RoadmapMapScreen(
     val roadmaps by viewModel.roadmaps.collectAsStateWithLifecycle()
     val allBlocks by viewModel.blocks.collectAsStateWithLifecycle()
     val items by viewModel.items.collectAsStateWithLifecycle()
+    val everyone by viewModel.people.collectAsStateWithLifecycle()
+    val allLinks by viewModel.links.collectAsStateWithLifecycle()
     val roadmap = roadmaps.firstOrNull { it.id == roadmapId }
     val blocks = remember(allBlocks, roadmapId) {
         allBlocks.filter { it.roadmapId == roadmapId }.sortedBy { it.position }
@@ -131,8 +143,27 @@ fun RoadmapMapScreen(
     val percentOf: (Long) -> Double? = { id ->
         RoadmapMath.blockPercent(itemsByBlock[id].orEmpty().map { it.done to it.weight })
     }
+    val linked = remember(allLinks, everyone, roadmapId) {
+        allLinks.filter { it.roadmapId == roadmapId }
+            .mapNotNull { link -> everyone.firstOrNull { it.id == link.personId } }
+    }
+    // Who did what: the roadmap's own percentage ignores it, this is the second reading.
+    val shares = remember(blocks, itemsByBlock) {
+        RoadmapPeople.shares(
+            blocks.map { block ->
+                BlockOwner(
+                    id = block.id,
+                    personId = block.byPersonId,
+                    done = (percentOf(block.id) ?: 0.0) >= 99.5
+                )
+            }
+        )
+    }
 
-    var editMode by remember { mutableStateOf(false) }
+    // Work mode is a property of the roadmap itself: it survives leaving the map, and nothing can
+    // be added, renamed, moved or deleted while it is on. Only the interactive lines still answer.
+    val workMode = roadmap?.workMode == true
+    val editMode = !workMode
     var settingsOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<RoadmapBlockEntity?>(null) }
     var addingStep by remember { mutableStateOf(false) }
@@ -147,7 +178,7 @@ fun RoadmapMapScreen(
                 onBack = onBack,
                 extraActions = {
                     // One switch between the two ways of using the map, and it says which one is on.
-                    TextButton(onClick = { editMode = !editMode }) {
+                    TextButton(onClick = { roadmap?.let { viewModel.setWorkMode(it, !it.workMode) } }) {
                         Icon(
                             if (editMode) Icons.Filled.Check else Icons.Filled.Edit,
                             contentDescription = null,
@@ -207,23 +238,21 @@ fun RoadmapMapScreen(
                 (height * (block.heightPercent.toFloat() / 100f)).coerceIn(120.dp, height * 0.7f)
             val smallH = (height * 0.24f).coerceIn(110.dp, height * 0.35f)
 
-            // A pair of small blocks shares one row; everything else stands alone.
+            // A pair of small blocks shares one row; everything else stands alone; a pinned note
+            // or picture floats and takes no row at all.
+            val isPinned: (RoadmapBlockEntity) -> Boolean = { it.xPercent >= 0.0 && it.yPercent >= 0.0 }
+            val pinned = remember(blocks) { blocks.filter(isPinned) }
             val rows = remember(blocks) {
-                val out = mutableListOf<List<RoadmapBlockEntity>>()
-                var index = 0
-                while (index < blocks.size) {
-                    val current = blocks[index]
-                    if (current.size == MapSize.SMALL.name && index + 1 < blocks.size &&
-                        blocks[index + 1].size == MapSize.SMALL.name
-                    ) {
-                        out += listOf(current, blocks[index + 1])
-                        index += 2
-                    } else {
-                        out += listOf(current)
-                        index += 1
-                    }
+                val steps = blocks.map { block ->
+                    MapStep(
+                        id = block.id,
+                        size = MapSize.entries.firstOrNull { it.name == block.size } ?: MapSize.BIG,
+                        pinned = isPinned(block)
+                    )
                 }
-                out
+                MapRows.rows(steps).map { row ->
+                    row.mapNotNull { id -> blocks.firstOrNull { it.id == id } }
+                }
             }
 
             Column(
@@ -245,10 +274,10 @@ fun RoadmapMapScreen(
                     }
                     AnimatedVisibility(
                         visible = entered,
-                        enter = fadeIn(tween(260, delayMillis = rowIndex * 90)) +
+                        enter = fadeIn(tween(420, delayMillis = rowIndex * 160)) +
                             slideInVertically(
-                                animationSpec = tween(420, delayMillis = rowIndex * 90),
-                                initialOffsetY = { -it / 2 }
+                                animationSpec = tween(720, delayMillis = rowIndex * 160),
+                                initialOffsetY = { -it }
                             )
                     ) {
                         Row(
@@ -262,9 +291,13 @@ fun RoadmapMapScreen(
                                     block = block,
                                     percent = percent,
                                     items = itemsByBlock[block.id].orEmpty(),
-                                    showItems = !editMode,
+                                    showItems = true,
+                                    workMode = workMode,
                                     width = if (row.size == 2) smallW else bigW,
                                     height = if (row.size == 2) smallH else bigHeight(block),
+                                    onToggle = { item -> viewModel.toggleItem(item) },
+                                    onBump = { item, by -> viewModel.bumpCounter(item, by) },
+                                    onPercent = { item, value -> viewModel.setPercent(item, value) },
                                     onClick = {
                                         if (editMode) editing = block else onOpenBlock(block.id)
                                     }
@@ -272,6 +305,10 @@ fun RoadmapMapScreen(
                             }
                         }
                     }
+                }
+                if (pinned.isNotEmpty()) {
+                    // The floating ones take no room in the path; they are drawn over it below.
+                    Spacer(Modifier.size(1.dp))
                 }
                 if (blocks.isEmpty()) {
                     Column(modifier = Modifier.fillMaxWidth().padding(24.dp)) {
@@ -288,12 +325,30 @@ fun RoadmapMapScreen(
                     }
                 }
             }
+            // Pinned notes and pictures float over the map, hung on the screen by their pin.
+            pinned.forEach { note ->
+                PinnedNote(
+                    block = note,
+                    startX = note.xPercent.toFloat().coerceIn(0f, 1f) * width.value,
+                    startY = note.yPercent.toFloat().coerceIn(0f, 1f) * height.value,
+                    widthDp = (width.value * 0.36f).coerceIn(120f, 220f),
+                    canvasWidth = width.value,
+                    canvasHeight = height.value,
+                    onClick = { if (editMode) editing = note else onOpenBlock(note.id) },
+                    onMoved = { xPercent, yPercent -> viewModel.pinBlock(note, xPercent, yPercent) }
+                )
+            }
         }
     }
 
     if (settingsOpen && roadmap != null) {
         RoadmapSettingsDialog(
             roadmap = roadmap,
+            linked = linked,
+            candidates = everyone.filter { person -> linked.none { it.id == person.id } },
+            shares = shares,
+            onLink = { personId -> viewModel.linkPerson(roadmapId, personId) },
+            onUnlink = { personId -> viewModel.unlinkPerson(roadmapId, personId) },
             onDismiss = { settingsOpen = false },
             onSave = { viewModel.updateRoadmap(it); settingsOpen = false },
             onDelete = { viewModel.deleteRoadmap(roadmap); settingsOpen = false; onBack() }
@@ -310,6 +365,7 @@ fun RoadmapMapScreen(
     if (editing != null) {
         BlockEditorDialog(
             block = editing!!,
+            linkedPeople = linked,
             onDismiss = { editing = null },
             onSave = { viewModel.updateBlock(it); editing = null },
             onDelete = { viewModel.deleteBlock(editing!!); editing = null }
@@ -344,7 +400,11 @@ private fun centers(row: List<RoadmapBlockEntity>, width: Dp): List<Float> {
     }
 }
 
-/** The arrow between two steps: one line, or two when the next step is a pair. */
+/**
+ * The arrow between two steps: it leaves the bottom edge of one block and lands on the top edge of
+ * the next, drawn point by point along the shape `ArrowGeometry` returns. That is why straight,
+ * curved and very curved are three different lines and not three names for the same one.
+ */
 @Composable
 private fun ArrowRow(
     from: List<Float>,
@@ -352,41 +412,28 @@ private fun ArrowRow(
     shape: ArrowShape,
     color: Color
 ) {
-    Canvas(modifier = Modifier.fillMaxWidth().height(64.dp)) {
+    val points = remember(shape) { ArrowGeometry.points(shape) }
+    Canvas(modifier = Modifier.fillMaxWidth().height(84.dp)) {
         val h = size.height
         val starts = if (from.size == 1) List(to.size) { from.first() } else from
         to.forEachIndexed { index, endX ->
             val startX = starts.getOrElse(index) { starts.last() }
             val path = Path()
-            path.moveTo(startX, 0f)
-            when (shape) {
-                ArrowShape.STRAIGHT -> path.lineTo(endX, h - 14f)
-                ArrowShape.CURVED -> path.quadraticBezierTo((startX + endX) / 2f, h / 2f, endX, h - 14f)
-                ArrowShape.WINDING -> path.cubicTo(
-                    startX + (endX - startX) * 0.1f - 40f, h * 0.45f,
-                    endX - (endX - startX) * 0.1f + 40f, h * 0.55f,
-                    endX, h - 14f
-                )
-                ArrowShape.ZIGZAG -> {
-                    val steps = 5
-                    for (step in 1..steps) {
-                        val t = step.toFloat() / steps
-                        val x = startX + (endX - startX) * t + if (step % 2 == 1) 18f else -18f
-                        path.lineTo(x, (h - 14f) * t)
-                    }
-                    path.lineTo(endX, h - 14f)
-                }
-                ArrowShape.DASHED -> path.lineTo(endX, h - 14f)
+            points.forEachIndexed { pointIndex, point ->
+                val x = startX + (endX - startX) * point.x
+                // The last few pixels are left for the head, so the line never pokes through it.
+                val y = point.y * (h - 16f)
+                if (pointIndex == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
             val effect = if (shape == ArrowShape.DASHED) {
                 androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(12f, 10f))
             } else null
-            drawPath(path, color = color, style = Stroke(width = 5f, pathEffect = effect))
-            // A solid head, wide enough to read from arm's length.
+            drawPath(path, color = color, style = Stroke(width = 6f, pathEffect = effect))
+            // A solid head, wide enough to read from arm's length, pointing into the next block.
             val head = Path()
             head.moveTo(endX, h)
-            head.lineTo(endX - 13f, h - 18f)
-            head.lineTo(endX + 13f, h - 18f)
+            head.lineTo(endX - 15f, h - 20f)
+            head.lineTo(endX + 15f, h - 20f)
             head.close()
             drawPath(head, color = color)
         }
@@ -399,8 +446,12 @@ private fun MapBlock(
     percent: Double?,
     items: List<com.blife_os.bisto.data.entity.RoadmapItemEntity>,
     showItems: Boolean,
+    workMode: Boolean,
     width: Dp,
     height: Dp,
+    onToggle: (com.blife_os.bisto.data.entity.RoadmapItemEntity) -> Unit = {},
+    onBump: (com.blife_os.bisto.data.entity.RoadmapItemEntity, Double) -> Unit = { _, _ -> },
+    onPercent: (com.blife_os.bisto.data.entity.RoadmapItemEntity, Double) -> Unit = { _, _ -> },
     onClick: () -> Unit
 ) {
     val base = Color(block.colorArgb)
@@ -438,7 +489,19 @@ private fun MapBlock(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            Text(text = "\u25C6", color = base, style = MaterialTheme.typography.titleMedium)
+            // A station on the path: a star that lights, and grows into place, when it is reached.
+            val reached = (percent ?: 0.0) >= 99.5
+            val starScale by animateFloatAsState(
+                targetValue = if (reached) 1.25f else 1f,
+                animationSpec = tween(600),
+                label = "star"
+            )
+            Text(
+                text = if (reached) "\u2605" else "\u2606",
+                color = if (reached) base else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.scale(starScale)
+            )
             Spacer(Modifier.size(8.dp))
             Text(
                 text = block.title,
@@ -456,12 +519,37 @@ private fun MapBlock(
             .width(if (isEnd) width * 2f else width)
             .height(height)
             .clip(shape)
+            // A container is an open box you stuff things into, not a card: no filled ground and
+            // no heavy frame, just a dashed hairline. That is what makes it read as a different
+            // thing from a sheet, which is ruled and filled.
             .background(
                 androidx.compose.ui.graphics.Brush.verticalGradient(
-                    listOf(base.copy(alpha = if (isEnd) 0.34f else 0.20f), base.copy(alpha = 0.05f))
+                    if (kind == MapBlockKind.CONTAINER) {
+                        listOf(Color.Transparent, Color.Transparent)
+                    } else {
+                        listOf(base.copy(alpha = if (isEnd) 0.34f else 0.20f), base.copy(alpha = 0.05f))
+                    }
                 )
             )
-            .border(if (isEnd) 2.dp else 1.5.dp, base.copy(alpha = 0.85f), shape)
+            .drawBehind {
+                if (kind == MapBlockKind.CONTAINER) {
+                    drawRoundRect(
+                        color = base.copy(alpha = 0.75f),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = 2.5f,
+                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
+                                floatArrayOf(14f, 10f)
+                            )
+                        ),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(14f, 14f)
+                    )
+                }
+            }
+            .border(
+                if (kind == MapBlockKind.CONTAINER) 0.dp else if (isEnd) 2.dp else 1.5.dp,
+                if (kind == MapBlockKind.CONTAINER) Color.Transparent else base.copy(alpha = 0.85f),
+                shape
+            )
             .clickable(onClick = onClick)
     ) {
         if (kind == MapBlockKind.PHOTO && block.imageUri != null) {
@@ -543,23 +631,14 @@ private fun MapBlock(
             // through from the map without opening anything.
             if (showItems && items.isNotEmpty()) {
                 Spacer(Modifier.size(6.dp))
-                items.take(5).forEach { item ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = if (item.done) "\u2713" else "\u25CB",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (item.done) base else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.size(4.dp))
-                        Text(
-                            text = item.title,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                BlockLines(
+                    items = items,
+                    accent = base,
+                    workMode = workMode,
+                    onToggle = onToggle,
+                    onBump = onBump,
+                    onPercent = onPercent
+                )
             }
             Spacer(Modifier.weight(1f))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -596,6 +675,11 @@ private fun MapBlock(
 @Composable
 private fun RoadmapSettingsDialog(
     roadmap: RoadmapEntity,
+    linked: List<PersonEntity> = emptyList(),
+    candidates: List<PersonEntity> = emptyList(),
+    shares: List<com.blife_os.bisto.core.PersonShare> = emptyList(),
+    onLink: (Long) -> Unit = {},
+    onUnlink: (Long) -> Unit = {},
     onDismiss: () -> Unit,
     onSave: (RoadmapEntity) -> Unit,
     onDelete: () -> Unit
@@ -642,6 +726,41 @@ private fun RoadmapSettingsDialog(
                     }
                 }
                 Spacer(Modifier.size(10.dp))
+                Text(
+                    text = stringResource(R.string.roadmap_people_title).uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (linked.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.roadmap_people_none),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                linked.forEach { person ->
+                    val share = shares.firstOrNull { it.personId == person.id }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Text(text = person.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Text(
+                            text = "${Math.round(share?.percent ?: 0.0)}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        TextButton(onClick = { onUnlink(person.id) }) { Text("\u00D7") }
+                    }
+                }
+                if (candidates.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.roadmap_people_add),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    candidates.take(6).forEach { person ->
+                        TextButton(onClick = { onLink(person.id) }) { Text("+ " + person.name) }
+                    }
+                }
+                Spacer(Modifier.size(10.dp))
                 if (confirming) {
                     TextButton(onClick = onDelete) {
                         Text(stringResource(R.string.roadmap_delete), color = MaterialTheme.colorScheme.error)
@@ -667,6 +786,7 @@ private fun RoadmapSettingsDialog(
 @Composable
 private fun BlockEditorDialog(
     block: RoadmapBlockEntity,
+    linkedPeople: List<PersonEntity> = emptyList(),
     onDismiss: () -> Unit,
     onSave: (RoadmapBlockEntity) -> Unit,
     onDelete: () -> Unit
@@ -682,6 +802,10 @@ private fun BlockEditorDialog(
     var kind by remember { mutableStateOf(block.kind) }
     var heightPercent by remember { mutableStateOf(block.heightPercent) }
     var image by remember { mutableStateOf(block.imageUri) }
+    var owner by remember { mutableStateOf(block.byPersonId) }
+    var pickingOwner by remember { mutableStateOf(false) }
+    // A block that has a place on the map is hung there; this is what hangs it and takes it down.
+    var pinned by remember { mutableStateOf(block.xPercent >= 0.0 && block.yPercent >= 0.0) }
     var confirming by remember { mutableStateOf(false) }
     val pick = rememberImagePicker { uri -> image = uri }
 
@@ -819,6 +943,44 @@ private fun BlockEditorDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = { pinned = !pinned }) {
+                        Text(stringResource(if (pinned) R.string.roadmap_unpin else R.string.roadmap_pin))
+                    }
+                    if (linkedPeople.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.roadmap_who_did_it).uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            FilterChip(
+                                selected = owner == null,
+                                onClick = { owner = null },
+                                label = { Text(stringResource(R.string.roadmap_who_me)) }
+                            )
+                            // Anyone linked to the roadmap, however many there are: the picker
+                            // lists them all, so a long list can never hide somebody.
+                            val chosen = linkedPeople.firstOrNull { it.id == owner }
+                            TextButton(onClick = { pickingOwner = true }) {
+                                Text(
+                                    text = chosen?.name ?: stringResource(R.string.roadmap_who_pick),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+                        if (pickingOwner) {
+                            com.blife_os.bisto.ui.components.PersonPickerDialog(
+                                people = linkedPeople,
+                                allowNobody = false,
+                                title = stringResource(R.string.roadmap_who_did_it),
+                                onPick = { person ->
+                                    owner = person?.id
+                                    pickingOwner = false
+                                },
+                                onDismiss = { pickingOwner = false }
+                            )
+                        }
+                    }
                     ArrowShape.entries.forEach { option ->
                         FilterChip(
                             selected = arrow == option.name,
@@ -868,7 +1030,11 @@ private fun BlockEditorDialog(
                         medal = medal,
                         kind = kind,
                         heightPercent = heightPercent,
-                        imageUri = image
+                        imageUri = image,
+                        byPersonId = owner,
+                        // A new pin lands near the top-left of the map, clear of the path.
+                        xPercent = if (pinned) (if (block.xPercent >= 0.0) block.xPercent else 0.12) else -1.0,
+                        yPercent = if (pinned) (if (block.yPercent >= 0.0) block.yPercent else 0.12) else -1.0
                     )
                 )
             }) { Text(stringResource(R.string.common_save)) }
@@ -923,6 +1089,7 @@ private fun kindLabel(kind: MapBlockKind): String = when (kind) {
     MapBlockKind.SHEET -> stringResource(R.string.roadmap_kind_sheet)
     MapBlockKind.NOTE -> stringResource(R.string.roadmap_kind_note)
     MapBlockKind.PHOTO -> stringResource(R.string.roadmap_kind_photo)
+    MapBlockKind.CONTAINER -> stringResource(R.string.roadmap_kind_container)
     MapBlockKind.CHECKPOINT -> stringResource(R.string.roadmap_kind_checkpoint)
 }
 
@@ -951,4 +1118,97 @@ private fun AddStepDialog(onDismiss: () -> Unit, onPick: (MapBlockKind) -> Unit)
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
         }
     )
+}
+
+/**
+ * A note or a picture hung on the map: a page-shaped square with a pin at its head. The pin is the
+ * only thing that drags it, which is what makes it feel hung on the screen rather than lying on it.
+ * It never leaves the canvas, and it opens from the pin too, in work mode as well.
+ */
+@Composable
+private fun PinnedNote(
+    block: RoadmapBlockEntity,
+    startX: Float,
+    startY: Float,
+    widthDp: Float,
+    canvasWidth: Float,
+    canvasHeight: Float,
+    onClick: () -> Unit,
+    onMoved: (Double, Double) -> Unit
+) {
+    var position by remember(block.id, block.xPercent, block.yPercent) {
+        mutableStateOf(Offset(startX, startY))
+    }
+    val base = Color(block.colorArgb)
+    Box(
+        modifier = Modifier
+            .offset(x = position.x.dp, y = position.y.dp)
+            .width(widthDp.dp)
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(base)
+                    .pointerInput(block.id, canvasWidth, canvasHeight) {
+                        detectDragGestures(
+                            onDrag = { change, delta ->
+                                change.consume()
+                                position = Offset(
+                                    (position.x + delta.x).coerceIn(0f, (canvasWidth - widthDp).coerceAtLeast(0f)),
+                                    (position.y + delta.y).coerceIn(0f, (canvasHeight - 120f).coerceAtLeast(0f))
+                                )
+                            },
+                            onDragEnd = {
+                                onMoved(
+                                    (position.x / canvasWidth.coerceAtLeast(1f)).toDouble(),
+                                    (position.y / canvasHeight.coerceAtLeast(1f)).toDouble()
+                                )
+                            }
+                        )
+                    }
+                    .clickable(onClick = onClick),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(text = "\uD83D\uDCCC", style = MaterialTheme.typography.labelSmall)
+            }
+            Spacer(Modifier.size(4.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(150.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(base.copy(alpha = 0.18f))
+                    .border(1.5.dp, base.copy(alpha = 0.8f), RoundedCornerShape(6.dp))
+                    .clickable(onClick = onClick)
+                    .padding(8.dp)
+            ) {
+                Column {
+                    if (block.imageUri != null) {
+                        UriImage(
+                            uri = block.imageUri,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxWidth().height(90.dp)
+                        )
+                    }
+                    Text(
+                        text = block.title,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (block.description.isNotBlank()) {
+                        Text(
+                            text = block.description,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

@@ -9,6 +9,9 @@ import com.blife_os.bisto.data.BlifeDatabase
 import com.blife_os.bisto.data.entity.NoteEntity
 import com.blife_os.bisto.data.entity.ProjectEntity
 import com.blife_os.bisto.data.entity.PersonEntity
+import com.blife_os.bisto.data.entity.PersonTagEntity
+import com.blife_os.bisto.data.entity.PersonTagRow
+import com.blife_os.bisto.data.entity.RelationTagEntity
 import com.blife_os.bisto.data.entity.ProjectMemberEntity
 import com.blife_os.bisto.data.entity.ProjectStepEntity
 import com.blife_os.bisto.data.entity.QuickNoteEntity
@@ -114,6 +117,49 @@ class NotesRepository(private val db: BlifeDatabase) {
     // --- the people book ---
 
     fun observePeople(): Flow<List<PersonEntity>> = db.personDao().observeAll()
+
+    /** One person, kept live, so their screen follows a save without going back to the list. */
+    fun observePerson(personId: Long): Flow<PersonEntity?> = db.personDao().observeOne(personId)
+
+    suspend fun person(personId: Long): PersonEntity? = db.personDao().find(personId)
+
+    // --- relationship tags ---
+
+    fun observeTags(): Flow<List<RelationTagEntity>> = db.relationTagDao().observeAll()
+
+    fun observeAllPersonTags(): Flow<List<PersonTagRow>> = db.personTagDao().observeAll()
+
+    fun observePersonTags(personId: Long): Flow<List<PersonTagRow>> = db.personTagDao().observeForPerson(personId)
+
+    suspend fun tagsOf(personId: Long): List<RelationTagEntity> = db.personTagDao().tagsOf(personId)
+
+    suspend fun addTag(name: String, colour: String): Long {
+        val clean = name.trim()
+        if (clean.isEmpty()) return 0L
+        val existing = db.relationTagDao().listAll()
+        if (existing.any { it.name.equals(clean, ignoreCase = true) }) return 0L
+        return db.relationTagDao().insert(
+            RelationTagEntity(name = clean, colour = colour, sortOrder = existing.size)
+        )
+    }
+
+    suspend fun updateTag(tag: RelationTagEntity) = db.relationTagDao().update(tag)
+
+    /** Deleting a tag takes it off everyone; the people themselves are untouched. */
+    suspend fun deleteTag(tag: RelationTagEntity) {
+        db.personTagDao().clearForTag(tag.id)
+        db.relationTagDao().delete(tag)
+    }
+
+    suspend fun setPersonTags(personId: Long, tagIds: List<Long>) {
+        db.personTagDao().clearForPerson(personId)
+        tagIds.distinct().forEach { tagId -> db.personTagDao().insert(PersonTagEntity(personId, tagId)) }
+    }
+
+    suspend fun addPersonTag(personId: Long, tagId: Long) =
+        db.personTagDao().insert(PersonTagEntity(personId, tagId))
+
+    suspend fun removePersonTag(personId: Long, tagId: Long) = db.personTagDao().remove(personId, tagId)
 
     suspend fun addPerson(name: String, description: String, photoUri: String?, phone: String, note: String, tag: String): Long =
         addPerson(

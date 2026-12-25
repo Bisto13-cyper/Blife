@@ -72,6 +72,7 @@ fun HomeScreen(
     onOpenNote: (Long) -> Unit,
     onOpenProject: (Long) -> Unit,
     onOpenPeople: () -> Unit,
+    onOpenProfile: () -> Unit,
     onOpenMemorization: () -> Unit,
     onOpenRanking: () -> Unit,
     onOpenImportant: () -> Unit,
@@ -80,7 +81,6 @@ fun HomeScreen(
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var sideOpen by rememberSaveable { mutableStateOf(false) }
-    var profileOpen by rememberSaveable { mutableStateOf(false) }
     val tabs = HomeTab.entries
 
     Scaffold(
@@ -120,7 +120,7 @@ fun HomeScreen(
                 .padding(padding)
                 .consumeWindowInsets(padding)
         ) {
-            ProfileStrip(onMenu = { sideOpen = true }, onProfile = { profileOpen = true })
+            ProfileStrip(onMenu = { sideOpen = true }, onProfile = onOpenProfile)
             Box(modifier = Modifier.weight(1f)) {
                 when (tabs[tab]) {
                     HomeTab.TASKS -> TodayScreen(
@@ -150,7 +150,7 @@ fun HomeScreen(
                 sideOpen = false
                 when (entry) {
                     SideEntry.GENERAL -> onOpenSettings()
-                    SideEntry.PROFILE -> profileOpen = true
+                    SideEntry.PROFILE -> onOpenProfile()
                     SideEntry.PEOPLE -> onOpenPeople()
                     SideEntry.MORE -> onOpenMore()
                     SideEntry.ROADMAP -> onOpenRoadmap()
@@ -163,22 +163,6 @@ fun HomeScreen(
         )
         }
 
-    if (profileOpen) {
-        val context = LocalContext.current
-        val preferences = (context.applicationContext as BlifeApplication).preferences
-        val profile by preferences.profile.collectAsStateWithLifecycle()
-        val pet by preferences.pet.collectAsStateWithLifecycle()
-        val petCorner by preferences.petCorner.collectAsStateWithLifecycle()
-        ProfileDialog(
-            profile = profile,
-            pet = pet,
-            petCorner = petCorner,
-            onPet = { preferences.setPet(it) },
-            onPetCorner = { preferences.setPetCorner(it) },
-            onDismiss = { profileOpen = false },
-            onSave = { updated -> preferences.updateProfile(updated); profileOpen = false }
-        )
-    }
 }
 
 private fun iconFor(tab: HomeTab) = when (tab) {

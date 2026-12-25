@@ -27,4 +27,18 @@ object Progress {
 
     /** How much is left on a card, never below zero. */
     fun remaining(required: Double, done: Double): Double = (required - done).coerceAtLeast(0.0)
+
+    /**
+     * A completed amount can never be more than what was required. A card of 20 pages cannot have
+     * 25 done: that is not a percentage over 100, it is a mistake in the number, and it is refused
+     * rather than quietly trimmed.
+     */
+    fun tooMuchDone(required: Double, done: Double): Boolean = required > 0.0 && done > required + 0.0001
+
+    /** The amount to store: the number he typed, or the ceiling when he typed past it. */
+    fun clampDone(required: Double, done: Double): Double = when {
+        done < 0.0 -> 0.0
+        required > 0.0 && done > required -> required
+        else -> done
+    }
 }

@@ -11,6 +11,8 @@ import com.blife_os.bisto.ui.home.HomeScreen
 import com.blife_os.bisto.ui.ideas.IdeaEditorScreen
 import com.blife_os.bisto.ui.notes.NoteEditorScreen
 import com.blife_os.bisto.ui.people.PeopleScreen
+import com.blife_os.bisto.ui.people.PersonScreen
+import com.blife_os.bisto.ui.profile.ProfileScreen
 import com.blife_os.bisto.ui.debts.DebtsScreen
 import com.blife_os.bisto.ui.important.ImportantScreen
 import com.blife_os.bisto.ui.memory.MemorizationScreen
@@ -63,6 +65,8 @@ object Routes {
     const val IDEA_EDITOR = "idea/{ideaId}"
     const val NOTE_EDITOR = "note/{noteId}"
     const val PEOPLE = "people"
+    const val PROFILE = "profile"
+    const val PERSON = "person/{personId}"
     const val MEMORIZATION = "memorization"
     const val MEM_GROUP = "mem/{groupId}"
     const val RANKING = "ranking"
@@ -76,6 +80,8 @@ object Routes {
     fun taskEditor(taskId: Long): String = "task/$taskId"
 
     fun project(projectId: Long): String = "project/$projectId"
+
+    fun person(personId: Long): String = "person/$personId"
 
     fun sheet(sheetId: Long): String = "sheet/$sheetId"
 
@@ -110,6 +116,7 @@ fun BlifeApp() {
                 onOpenNote = { id -> navController.navigate(Routes.note(id)) },
                 onOpenProject = { id -> navController.navigate(Routes.project(id)) },
                 onOpenPeople = { navController.navigate(Routes.PEOPLE) },
+                onOpenProfile = { navController.navigate(Routes.PROFILE) },
                 onOpenMemorization = { navController.navigate(Routes.MEMORIZATION) },
                 onOpenRanking = { navController.navigate(Routes.RANKING) },
                 onOpenImportant = { navController.navigate(Routes.IMPORTANT) },
@@ -308,7 +315,25 @@ fun BlifeApp() {
             )
         }
         composable(Routes.PEOPLE) {
-            PeopleScreen(onBack = { navController.popBackStack() })
+            PeopleScreen(
+                onBack = { navController.popBackStack() },
+                onOpenPerson = { id -> navController.navigate(Routes.person(id)) }
+            )
+        }
+        composable(Routes.PROFILE) {
+            ProfileScreen(
+                onBack = { navController.popBackStack() },
+                onOpenSettings = { navController.navigate(Routes.SETTINGS) }
+            )
+        }
+        composable(
+            route = Routes.PERSON,
+            arguments = listOf(navArgument("personId") { type = NavType.LongType })
+        ) { entry ->
+            PersonScreen(
+                personId = entry.arguments?.getLong("personId") ?: 0L,
+                onBack = { navController.popBackStack() }
+            )
         }
         composable(Routes.SEARCH) {
             SearchScreen(

@@ -423,9 +423,62 @@ object BlifeMigrations {
         }
     }
 
+    /**
+     * 21 -> 22: people get a nickname, a birthday and their clouds, and relationship tags get rows
+     * of their own with a colour.
+     *
+     * Additive. Every person keeps every word he typed, `people.tag` stays exactly where it is and
+     * keeps showing as a plain label, and no existing row changes.
+     */
+    val MIGRATION_21_22 = object : Migration(21, 22) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `people` ADD COLUMN `nickname` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `people` ADD COLUMN `birthday` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `people` ADD COLUMN `clouds` TEXT NOT NULL DEFAULT ''")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `relation_tags` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, " +
+                    "`colour` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)"
+            )
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_relation_tags_name` ON `relation_tags` (`name`)")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `person_tags` (`personId` INTEGER NOT NULL, " +
+                    "`tagId` INTEGER NOT NULL, PRIMARY KEY(`personId`, `tagId`))"
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_person_tags_tagId` ON `person_tags` (`tagId`)")
+        }
+    }
+
+    /**
+     * 22 -> 23: the roadmap grows up.
+     *
+     * Blocks get a place on the map for a pinned note or picture, and the person who did them.
+     * Items learn what they are - a line of text, a to-do, a counter, a percentage, a sheet or a
+     * picture - and a roadmap remembers whether it is in work mode. People can be linked to a
+     * roadmap. Every existing item becomes a to-do, which is exactly what it was.
+     */
+    val MIGRATION_22_23 = object : Migration(22, 23) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `roadmaps` ADD COLUMN `workMode` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `roadmap_blocks` ADD COLUMN `xPercent` REAL NOT NULL DEFAULT -1")
+            db.execSQL("ALTER TABLE `roadmap_blocks` ADD COLUMN `yPercent` REAL NOT NULL DEFAULT -1")
+            db.execSQL("ALTER TABLE `roadmap_blocks` ADD COLUMN `byPersonId` INTEGER")
+            db.execSQL("ALTER TABLE `roadmap_items` ADD COLUMN `kind` TEXT NOT NULL DEFAULT 'TODO'")
+            db.execSQL("ALTER TABLE `roadmap_items` ADD COLUMN `percent` REAL")
+            db.execSQL("ALTER TABLE `roadmap_items` ADD COLUMN `sheetId` INTEGER")
+            db.execSQL("ALTER TABLE `roadmap_items` ADD COLUMN `imageUri` TEXT")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `roadmap_people` (`roadmapId` INTEGER NOT NULL, " +
+                    "`personId` INTEGER NOT NULL, `addedAt` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`roadmapId`, `personId`))"
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_roadmap_people_personId` ON `roadmap_people` (`personId`)")
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
         MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
-        MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21
+        MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23
     )
 }

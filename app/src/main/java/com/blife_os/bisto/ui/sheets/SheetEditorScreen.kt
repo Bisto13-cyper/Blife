@@ -55,6 +55,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -266,6 +268,12 @@ fun SheetEditorScreen(
                     }
                     Spacer(Modifier.width(ROW_ACTION_WIDTH))
                 }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(skinInk.copy(alpha = 0.28f))
+                )
             }
             if (searchOpen) {
                 OutlinedTextField(
@@ -338,6 +346,16 @@ fun SheetEditorScreen(
                             )
                             .height(ROW_HEIGHT)
                             .background(tint ?: Color.Transparent)
+                            // A sheet is ruled: every row has a line under it, which is half of
+                            // what makes it read as a table and not as a box you stuff things in.
+                            .drawBehind {
+                                drawLine(
+                                    color = skinInk.copy(alpha = 0.16f),
+                                    start = Offset(0f, size.height),
+                                    end = Offset(size.width, size.height),
+                                    strokeWidth = 1f
+                                )
+                            }
                     ) {
                         RowNumberCell(
                             number = index + 1,
@@ -347,7 +365,31 @@ fun SheetEditorScreen(
                             ground = Color(skin.headerGround),
                             onMove = viewModel::moveRow
                         )
-                        Row(modifier = Modifier.weight(1f).horizontalScroll(hScroll)) {
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .fillMaxHeight()
+                                .background(skinInk.copy(alpha = 0.16f))
+                        )
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(hScroll)
+                                // A grid is a grid: a line between every pair of body cells too,
+                                // drawn behind them at the columns' own widths.
+                                .drawBehind {
+                                    var x = 0f
+                                    columns.forEach { column ->
+                                        x += widthFor(column).toPx()
+                                        drawLine(
+                                            color = skinInk.copy(alpha = 0.14f),
+                                            start = Offset(x, 0f),
+                                            end = Offset(x, size.height),
+                                            strokeWidth = 1f
+                                        )
+                                    }
+                                }
+                        ) {
                             columns.forEachIndexed { columnIndex, column ->
                                 val width = widthFor(column)
                                 when (column.kind) {

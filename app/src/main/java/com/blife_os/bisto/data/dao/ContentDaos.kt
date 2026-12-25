@@ -69,6 +69,12 @@ interface PersonDao {
     @Query("SELECT * FROM people ORDER BY name COLLATE NOCASE ASC")
     fun observeAll(): Flow<List<PersonEntity>>
 
+    @Query("SELECT * FROM people WHERE id = :id")
+    fun observeOne(id: Long): Flow<PersonEntity?>
+
+    @Query("SELECT * FROM people WHERE id = :id")
+    suspend fun find(id: Long): PersonEntity?
+
     @Query("SELECT * FROM people ORDER BY id ASC")
     suspend fun listAll(): List<PersonEntity>
 

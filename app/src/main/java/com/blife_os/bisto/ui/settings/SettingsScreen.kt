@@ -54,8 +54,20 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     val features = prefs.features
     val theme = prefs.theme
     val preview = app.themePreview
+    val look = prefs.look
+    val savedLooks = prefs.savedLooks
+    val profileDisplay = prefs.profileDisplay
 
     fun toggle(feature: Feature, on: Boolean) = prefs.set(feature, on)
+
+    fun setLook(next: com.blife_os.bisto.core.Look) = prefs.setLook(next)
+
+    fun saveLook(next: com.blife_os.bisto.core.Look) = prefs.saveLook(next)
+
+    fun deleteLook(name: String) = prefs.deleteLook(name)
+
+    fun updateProfileDisplay(block: (Preferences.ProfileDisplay) -> Preferences.ProfileDisplay) =
+        prefs.updateProfileDisplay(block)
 
     fun updateTheme(block: (Preferences.ThemeSettings) -> Preferences.ThemeSettings) = prefs.updateTheme(block)
 
@@ -67,7 +79,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 private data class FeatureCopy(val feature: Feature, val title: Int, val body: Int)
 
 /** Where the settings are, one page at a time instead of everything stacked on one screen. */
-private enum class SettingsRoute { HUB, THEMES, FEATURES, SHORTCUTS, CRASH }
+private enum class SettingsRoute { HUB, APPEARANCE, THEMES, PEOPLE, FEATURES, SHORTCUTS, CRASH }
 
 /**
  * Settings is a list of sections, and each section opens on its own page. Nothing here is a pile
@@ -86,11 +98,27 @@ fun SettingsScreen(
     when (route) {
         SettingsRoute.HUB -> SettingsHub(
             onBack = onBack,
+            onAppearance = { route = SettingsRoute.APPEARANCE },
             onThemes = { route = SettingsRoute.THEMES },
+            onPeople = { route = SettingsRoute.PEOPLE },
             onFeatures = { route = SettingsRoute.FEATURES },
             onShortcuts = { route = SettingsRoute.SHORTCUTS },
             onCrash = { route = SettingsRoute.CRASH }
         )
+        SettingsRoute.APPEARANCE -> SectionScreen(
+            title = R.string.settings_hub_look_title,
+            body = R.string.settings_hub_look_body,
+            onBack = backToHub
+        ) {
+            AppearanceSection(viewModel = viewModel)
+        }
+        SettingsRoute.PEOPLE -> SectionScreen(
+            title = R.string.settings_hub_people_title,
+            body = R.string.settings_hub_people_body,
+            onBack = backToHub
+        ) {
+            PeopleSection(viewModel = viewModel)
+        }
         SettingsRoute.THEMES -> ThemesScreen(viewModel = viewModel, onBack = backToHub)
         SettingsRoute.FEATURES -> FeaturesScreen(viewModel = viewModel, onBack = backToHub)
         SettingsRoute.SHORTCUTS -> ShortcutsScreen(onBack = backToHub)
@@ -101,7 +129,9 @@ fun SettingsScreen(
 @Composable
 private fun SettingsHub(
     onBack: () -> Unit,
+    onAppearance: () -> Unit,
     onThemes: () -> Unit,
+    onPeople: () -> Unit,
     onFeatures: () -> Unit,
     onShortcuts: () -> Unit,
     onCrash: () -> Unit
@@ -127,9 +157,23 @@ private fun SettingsHub(
         ) {
             item {
                 HubRow(
+                    title = stringResource(R.string.settings_hub_look_title),
+                    body = stringResource(R.string.settings_hub_look_body),
+                    onClick = onAppearance
+                )
+            }
+            item {
+                HubRow(
                     title = stringResource(R.string.settings_hub_themes_title),
                     body = stringResource(R.string.settings_hub_themes_body),
                     onClick = onThemes
+                )
+            }
+            item {
+                HubRow(
+                    title = stringResource(R.string.settings_hub_people_title),
+                    body = stringResource(R.string.settings_hub_people_body),
+                    onClick = onPeople
                 )
             }
             item {

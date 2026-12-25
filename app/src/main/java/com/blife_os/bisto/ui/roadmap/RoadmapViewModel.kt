@@ -4,10 +4,13 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.blife_os.bisto.BlifeApplication
+import com.blife_os.bisto.core.ItemKind
 import com.blife_os.bisto.core.RoadmapMath
 import com.blife_os.bisto.data.entity.RoadmapBlockEntity
 import com.blife_os.bisto.data.entity.RoadmapEntity
+import com.blife_os.bisto.data.entity.PersonEntity
 import com.blife_os.bisto.data.entity.RoadmapItemEntity
+import com.blife_os.bisto.data.entity.RoadmapPersonEntity
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -16,6 +19,15 @@ import kotlinx.coroutines.launch
 class RoadmapViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = (application as BlifeApplication).roadmapRepository
+    private val notes = (application as BlifeApplication).notesRepository
+
+    /** Everyone in the book, for linking to a roadmap and for saying who did an achievement. */
+    val people: StateFlow<List<PersonEntity>> = notes.observePeople()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Which people are linked to which roadmap. */
+    val links: StateFlow<List<RoadmapPersonEntity>> = repository.observeLinks()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val roadmaps: StateFlow<List<RoadmapEntity>> = repository.observeRoadmaps()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -69,7 +81,60 @@ class RoadmapViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { repository.deleteItem(item) }
     }
 
+    // --- work mode ---
+
+    /** Work mode is kept on the roadmap itself, so leaving the map does not silently unlock it. */
+    fun setWorkMode(roadmap: RoadmapEntity, on: Boolean) {
+        viewModelScope.launch { repository.setWorkMode(roadmap, on) }
+    }
+
+    // --- pinned notes and pictures ---
+
+    fun pinBlock(block: RoadmapBlockEntity, xPercent: Double, yPercent: Double) {
+        viewModelScope.launch { repository.pinBlock(block, xPercent, yPercent) }
+    }
+
+    // --- the new line kinds ---
+
+    fun addLine(blockId: Long, title: String, kind: ItemKind, weight: Double = 1.0, number: Double? = null) {
+        viewModelScope.launch { repository.addItem(blockId, title, kind, weight, number) }
+    }
+
+    fun bumpCounter(item: RoadmapItemEntity, by: Double) {
+        viewModelScope.launch { repository.bumpCounter(item, by) }
+    }
+
+    fun setPercent(item: RoadmapItemEntity, percent: Double) {
+        viewModelScope.launch { repository.setPercent(item, percent) }
+    }
+
+    // --- who did it ---
+
+    fun setBlockOwner(block: RoadmapBlockEntity, personId: Long?) {
+        viewModelScope.launch { repository.setBlockOwner(block, personId) }
+    }
+
+    // --- the people linked to a roadmap ---
+
+    fun linkPerson(roadmapId: Long, personId: Long) {
+        viewModelScope.launch { repository.linkPerson(roadmapId, personId) }
+    }
+
+    fun unlinkPerson(roadmapId: Long, personId: Long) {
+        viewModelScope.launch { repository.unlinkPerson(roadmapId, personId) }
+    }
+
     /** Percent per block id, computed from the lines inside it. */
     fun percents(): Map<Long, Double?> = items.value.groupBy { it.blockId }
-        .mapValues { (_, lines) -> RoadmapMath.blockPercent(lines.map { it.done to it.weight }) }
+        .mapValues { (_, lines) -> com.blife_os.bisto.core.ItemProgress.blockPercent(
+            lines = lines.map { line ->
+                Triple(
+                    com.blife_os.bisto.core.ItemKind.entries.firstOrNull { it.name == line.kind }
+                        ?: com.blife_os.bisto.core.ItemKind.TODO,
+                    line.done,
+                    if (line.percent != null) line.percent else line.numberValue
+                )
+            },
+            weights = lines.map { it.weight }
+        ) }
 }

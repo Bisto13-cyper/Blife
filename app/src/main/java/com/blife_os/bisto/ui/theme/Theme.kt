@@ -13,7 +13,12 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.ColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import com.blife_os.bisto.core.AccentChoice
+import com.blife_os.bisto.core.Look
+import com.blife_os.bisto.core.Looks
 import com.blife_os.bisto.core.ThemeMode
 
 /**
@@ -183,6 +188,86 @@ fun BlifeTheme(content: @Composable () -> Unit) {
         typography = BlifeTypography,
         shapes = BlifeShapes,
         content = content
+    )
+}
+
+/**
+ * The look-driven variant: every colour, the corners, the shadows and the speed of the small
+ * movements come from one [Look]. The original look is the app exactly as it shipped, so choosing
+ * it changes nothing at all.
+ */
+@Composable
+fun BlifeTheme(look: Look, content: @Composable () -> Unit) {
+    val safe = Looks.withReadableInk(look)
+    val scheme = remember(safe) { if (safe.isBlife) BlifeColorScheme else schemeFor(safe) }
+    val shapes = remember(safe) { shapesFor(safe) }
+    CompositionLocalProvider(LocalLook provides safe) {
+        MaterialTheme(colorScheme = scheme, typography = BlifeTypography, shapes = shapes, content = content)
+    }
+}
+
+private fun schemeFor(look: Look): ColorScheme {
+    val ground = Color(Looks.argb(look.background) ?: 0xFF0A0B0DL)
+    val surface = Color(Looks.argb(look.surface) ?: 0xFF12141AL)
+    val raised = Color(Looks.argb(Looks.raised(look)) ?: 0xFF191C23L)
+    val accent = Color(Looks.argb(look.accent) ?: 0xFF7AA2FFL)
+    val ink = Color(Looks.argb(look.ink) ?: 0xFFECEDEFL)
+    val muted = Color(Looks.argb(Looks.muted(look)) ?: 0xFF9AA1ACL)
+    val container = accent.copy(alpha = if (look.dark) 0.18f else 0.22f)
+    return if (look.dark) {
+        darkColorScheme(
+            primary = accent,
+            onPrimary = ground,
+            primaryContainer = container,
+            onPrimaryContainer = ink,
+            secondary = muted,
+            onSecondary = ground,
+            background = ground,
+            onBackground = ink,
+            surface = surface,
+            onSurface = ink,
+            surfaceVariant = raised,
+            onSurfaceVariant = muted,
+            surfaceContainer = surface,
+            surfaceContainerHigh = raised,
+            outline = raised,
+            outlineVariant = raised,
+            error = BlifePalette.Danger,
+            onError = ground,
+            scrim = Color(0xCC000000)
+        )
+    } else {
+        lightColorScheme(
+            primary = accent,
+            onPrimary = Color.White,
+            primaryContainer = container,
+            onPrimaryContainer = ink,
+            secondary = muted,
+            onSecondary = Color.White,
+            background = ground,
+            onBackground = ink,
+            surface = surface,
+            onSurface = ink,
+            surfaceVariant = raised,
+            onSurfaceVariant = muted,
+            surfaceContainer = surface,
+            surfaceContainerHigh = raised,
+            outline = raised,
+            outlineVariant = raised,
+            error = BlifePalette.Danger,
+            onError = Color.White,
+            scrim = Color(0xCC000000)
+        )
+    }
+}
+
+private fun shapesFor(look: Look): Shapes {
+    val corner = Looks.cornerDp(look)
+    return Shapes(
+        extraSmall = RoundedCornerShape((corner / 2).dp),
+        small = RoundedCornerShape((corner * 3 / 4).dp),
+        medium = RoundedCornerShape(corner.dp),
+        large = RoundedCornerShape((corner * 5 / 4).dp)
     )
 }
 

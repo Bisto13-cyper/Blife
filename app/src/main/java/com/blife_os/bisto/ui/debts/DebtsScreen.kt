@@ -57,6 +57,8 @@ import com.blife_os.bisto.data.entity.DebtEntity
 import com.blife_os.bisto.data.entity.PersonEntity
 import com.blife_os.bisto.ui.components.BlifeTopBar
 import com.blife_os.bisto.ui.components.EmptyState
+import com.blife_os.bisto.ui.components.PersonField
+import com.blife_os.bisto.ui.components.PersonPickerDialog
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -264,26 +266,24 @@ fun DebtsScreen(
             title = { Text(stringResource(R.string.debt_add)) },
             text = {
                 Column {
-                    if (people.isNotEmpty()) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(bottom = 6.dp)
-                        ) {
-                            people.take(4).forEach { person ->
-                                AssistChip(
-                                    onClick = { name = person.name; personId = person.id },
-                                    label = { Text(person.name) }
-                                )
-                            }
-                        }
-                    }
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it; personId = null },
-                        label = { Text(stringResource(R.string.debt_person)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                    var picking by remember { mutableStateOf(false) }
+                    PersonField(
+                        label = stringResource(R.string.debt_person),
+                        person = people.firstOrNull { it.id == personId },
+                        onClick = { picking = true }
                     )
+                    if (picking) {
+                        PersonPickerDialog(
+                            people = people,
+                            allowNobody = false,
+                            onPick = { picked ->
+                                personId = picked?.id
+                                name = picked?.name.orEmpty()
+                                picking = false
+                            },
+                            onDismiss = { picking = false }
+                        )
+                    }
                     Spacer(Modifier.size(8.dp))
                     OutlinedTextField(
                         value = amount,
@@ -323,7 +323,7 @@ fun DebtsScreen(
                         viewModel.add(personId, name, minor, direction, note)
                         adding = false
                     },
-                    enabled = name.isNotBlank() && (SheetMath.parseNumber(amount) ?: 0.0) > 0.0
+                    enabled = personId != null && (SheetMath.parseNumber(amount) ?: 0.0) > 0.0
                 ) { Text(stringResource(R.string.common_save)) }
             },
             dismissButton = {

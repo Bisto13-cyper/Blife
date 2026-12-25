@@ -909,4 +909,94 @@
     <string name="model_preview_note">أرقام مؤقتة للمعاينة بس، مش بتتحفظ.</string>
     <string name="sheet_row_undo">رجّع</string>
     <string name="sheet_row_deleted">الصف %1$d اتمسح</string>
+    <string name="age_both">%1$d سنة · %2$d هجري</string>
+    <string name="age_years">%1$d سنة</string>
+    <string name="age_compact">%1$d سنة</string>
+    <string name="hijri_format">%1$d %2$s %3$d</string>
+    <string name="profile_nickname">اللقب</string>
+    <string name="profile_birthday">تاريخ الميلاد</string>
+    <string name="profile_birthday_line">%1$s · %2$s</string>
+    <string name="profile_birthday_line_short">%1$s</string>
+    <string name="profile_clouds">السحاب</string>
+    <string name="profile_clouds_type">أو اكتب إيموجي</string>
+    <string name="profile_show_date">إظهار التاريخ</string>
+    <string name="profile_show_hijri">إظهار التاريخ الهجري</string>
+    <string name="profile_show_birthday">إظهار تاريخ الميلاد</string>
+    <string name="person_picker_title">اختار شخص</string>
+    <string name="person_picker_search">دوّر في الناس</string>
+    <string name="person_picker_nobody">من غير شخص</string>
+    <string name="person_picker_choose">اختار شخص</string>
+    <string name="person_picker_empty">مفيش حد بالاسم ده لسه.</string>
+    <string name="person_tags_title">العلاقات</string>
+    <string name="person_tag_add">ضيف علاقة</string>
+    <string name="person_tag_none">مفيش علاقات لسه</string>
+    <string name="person_tags_after_save">احفظ الشخص الأول، وبعدين حدّد علاقتك بيه.</string>
+    <string name="person_tags_note">العلاقة هي إيه الشخص ده بالنسبة لك. لو مسحتها بتتشال من كل الناس، والناس نفسها بتفضل.</string>
+    <string name="person_tag_delete_body">هتتشال من كل اللي عندهم العلاقة دي. الأشخاص نفسهم مش هيتسحبو.</string>
+    <string name="tag_duplicate">العلاقة دي موجودة بالفعل.</string>
+    <string name="tag_empty">اكتب اسم للعلاقة.</string>
+    <string name="person_delete_body">صفحته وعلاقاته هيمشوا معاه. ديونه بتفضل في قايمة الديون.</string>
+    <string name="settings_hub_look_title">الأشكال</string>
+    <string name="settings_hub_look_body">أشكال جاهزة، وألوان، وحواف، وظل، وسرعة الحركة الصغيرة</string>
+    <string name="settings_hub_people_title">البروفايل والناس</string>
+    <string name="settings_hub_people_body">اللي بيظهر في بروفايلك، وعلاقات الناس</string>
+    <string name="settings_profile_lines">السطور اللي فوق في بروفايلك</string>
+    <string name="appearance_presets">جاهزة</string>
+    <string name="appearance_this_look">الشكل الحالي</string>
+    <string name="appearance_dark">أرضية غامقة</string>
+    <string name="appearance_light">أرضية فاتحة</string>
+    <string name="appearance_ground">الأرضية</string>
+    <string name="appearance_cards">الكروت</string>
+    <string name="appearance_accent">اللون المميز</string>
+    <string name="appearance_text">النص</string>
+    <string name="appearance_ink_fixed">لون النص ده باهت ومش مقروء، فبيترسم أغمق من اللي متحدد هنا.</string>
+    <string name="appearance_corner">الحواف</string>
+    <string name="appearance_shadow">الظل</string>
+    <string name="appearance_motion">الحركة</string>
+    <string name="appearance_save">احفظ الشكل ده</string>
+    <string name="appearance_name">الاسم</string>
+    <string name="appearance_name_taken">عندك شكل بالاسم ده خلاص.</string>
+    <string name="appearance_save_action">احفظ</string>
+    <string name="appearance_mine">أشكالي</string>
+    <string name="appearance_apply">استخدمه</string>
+    <string name="appearance_file">الملف</string>
+    <string name="appearance_export">صدّر JSON</string>
+    <string name="appearance_import">استورد JSON</string>
+    <string name="appearance_exported">الشكل اتكتب في الملف ده.</string>
+    <string name="appearance_imported">الشكل اتستورد وشغال دلوقتي.</string>
+    <string name="appearance_import_failed">الملف ده مش شكل من أشكال Blife.</string>
+    <string name="appearance_file_note">الملف JSON عادي، فبيشتغل على أي تليفون وينفع تقراه بعينك.</string>
+    <string-array name="hijri_months">
+        <item>محرم</item>
+        <item>صفر</item>
+        <item>ربيع الأول</item>
+        <item>ربيع الآخر</item>
+        <item>جمادى الأولى</item>
+        <item>جمادى الآخرة</item>
+        <item>رجب</item>
+        <item>شعبان</item>
+        <item>رمضان</item>
+        <item>شوال</item>
+        <item>ذو القعدة</item>
+        <item>ذو الحجة</item>
+    </string-array>
+    <string name="roadmap_people_title">الناس على الخريطة دي</string>
+    <string name="roadmap_people_none">مفيش حد مربوط لسه. اربط حد وكل إنجاز يقول مين اللي عمله.</string>
+    <string name="roadmap_people_add">اربط حد</string>
+    <string name="roadmap_who_did_it">مين عملها</string>
+    <string name="roadmap_who_me">أنا</string>
+    <string name="roadmap_line_text">نص</string>
+    <string name="roadmap_line_todo">مهمة</string>
+    <string name="roadmap_line_counter">عدّاد</string>
+    <string name="roadmap_line_percent">نسبة</string>
+    <string name="roadmap_line_sheet">جدول</string>
+    <string name="roadmap_line_photo">صورة</string>
+    <string name="person_part_of">جزء من</string>
+    <string name="roadmap_kind_container">حاوية</string>
+    <string name="roadmap_pin">علّقها على الخريطة</string>
+    <string name="roadmap_unpin">شيلها من الخريطة</string>
+    <string name="important_copy">انسخ</string>
+    <string name="important_copied">اتنسخ</string>
+    <string name="important_weight_once">الأهمية بتتكتب مرة واحدة، وقت ما الكارت يتعمل.</string>
+    <string name="roadmap_who_pick">اختار مين</string>
 </resources>
