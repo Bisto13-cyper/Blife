@@ -41,6 +41,28 @@ object NoteImages {
         FOLDER + "/" + name
     }.getOrNull()
 
+    /**
+     * Writes bytes the app already holds - a picture carried inside an imported roadmap - into the
+     * app's own folder, and returns the address to store. The name is kept when it is safe, so two
+     * pictures with the same name do not overwrite each other.
+     */
+    fun store(context: Context, name: String, bytes: ByteArray): String? = runCatching {
+        val target = folder(context)
+        val safe = name.substringAfterLast('/').takeIf { it.isNotBlank() && it.length <= 80 } ?: "image.png"
+        var file = File(target, safe)
+        if (file.exists()) {
+            file = File(target, java.util.UUID.randomUUID().toString() + "-" + safe)
+        }
+        file.outputStream().use { output -> output.write(bytes) }
+        if (!file.exists() || file.length() == 0L) return null
+        FOLDER + "/" + file.name
+    }.getOrNull()
+
+    /** The bytes of a stored picture, for carrying it inside an export. */
+    fun read(context: Context, stored: String): ByteArray? = runCatching {
+        resolve(context, stored)?.readBytes()
+    }.getOrNull()
+
     /** Where a page's stored address actually points, or null when the file is gone. */
     fun resolve(context: Context, target: String): File? {
         if (target.isBlank()) return null

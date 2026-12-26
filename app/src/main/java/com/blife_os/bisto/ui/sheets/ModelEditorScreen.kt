@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.blife_os.bisto.R
+import com.blife_os.bisto.ui.components.BlifeTopBar
 import com.blife_os.bisto.core.ColumnKind
 import com.blife_os.bisto.core.ColumnRule
 import com.blife_os.bisto.core.Formula
@@ -73,14 +74,11 @@ fun ModelEditorScreen(
             .padding(horizontal = 16.dp)
             .padding(bottom = 32.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("\u2039") }
-            Text(
-                text = stringResource(R.string.model_editor_title),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(onClick = {
+        BlifeTopBar(
+            title = stringResource(R.string.model_editor_title),
+            onBack = onBack,
+            extraActions = {
+                TextButton(onClick = {
                 if (name.isBlank()) {
                     answer = "the model needs a name"
                     return@TextButton
@@ -94,8 +92,9 @@ fun ModelEditorScreen(
                         theme = theme
                     )
                 )
-            }) { Text(stringResource(R.string.common_save)) }
-        }
+                }) { Text(stringResource(R.string.common_save)) }
+            }
+        )
         answer?.let {
             Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
         }
@@ -224,7 +223,20 @@ fun ModelEditorScreen(
                         FilterChip(
                             selected = row.kind == kind,
                             onClick = {
-                                specials = specials.toMutableList().also { it[index] = row.copy(kind = kind) }
+                                // A shortcut fills the expression in; it never locks the row. If he
+                                // has already written his own expression it is left alone.
+                                val wasTemplate = row.expression.isBlank() ||
+                                    row.expression == SpecialRows.template(row.kind, row.columns.firstOrNull()?.plus(1) ?: 1)
+                                specials = specials.toMutableList().also {
+                                    it[index] = row.copy(
+                                        kind = kind,
+                                        expression = if (wasTemplate) {
+                                            SpecialRows.template(kind, row.columns.firstOrNull()?.plus(1) ?: 1)
+                                        } else {
+                                            row.expression
+                                        }
+                                    )
+                                }
                             },
                             label = { Text(kind.name.lowercase()) }
                         )
@@ -254,13 +266,15 @@ fun ModelEditorScreen(
                         )
                     }
                 }
-                if (row.kind == SpecialKind.FORMULA) {
+                run {
+                    // Every row shows its expression, whatever shortcut made it: a Sum row is a
+                    // SUM(...) he can open, read and edit, not a hidden operation.
                     // The caret matters: he writes a formula and then jumps back into the middle of
                     // it, so the menu has to follow the slash nearest the cursor, not the last one.
-                    var field by remember(index, row.formula) {
+                    var field by remember(index, row.formula, row.expression) {
                         mutableStateOf(
                             androidx.compose.ui.text.input.TextFieldValue(
-                                row.formula,
+                                if (row.formula.isNotBlank()) row.formula else row.expression,
                                 androidx.compose.ui.text.TextRange(row.formula.length)
                             )
                         )
@@ -305,7 +319,7 @@ fun ModelEditorScreen(
                                             androidx.compose.ui.text.TextRange(edit.selectionStart)
                                         )
                                         specials = specials.toMutableList().also {
-                                            it[index] = row.copy(formula = edit.text)
+                                            it[index] = row.copy(formula = edit.text, expression = edit.text)
                                         }
                                     }) { Text(suggestion) }
                                 }
@@ -328,7 +342,11 @@ fun ModelEditorScreen(
             }
         }
         TextButton(onClick = {
-            specials = specials + SpecialRow(SpecialKind.SUM, columns = emptyList())
+            specials = specials + SpecialRow(
+                kind = SpecialKind.SUM,
+                columns = emptyList(),
+                expression = SpecialRows.template(SpecialKind.SUM, 1)
+            )
         }) { Text(stringResource(R.string.model_add_special)) }
 
         HorizontalDivider(Modifier.padding(vertical = 10.dp))

@@ -328,6 +328,22 @@ fun SheetsScreen(
                     SheetCard(sheet = sheet, onClick = { onOpenSheet(sheet.id) })
                 }
             }
+            // The sheets that live in the group he entered. `level` only answers with the groups
+            // inside a level, so without this an entered group showed nothing but the up arrow.
+            if (!searching && currentGroup != com.blife_os.bisto.core.SheetGroups.NO_GROUP) {
+                val here = sheets.filter { it.groupId == currentGroup }
+                if (here.isEmpty() && sections.isEmpty()) {
+                    item(key = "empty-here") {
+                        EmptyState(
+                            title = stringResource(R.string.sheet_empty),
+                            body = stringResource(R.string.sheet_empty_body)
+                        )
+                    }
+                }
+                items(items = here, key = { "here-${it.id}" }) { sheet ->
+                    SheetCard(sheet = sheet, onClick = { onOpenSheet(sheet.id) })
+                }
+            }
             if (!searching) sections.forEach { section ->
                 if (section.groupId != com.blife_os.bisto.core.SheetGroups.NO_GROUP) {
                     item(key = "group-${section.groupId}") {

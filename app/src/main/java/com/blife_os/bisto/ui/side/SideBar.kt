@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ThumbUp
@@ -54,6 +55,7 @@ enum class SideEntry(@StringRes val label: Int, val icon: ImageVector) {
     PEOPLE(R.string.side_people, Icons.Filled.Person),
     MORE(R.string.side_more, Icons.Filled.List),
     ROADMAP(R.string.side_roadmap, Icons.Filled.DateRange),
+    CONNECT(R.string.side_connect, Icons.Filled.Share),
     MEMORIZATION(R.string.side_memorization, Icons.Filled.Star),
     RANKING(R.string.side_ranking, Icons.Filled.ThumbUp),
     IMPORTANT(R.string.side_important, Icons.Filled.Info),

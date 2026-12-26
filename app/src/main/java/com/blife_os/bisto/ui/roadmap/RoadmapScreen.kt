@@ -66,6 +66,7 @@ fun RoadmapScreen(
     val blocks by viewModel.blocks.collectAsStateWithLifecycle()
     val items by viewModel.items.collectAsStateWithLifecycle()
     var adding by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
 
     val blocksByMap = remember(blocks) { blocks.groupBy { it.roadmapId } }
     val itemsByBlock = remember(items) { items.groupBy { it.blockId } }
@@ -75,7 +76,15 @@ fun RoadmapScreen(
             BlifeTopBar(
                 title = stringResource(R.string.side_roadmap),
                 subtitle = stringResource(R.string.roadmap_subtitle),
-                onBack = onBack
+                onBack = onBack,
+                extraActions = {
+                    androidx.compose.material3.TextButton(onClick = { importing = true }) {
+                        Text(
+                            text = stringResource(R.string.roadmap_blr_import),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
             )
         },
         containerColor = Color.Transparent,
@@ -184,6 +193,14 @@ fun RoadmapScreen(
             dismissButton = {
                 TextButton(onClick = { adding = false }) { Text(stringResource(R.string.common_cancel)) }
             }
+        )
+    }
+
+    if (importing) {
+        RoadmapImportFlow(
+            viewModel = viewModel,
+            onImported = { id -> importing = false; onOpenRoadmap(id) },
+            onDismiss = { importing = false }
         )
     }
 }

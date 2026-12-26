@@ -30,10 +30,34 @@ data class SpecialRow(
     /** For [SpecialKind.FORMULA]: what to work out, written in the formula language. */
     val formula: String = "",
     /** For [SpecialKind.PERCENT]: which reading to use. */
-    val percentMode: PercentMode = PercentMode.OF_TOTAL
+    val percentMode: PercentMode = PercentMode.OF_TOTAL,
+    /**
+     * The row's own expression, and the thing that decides what it works out.
+     *
+     * A row is not a locked operation. Sum, Average, Count and Percent are shortcuts that write a
+     * starting expression he can then edit - add, subtract, multiply, divide, over as many columns
+     * as he likes. When this is blank the old kind-based reading is used, so every row he saved
+     * before this existed keeps working exactly as it did.
+     */
+    val expression: String = ""
 )
 
 object SpecialRows {
+
+    /**
+     * The expression a shortcut fills in for him. It is text he can edit, not a hidden behaviour:
+     * picking "Sum" writes `SUM({1})` and he can turn that into `SUM({1}) * 2` or anything else.
+     */
+    fun template(kind: SpecialKind, column: Int = 1): String = when (kind) {
+        SpecialKind.SUM -> "SUM({$column})"
+        SpecialKind.AVERAGE -> "AVERAGE({$column})"
+        SpecialKind.COUNT -> "COUNT({$column})"
+        SpecialKind.PERCENT -> "SUM({$column}) / SUM({$column}) * 100"
+        SpecialKind.FORMULA -> ""
+    }
+
+    /** True when the row is driven by his expression rather than by the shortcut that made it. */
+    fun usesExpression(row: SpecialRow): Boolean = row.expression.isNotBlank()
 
     fun defaultLabel(kind: SpecialKind): String = when (kind) {
         SpecialKind.SUM -> "Sum"
@@ -85,6 +109,12 @@ object SpecialRows {
      * numbers for it yet, and the row is simply not drawn rather than showing a made-up zero.
      */
     fun value(row: SpecialRow, table: List<List<String>>): String {
+        if (usesExpression(row)) {
+            val totals = table.firstOrNull().orEmpty().indices.associateWith { index ->
+                table.sumOf { line -> SheetMath.parseNumber(line.getOrNull(index).orEmpty()) ?: 0.0 }
+            }
+            return Formula.value(row.expression, totals)
+        }
         val numbers = row.columns.map { column ->
             table.mapNotNull { cells -> cells.getOrNull(column)?.trim()?.toDoubleOrNull() }
         }

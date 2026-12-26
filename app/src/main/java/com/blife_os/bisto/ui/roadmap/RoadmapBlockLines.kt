@@ -61,7 +61,7 @@ fun BlockLines(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            ItemKind.TODO -> Row(
+            ItemKind.TODO, ItemKind.REQUIRED -> Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onToggle(item) }
@@ -146,6 +146,38 @@ fun BlockLines(
             )
             ItemKind.PHOTO -> Text(
                 text = "\u25A3 " + item.title,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            ItemKind.REQUIRED_RESULT -> Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = if (item.resultValue == null) "\u2014" else SheetMath.formatNumber(item.resultValue),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (item.resultValue == null) MaterialTheme.colorScheme.onSurfaceVariant else accent
+                )
+            }
+            ItemKind.CONTAINER -> Text(
+                text = "\u25A1 " + item.title,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            ItemKind.NOTE -> Text(
+                text = "\u2709 " + item.title,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

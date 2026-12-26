@@ -74,6 +74,7 @@ object Routes {
     const val IMPORTANT = "important"
     const val DEBTS = "debts"
     const val ROADMAP = "roadmap"
+    const val CONNECT = "connect"
     const val ROADMAP_MAP = "roadmap/{roadmapId}"
     const val ROADMAP_BLOCK = "roadmapBlock/{blockId}"
 
@@ -121,7 +122,8 @@ fun BlifeApp() {
                 onOpenRanking = { navController.navigate(Routes.RANKING) },
                 onOpenImportant = { navController.navigate(Routes.IMPORTANT) },
                 onOpenDebts = { navController.navigate(Routes.DEBTS) },
-                onOpenRoadmap = { navController.navigate(Routes.ROADMAP) }
+                onOpenRoadmap = { navController.navigate(Routes.ROADMAP) },
+                onOpenConnect = { navController.navigate(Routes.CONNECT) }
             )
         }
         composable(
@@ -288,6 +290,9 @@ fun BlifeApp() {
         }
         composable(Routes.DEBTS) {
             DebtsScreen(onBack = { navController.popBackStack() })
+        }
+        composable(Routes.CONNECT) {
+            com.blife_os.bisto.ui.connect.ConnectScreen(onBack = { navController.popBackStack() })
         }
         composable(Routes.ROADMAP) {
             RoadmapScreen(

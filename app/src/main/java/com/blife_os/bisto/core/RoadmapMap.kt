@@ -4,7 +4,12 @@ package com.blife_os.bisto.core
  * What one line inside a block is. A block is a list of these, which is why a container block can
  * hold text, a to-do, a counter, a percentage item, a small sheet and a picture side by side.
  */
-enum class ItemKind { TEXT, TODO, COUNTER, PERCENT, SHEET, PHOTO }
+/**
+ * What one line inside a level is. COUNTER is the spec's "Required" (a target and a counter),
+ * REQUIRED_RESULT is a task finished by recording a result, CONTAINER holds other lines, and NOTE
+ * and SHEET are the roadmap's own note and table, not the app's separate sections.
+ */
+enum class ItemKind { TEXT, TODO, REQUIRED, COUNTER, PERCENT, REQUIRED_RESULT, CONTAINER, SHEET, NOTE, PHOTO }
 
 /** A line's progress, as a fraction of itself, 0..1. */
 object ItemProgress {
@@ -22,8 +27,13 @@ object ItemProgress {
             ((value ?: 0.0) / target).coerceIn(0.0, 1.0)
         }
         ItemKind.PERCENT -> ((value ?: 0.0) / 100.0).coerceIn(0.0, 1.0)
+        // A recorded result finishes the line whatever the result is; a container is counted by
+        // its children, never on its own.
+        ItemKind.REQUIRED_RESULT -> if (done || value != null) 1.0 else 0.0
+        ItemKind.CONTAINER -> 0.0
+        ItemKind.NOTE -> if (done) 1.0 else 0.0
         ItemKind.TEXT -> if (done) 1.0 else 0.0
-        ItemKind.TODO, ItemKind.SHEET, ItemKind.PHOTO -> if (done) 1.0 else 0.0
+        ItemKind.REQUIRED, ItemKind.TODO, ItemKind.SHEET, ItemKind.PHOTO -> if (done) 1.0 else 0.0
     }
 
     /** The block's own percentage: each line by its weight, so a heavy line counts for more. */

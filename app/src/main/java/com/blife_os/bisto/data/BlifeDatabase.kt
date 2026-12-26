@@ -18,6 +18,8 @@ import com.blife_os.bisto.data.dao.MemGroupDao
 import com.blife_os.bisto.data.dao.RankGroupDao
 import com.blife_os.bisto.data.dao.RoadmapBlockDao
 import com.blife_os.bisto.data.dao.RoadmapDao
+import com.blife_os.bisto.data.dao.RoadmapEdgeDao
+import com.blife_os.bisto.data.dao.RoadmapSheetDao
 import com.blife_os.bisto.data.dao.RoadmapPersonDao
 import com.blife_os.bisto.data.dao.RoadmapItemDao
 import com.blife_os.bisto.data.dao.RankRowDao
@@ -62,6 +64,9 @@ import com.blife_os.bisto.data.entity.RoadmapBlockEntity
 import com.blife_os.bisto.data.entity.PersonTagEntity
 import com.blife_os.bisto.data.entity.RelationTagEntity
 import com.blife_os.bisto.data.entity.RoadmapEntity
+import com.blife_os.bisto.data.entity.RoadmapEdgeEntity
+import com.blife_os.bisto.data.entity.RoadmapSheetEntity
+import com.blife_os.bisto.data.entity.RoadmapSheetRowEntity
 import com.blife_os.bisto.data.entity.RoadmapPersonEntity
 import com.blife_os.bisto.data.entity.RoadmapItemEntity
 import com.blife_os.bisto.data.entity.RankRowEntity
@@ -131,9 +136,12 @@ import com.blife_os.bisto.data.entity.VaultEntryEntity
         RoadmapItemEntity::class,
         RelationTagEntity::class,
         PersonTagEntity::class,
-        RoadmapPersonEntity::class
+        RoadmapPersonEntity::class,
+        RoadmapEdgeEntity::class,
+        RoadmapSheetEntity::class,
+        RoadmapSheetRowEntity::class
     ],
-    version = 23,
+    version = 27,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -174,6 +182,9 @@ abstract class BlifeDatabase : RoomDatabase() {
     abstract fun roadmapItemDao(): RoadmapItemDao
 
     abstract fun roadmapPersonDao(): RoadmapPersonDao
+
+    abstract fun roadmapEdgeDao(): RoadmapEdgeDao
+    abstract fun roadmapSheetDao(): RoadmapSheetDao
 
     abstract fun sheetModelDao(): SheetModelDao
 

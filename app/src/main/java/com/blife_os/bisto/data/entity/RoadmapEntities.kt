@@ -14,6 +14,19 @@ data class RoadmapEntity(
     val note: String = "",
     /** Work mode: nothing is added or changed, only the interactive things answer. */
     val workMode: Boolean = false,
+    /**
+     * The roadmap's own background, kept apart from the Blife theme on purpose: the colour around
+     * the map, the colour of the area the steps sit on, and a picture for that inner area only.
+     * Null means "the app's own background".
+     */
+    val outerColor: Long? = null,
+    val innerColor: Long? = null,
+    val innerImage: String = "",
+    /**
+     * Imported as Restricted: the design, the levels, their sizes and places, the arrows and the
+     * conditions are not editable. Working the roadmap is: ticking, counters, results, progress.
+     */
+    val restricted: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )
@@ -59,8 +72,18 @@ data class RoadmapItemEntity(
     val numberValue: Double? = null,
     /** The percentage he typed into a PERCENT line, 0..100, which need not reach 100. */
     val percent: Double? = null,
+    /** Required: what he set out to do, how far he has got, and whether he has confirmed it. */
+    val target: Double = 0.0,
+    val current: Double = 0.0,
+    val confirmed: Boolean = false,
+    /** Required with result: the result he recorded, null when none is recorded. */
+    val resultValue: Double? = null,
+    /** The container this line sits inside, when it sits in one. */
+    val parentItemId: Long? = null,
     /** The sheet a SHEET line shows, and the picture a PHOTO line shows. */
     val sheetId: Long? = null,
+    /** A NOTE line's own words. The roadmap's note, not a page of the Notes tab. */
+    val body: String = "",
     val imageUri: String? = null,
     val position: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),

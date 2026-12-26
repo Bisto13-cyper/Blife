@@ -75,6 +75,9 @@ interface RoadmapItemDao {
     @Query("SELECT * FROM roadmap_items ORDER BY id ASC")
     suspend fun listAll(): List<RoadmapItemEntity>
 
+    @Query("SELECT * FROM roadmap_items WHERE id = :id")
+    suspend fun byId(id: Long): RoadmapItemEntity?
+
     @Insert
     suspend fun insert(item: RoadmapItemEntity): Long
 

@@ -77,7 +77,8 @@ fun HomeScreen(
     onOpenRanking: () -> Unit,
     onOpenImportant: () -> Unit,
     onOpenDebts: () -> Unit,
-    onOpenRoadmap: () -> Unit
+    onOpenRoadmap: () -> Unit,
+    onOpenConnect: () -> Unit
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var sideOpen by rememberSaveable { mutableStateOf(false) }
@@ -154,6 +155,7 @@ fun HomeScreen(
                     SideEntry.PEOPLE -> onOpenPeople()
                     SideEntry.MORE -> onOpenMore()
                     SideEntry.ROADMAP -> onOpenRoadmap()
+                    SideEntry.CONNECT -> onOpenConnect()
                     SideEntry.MEMORIZATION -> onOpenMemorization()
                     SideEntry.RANKING -> onOpenRanking()
                     SideEntry.IMPORTANT -> onOpenImportant()

@@ -81,4 +81,16 @@ class SheetNestingTest {
     fun an_empty_level_is_still_a_level() {
         assertTrue(SheetGroups.level(emptyList(), emptyList(), 0).isEmpty())
     }
+
+    @Test
+    fun `a level knows its own sheets, not just its child groups`() {
+        val groups = listOf(GroupRef(1, "Term 1", SheetGroups.NO_GROUP), GroupRef(2, "Maths", 1))
+        val sheets = listOf(10L to 1L, 11L to 1L, 12L to 2L, 13L to SheetGroups.NO_GROUP)
+        assertEquals(listOf(10L, 11L), SheetGroups.sheetsHere(sheets, 1L))
+        assertEquals(listOf(12L), SheetGroups.sheetsHere(sheets, 2L))
+        assertEquals(listOf(13L), SheetGroups.sheetsHere(sheets, SheetGroups.NO_GROUP))
+        assertEquals(emptyList<Long>(), SheetGroups.sheetsHere(sheets, 99L))
+        // the level itself still answers with the groups inside it
+        assertEquals(listOf(2L), SheetGroups.level(sheets, groups, 1L).map { it.groupId })
+    }
 }

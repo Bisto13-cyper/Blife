@@ -6,10 +6,14 @@ import androidx.lifecycle.viewModelScope
 import com.blife_os.bisto.BlifeApplication
 import com.blife_os.bisto.core.ItemKind
 import com.blife_os.bisto.core.RoadmapMath
+import com.blife_os.bisto.core.Blr
 import com.blife_os.bisto.data.entity.RoadmapBlockEntity
 import com.blife_os.bisto.data.entity.RoadmapEntity
 import com.blife_os.bisto.data.entity.PersonEntity
+import com.blife_os.bisto.data.entity.RoadmapEdgeEntity
 import com.blife_os.bisto.data.entity.RoadmapItemEntity
+import com.blife_os.bisto.data.entity.RoadmapSheetEntity
+import com.blife_os.bisto.data.entity.RoadmapSheetRowEntity
 import com.blife_os.bisto.data.entity.RoadmapPersonEntity
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +27,10 @@ class RoadmapViewModel(application: Application) : AndroidViewModel(application)
 
     /** Everyone in the book, for linking to a roadmap and for saying who did an achievement. */
     val people: StateFlow<List<PersonEntity>> = notes.observePeople()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** The arrows of every map. */
+    val edges: StateFlow<List<RoadmapEdgeEntity>> = repository.observeEdges()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Which people are linked to which roadmap. */
@@ -50,8 +58,10 @@ class RoadmapViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { repository.deleteRoadmap(roadmap) }
     }
 
-    fun addBlock(roadmapId: Long, kind: String = "BLOCK") {
-        viewModelScope.launch { repository.addBlock(roadmapId, title = "", kind = kind) }
+    fun addBlock(roadmapId: Long, kind: String = "BLOCK", small: Boolean = false) {
+        viewModelScope.launch {
+            repository.addBlock(roadmapId, title = "", kind = kind, size = if (small) "SMALL" else "BIG")
+        }
     }
 
     fun updateBlock(block: RoadmapBlockEntity) {
@@ -96,8 +106,97 @@ class RoadmapViewModel(application: Application) : AndroidViewModel(application)
 
     // --- the new line kinds ---
 
-    fun addLine(blockId: Long, title: String, kind: ItemKind, weight: Double = 1.0, number: Double? = null) {
-        viewModelScope.launch { repository.addItem(blockId, title, kind, weight, number) }
+    fun addLine(
+        blockId: Long,
+        title: String,
+        kind: ItemKind,
+        weight: Double = 1.0,
+        number: Double? = null,
+        target: Double = 0.0,
+        result: Double? = null,
+        parentItemId: Long? = null
+    ) {
+        viewModelScope.launch { repository.addItem(blockId, title, kind, weight, number, target, result, parentItemId) }
+    }
+
+    // ---- the roadmap's own sheet, note body and picture ----
+
+    fun ensureSheet(item: RoadmapItemEntity, roadmapId: Long, onId: (Long) -> Unit) {
+        viewModelScope.launch { onId(repository.ensureSheet(item, roadmapId)) }
+    }
+
+    fun observeSheet(id: Long) = repository.observeSheet(id)
+
+    fun observeSheetRows(id: Long) = repository.observeSheetRows(id)
+
+    fun setSheetTitle(sheet: RoadmapSheetEntity, title: String) {
+        viewModelScope.launch { repository.setSheetTitle(sheet, title) }
+    }
+
+    fun setCell(row: RoadmapSheetRowEntity, index: Int, value: String) {
+        viewModelScope.launch { repository.setCell(row, index, value) }
+    }
+
+    fun addSheetRow(sheetId: Long) {
+        viewModelScope.launch { repository.addSheetRow(sheetId) }
+    }
+
+    fun deleteSheetRow(row: RoadmapSheetRowEntity) {
+        viewModelScope.launch { repository.deleteSheetRow(row) }
+    }
+
+    fun addSheetColumn(sheet: RoadmapSheetEntity, name: String) {
+        viewModelScope.launch { repository.addSheetColumn(sheet, name) }
+    }
+
+    fun setNoteBody(item: RoadmapItemEntity, body: String) {
+        viewModelScope.launch { repository.setNoteBody(item, body) }
+    }
+
+    fun setPicture(item: RoadmapItemEntity, storedPath: String) {
+        viewModelScope.launch { repository.setPicture(item, storedPath) }
+    }
+
+    // ---- BLR ----
+
+    fun exportBlr(
+        roadmap: RoadmapEntity,
+        withProgress: Boolean,
+        readAsset: (String) -> ByteArray?,
+        onReady: (ByteArray, List<String>) -> Unit,
+        onFailed: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            runCatching { repository.exportBlueprint(roadmap, withProgress, readAsset) }
+                .onSuccess { (file, missing) -> onReady(Blr.encode(file), missing) }
+                .onFailure { onFailed(it.message ?: "export failed") }
+        }
+    }
+
+    fun importBlr(
+        file: Blr.File,
+        restricted: Boolean,
+        storeAsset: (String, ByteArray) -> String?,
+        onImported: (Long) -> Unit,
+        onFailed: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            runCatching { repository.importBlueprint(file, restricted, storeAsset) }
+                .onSuccess(onImported)
+                .onFailure { onFailed(it.message ?: "import failed") }
+        }
+    }
+
+    fun confirmRequired(item: RoadmapItemEntity) {
+        viewModelScope.launch { repository.confirmRequired(item) }
+    }
+
+    fun recordResult(item: RoadmapItemEntity, result: Double?) {
+        viewModelScope.launch { repository.recordResult(item, result) }
+    }
+
+    fun moveCounter(item: RoadmapItemEntity, by: Double) {
+        viewModelScope.launch { repository.moveCounter(item, by) }
     }
 
     fun bumpCounter(item: RoadmapItemEntity, by: Double) {

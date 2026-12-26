@@ -476,9 +476,73 @@ object BlifeMigrations {
         }
     }
 
+    /**
+     * 23 -> 24: arrows become real edges, and a line learns what kind of task it is.
+     *
+     * Additive. Every existing line stays a to-do with no target, which is exactly what it was, and
+     * every existing map keeps its order - the map draws an edge for each pair it used to imply.
+     */
+    val MIGRATION_23_24 = object : Migration(23, 24) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `roadmap_items` ADD COLUMN `target` REAL NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `roadmap_items` ADD COLUMN `current` REAL NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `roadmap_items` ADD COLUMN `confirmed` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `roadmap_items` ADD COLUMN `resultValue` REAL")
+            db.execSQL("ALTER TABLE `roadmap_items` ADD COLUMN `parentItemId` INTEGER")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `roadmap_edges` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`roadmapId` INTEGER NOT NULL, `fromId` INTEGER NOT NULL, `toId` INTEGER NOT NULL, " +
+                    "`shape` TEXT NOT NULL, `dependency` TEXT NOT NULL, `createdAt` INTEGER NOT NULL)"
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_roadmap_edges_roadmapId` ON `roadmap_edges` (`roadmapId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_roadmap_edges_fromId` ON `roadmap_edges` (`fromId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_roadmap_edges_toId` ON `roadmap_edges` (`toId`)")
+        }
+    }
+
+    /**
+     * 24 -> 25: the roadmap's own sheets and note bodies.
+     *
+     * A sheet line gets a table that belongs to the roadmap, not one of the Sheets tab, and a note
+     * line gets somewhere to keep its words. Both are created empty, so an existing roadmap simply
+     * finds its lines still there.
+     */
+    val MIGRATION_24_25 = object : Migration(24, 25) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `roadmap_items` ADD COLUMN `body` TEXT NOT NULL DEFAULT ''")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `roadmap_sheets` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`roadmapId` INTEGER NOT NULL, `title` TEXT NOT NULL, `columnsJson` TEXT NOT NULL, " +
+                    "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)"
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_roadmap_sheets_roadmapId` ON `roadmap_sheets` (`roadmapId`)")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `roadmap_sheet_rows` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`sheetId` INTEGER NOT NULL, `position` INTEGER NOT NULL, `cellsJson` TEXT NOT NULL)"
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_roadmap_sheet_rows_sheetId` ON `roadmap_sheet_rows` (`sheetId`)")
+        }
+    }
+
+    /** 25 -> 26: the roadmap's own backgrounds, which never touch the app's theme. */
+    val MIGRATION_25_26 = object : Migration(25, 26) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `roadmaps` ADD COLUMN `outerColor` INTEGER")
+            db.execSQL("ALTER TABLE `roadmaps` ADD COLUMN `innerColor` INTEGER")
+            db.execSQL("ALTER TABLE `roadmaps` ADD COLUMN `innerImage` TEXT NOT NULL DEFAULT ''")
+        }
+    }
+
+    /** 26 -> 27: whether a roadmap came in as Restricted. */
+    val MIGRATION_26_27 = object : Migration(26, 27) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `roadmaps` ADD COLUMN `restricted` INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
         MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
-        MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23
+        MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27
     )
 }

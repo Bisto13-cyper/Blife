@@ -137,8 +137,10 @@ private fun ColourRow(label: String, value: String, onChange: (String) -> Unit) 
                 label = { Text(stringResource(R.string.sheet_theme_like_app)) }
             )
         }
+        // The swatches get their own row and the hex field gets a full row of its own, so the
+        // field can never be squeezed into a strip one character wide.
         Row(
-            modifier = Modifier.padding(start = 32.dp, top = 4.dp),
+            modifier = Modifier.padding(start = 32.dp, top = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             listOf("#FFFFFF", "#111111", "#DCDFE4", "#E0BF77", "#0E0E12", "#F3E7D3").forEach { swatch ->
@@ -150,18 +152,18 @@ private fun ColourRow(label: String, value: String, onChange: (String) -> Unit) 
                         .clickable { onChange(swatch); text = swatch }
                 )
             }
-            OutlinedTextField(
-                value = text,
-                onValueChange = { typed ->
-                    text = typed
-                    if (typed.isBlank()) onChange("")
-                    else if (com.blife_os.bisto.core.SheetTints.parseHex(typed) != null) onChange(typed)
-                },
-                placeholder = { Text("#RRGGBB") },
-                singleLine = true,
-                modifier = Modifier.weight(1f).padding(start = 6.dp)
-            )
         }
+        OutlinedTextField(
+            value = text,
+            onValueChange = { typed ->
+                text = typed
+                if (typed.isBlank()) onChange("")
+                else if (com.blife_os.bisto.core.SheetTints.parseHex(typed) != null) onChange(typed)
+            },
+            placeholder = { Text("#RRGGBB") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(start = 32.dp, top = 4.dp)
+        )
     }
 }
 

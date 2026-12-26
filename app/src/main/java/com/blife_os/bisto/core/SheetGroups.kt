@@ -126,6 +126,14 @@ object SheetGroups {
      * each group inside this level with the sheets that point at it, and the groups nested in it.
      * A sheet pointing at a group that is gone is shown at the shelf rather than vanishing.
      */
+    /**
+     * The sheets that live directly in [parentId]. `level` answers "what is inside this level" with
+     * its child groups, and it deliberately leaves a group's own sheets to this function, because
+     * those are the level's contents, not one of its sections.
+     */
+    fun sheetsHere(sheets: List<Pair<Long, Long>>, parentId: Long): List<Long> =
+        sheets.filter { (_, groupId) -> groupId == parentId }.map { it.first }
+
     fun level(
         sheets: List<Pair<Long, Long>>,
         groups: List<GroupRef>,

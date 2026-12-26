@@ -1,52 +1,61 @@
 package com.blife_os.bisto.ui.sheets
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.blife_os.bisto.R
 import com.blife_os.bisto.core.GroupRef
 import com.blife_os.bisto.core.SheetGroups
+import com.blife_os.bisto.core.SheetModel
 import com.blife_os.bisto.core.SheetTheme
+import com.blife_os.bisto.ui.components.BlifeTopBar
 
 /**
- * The Sheets settings, in one place, opening one section at a time.
- *
- * Models, Themes, Import/Export and Groups used to be scattered: a sheet on the shelf, a button in
- * the corner, a dialog. They live here now, each with the room it needs, so finding a setting is a
- * matter of looking in the one place settings are.
+ * The Sheets settings, shaped like the app's own settings: a tab per part, and each tab is its own
+ * screen's worth of content instead of one long page with everything folded into it.
  */
 @Composable
 fun SheetSettingsScreen(
-    models: List<com.blife_os.bisto.core.SheetModel>,
+    models: List<SheetModel>,
     groups: List<GroupRef>,
     savedThemes: List<SheetTheme>,
     defaultTheme: SheetTheme,
     onTheme: (SheetTheme) -> Unit,
     onSaveTheme: (SheetTheme) -> Unit,
     onDeleteTheme: (String) -> Unit,
-    onExportModel: (com.blife_os.bisto.core.SheetModel) -> Unit,
-    onDeleteModel: (com.blife_os.bisto.core.SheetModel) -> Unit,
-    onEditModel: (com.blife_os.bisto.core.SheetModel) -> Unit = {},
+    onExportModel: (SheetModel) -> Unit,
+    onDeleteModel: (SheetModel) -> Unit,
+    onEditModel: (SheetModel) -> Unit = {},
     onNewModel: () -> Unit = {},
     onImport: () -> Unit,
     onRenameGroup: (GroupRef) -> Unit,
@@ -55,152 +64,175 @@ fun SheetSettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var open by remember { mutableStateOf<Section?>(Section.MODELS) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val tabs = listOf(
+        R.string.sheet_models,
+        R.string.sheet_theme_title,
+        R.string.sheet_import_export,
+        R.string.sheet_groups_title
+    )
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 32.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("\u2039") }
-            Text(
-                text = stringResource(R.string.sheet_settings_hub),
-                style = MaterialTheme.typography.titleLarge
-            )
-        }
-
-        SectionHeader(stringResource(R.string.sheet_models), open == Section.MODELS) {
-            open = if (open == Section.MODELS) null else Section.MODELS
-        }
-        if (open == Section.MODELS) {
-            models.forEach { model ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f).clickable(enabled = !model.builtIn) { onEditModel(model) }) {
-                        Text(text = model.name, style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            text = if (model.builtIn) stringResource(R.string.sheet_model_builtin)
-                            else stringResource(R.string.sheet_model_mine),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    TextButton(onClick = { onExportModel(model) }) {
-                        Text(stringResource(R.string.sheet_export))
-                    }
-                    if (!model.builtIn) {
-                        TextButton(onClick = { onDeleteModel(model) }) {
-                            Text(
-                                stringResource(R.string.common_delete),
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
-                }
-            }
-            Row {
-                TextButton(onClick = onImport) { Text(stringResource(R.string.sheet_import)) }
-                TextButton(onClick = onNewModel) { Text(stringResource(R.string.model_new)) }
-            }
-        }
-
-        HorizontalDivider(Modifier.padding(vertical = 6.dp))
-
-        SectionHeader(stringResource(R.string.sheet_theme_title), open == Section.THEMES) {
-            open = if (open == Section.THEMES) null else Section.THEMES
-        }
-        if (open == Section.THEMES) {
-            Text(
-                text = stringResource(R.string.sheet_theme_default_note),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.size(6.dp))
-            SheetThemeEditor(
-                theme = defaultTheme,
-                saved = savedThemes,
-                onTheme = onTheme,
-                onSaveAs = { name -> onSaveTheme(defaultTheme.copy(name = name)) },
-                onApplySaved = onTheme,
-                onDeleteSaved = onDeleteTheme
-            )
-        }
-
-        HorizontalDivider(Modifier.padding(vertical = 6.dp))
-
-        SectionHeader(stringResource(R.string.sheet_import_export), open == Section.EXCHANGE) {
-            open = if (open == Section.EXCHANGE) null else Section.EXCHANGE
-        }
-        if (open == Section.EXCHANGE) {
-            Text(
-                text = stringResource(R.string.sheet_exchange_body),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            TextButton(onClick = onImport) { Text(stringResource(R.string.sheet_import)) }
-        }
-
-        HorizontalDivider(Modifier.padding(vertical = 6.dp))
-
-        SectionHeader(stringResource(R.string.sheet_groups_title), open == Section.GROUPS) {
-            open = if (open == Section.GROUPS) null else Section.GROUPS
-        }
-        if (open == Section.GROUPS) {
-            var name by remember { mutableStateOf("") }
-            groups.forEach { group ->
-                val trail = SheetGroups.path(groups, group.id).joinToString(" / ") { it.name }
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(text = trail, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { onRenameGroup(group) }) {
-                        Text(stringResource(R.string.sheet_group_rename))
-                    }
-                    TextButton(onClick = { onDeleteGroup(group) }) {
-                        Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.sheet_group_name)) },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
+    Column(modifier = modifier.fillMaxSize()) {
+        BlifeTopBar(
+            title = stringResource(R.string.sheet_settings_hub),
+            onBack = onBack
+        )
+        ScrollableTabRow(
+            selectedTabIndex = tab,
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.primary,
+            edgePadding = 12.dp
+        ) {
+            tabs.forEachIndexed { index, title ->
+                Tab(
+                    selected = tab == index,
+                    onClick = { tab = index },
+                    text = { Text(text = stringResource(title), style = MaterialTheme.typography.labelLarge) }
                 )
-                TextButton(
-                    onClick = { onCreateGroup(name); name = "" },
-                    enabled = name.isNotBlank()
-                ) { Text(stringResource(R.string.sheet_group_new)) }
+            }
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(top = 12.dp, bottom = 32.dp)
+        ) {
+            when (tab) {
+                0 -> ModelsTab(models, onEditModel, onNewModel, onExportModel, onDeleteModel, onImport)
+                1 -> ThemesTab(defaultTheme, savedThemes, onTheme, onSaveTheme, onDeleteTheme)
+                2 -> ExchangeTab(onImport)
+                else -> GroupsTab(groups, onRenameGroup, onDeleteGroup, onCreateGroup)
             }
         }
     }
 }
 
-private enum class Section { MODELS, THEMES, EXCHANGE, GROUPS }
+@Composable
+private fun ModelsTab(
+    models: List<SheetModel>,
+    onEditModel: (SheetModel) -> Unit,
+    onNewModel: () -> Unit,
+    onExportModel: (SheetModel) -> Unit,
+    onDeleteModel: (SheetModel) -> Unit,
+    onImport: () -> Unit
+) {
+    // The way in to the model screen, at the top of its own tab, so it cannot be missed.
+    Button(
+        onClick = onNewModel,
+        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+    ) {
+        Text(text = stringResource(R.string.model_new), style = MaterialTheme.typography.labelLarge)
+    }
+    models.forEach { model ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 3.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .clickable(enabled = !model.builtIn) { onEditModel(model) }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(text = model.name, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = if (model.builtIn) stringResource(R.string.sheet_model_builtin)
+                    else stringResource(R.string.sheet_model_mine),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            TextButton(onClick = { onExportModel(model) }) {
+                Text(stringResource(R.string.sheet_export))
+            }
+            if (!model.builtIn) {
+                TextButton(onClick = { onDeleteModel(model) }) {
+                    Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
+    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+    TextButton(onClick = onImport) { Text(stringResource(R.string.sheet_import)) }
+}
 
 @Composable
-private fun SectionHeader(title: String, open: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = if (open) "\u2304" else "\u203A",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary
+private fun ThemesTab(
+    defaultTheme: SheetTheme,
+    savedThemes: List<SheetTheme>,
+    onTheme: (SheetTheme) -> Unit,
+    onSaveTheme: (SheetTheme) -> Unit,
+    onDeleteTheme: (String) -> Unit
+) {
+    Text(
+        text = stringResource(R.string.sheet_theme_default_note),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(Modifier.size(6.dp))
+    SheetThemeEditor(
+        theme = defaultTheme,
+        saved = savedThemes,
+        onTheme = onTheme,
+        onSaveAs = { name -> onSaveTheme(defaultTheme.copy(name = name)) },
+        onApplySaved = onTheme,
+        onDeleteSaved = onDeleteTheme
+    )
+}
+
+@Composable
+private fun ExchangeTab(onImport: () -> Unit) {
+    Text(
+        text = stringResource(R.string.sheet_exchange_body),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(Modifier.size(8.dp))
+    TextButton(onClick = onImport) { Text(stringResource(R.string.sheet_import)) }
+    Text(
+        text = stringResource(R.string.sheet_export_hint),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+private fun GroupsTab(
+    groups: List<GroupRef>,
+    onRenameGroup: (GroupRef) -> Unit,
+    onDeleteGroup: (GroupRef) -> Unit,
+    onCreateGroup: (String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    groups.forEach { group ->
+        val trail = SheetGroups.path(groups, group.id).joinToString(" / ") { it.name }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(text = trail, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = { onRenameGroup(group) }) {
+                Text(stringResource(R.string.sheet_group_rename))
+            }
+            TextButton(onClick = { onDeleteGroup(group) }) {
+                Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text(stringResource(R.string.sheet_group_name)) },
+            singleLine = true,
+            modifier = Modifier.weight(1f)
         )
-        Spacer(Modifier.size(8.dp))
-        Text(text = title, style = MaterialTheme.typography.titleMedium)
+        TextButton(
+            onClick = { onCreateGroup(name); name = "" },
+            enabled = name.isNotBlank()
+        ) { Text(stringResource(R.string.sheet_group_new)) }
     }
 }
