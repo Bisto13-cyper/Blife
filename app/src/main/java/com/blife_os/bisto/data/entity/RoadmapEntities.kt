@@ -84,6 +84,9 @@ data class RoadmapItemEntity(
     val sheetId: Long? = null,
     /** A NOTE line's own words. The roadmap's note, not a page of the Notes tab. */
     val body: String = "",
+    /** Where a sheet or note line hangs on the map; -1 means it is not hung. */
+    val xPercent: Double = -1.0,
+    val yPercent: Double = -1.0,
     val imageUri: String? = null,
     val position: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),

@@ -483,6 +483,10 @@ class RoadmapRepository(private val db: BlifeDatabase) {
     suspend fun setNoteBody(item: RoadmapItemEntity, body: String) =
         updateItem(item.copy(body = body))
 
+    /** Hanging a sheet or note line on the map, or taking it down again with -1. */
+    suspend fun pinItem(item: RoadmapItemEntity, xPercent: Double, yPercent: Double) =
+        updateItem(item.copy(xPercent = xPercent, yPercent = yPercent))
+
     /** A PHOTO line's picture, already copied into the app's own storage. */
     suspend fun setPicture(item: RoadmapItemEntity, storedPath: String) =
         updateItem(item.copy(imageUri = storedPath))

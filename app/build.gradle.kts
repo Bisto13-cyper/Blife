@@ -26,8 +26,8 @@ val releaseKeyPassword: String? =
     envOrProperty("RELEASE_KEY_PASSWORD", "blife.keyPassword") ?: System.getenv("BLIFE_KEY_PASSWORD")
 // Two separate versions, on purpose. The debug build keeps counting where it is, and the release
 // line starts its own life at 0.1 / code 1 and grows on its own.
-val debugVersionCode = 38
-val debugVersionName = "0.37.0"
+val debugVersionCode = 40
+val debugVersionName = "0.38.1"
 val releaseVersionCode = 1
 val releaseVersionName = "0.1"
 

@@ -16,6 +16,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -66,6 +69,9 @@ fun RoadmapSheetScreen(
         .collectAsStateWithLifecycle(emptyList())
 
     var newColumn by remember { mutableStateOf("") }
+    // The table's own settings, in the table itself, not only in the global Sheets hub.
+    var settingsOpen by remember { mutableStateOf(false) }
+    var titleDraft by remember(sheet?.title) { mutableStateOf(sheet?.title.orEmpty()) }
     val columns = remember(sheet?.columnsJson) { SheetCodec.decodeStrings(sheet?.columnsJson) }
 
     Scaffold(
@@ -74,7 +80,21 @@ fun RoadmapSheetScreen(
             BlifeTopBar(
                 title = sheet?.title?.ifBlank { item.title } ?: item.title,
                 subtitle = stringResource(R.string.roadmap_sheet_subtitle),
-                onBack = onBack
+                onBack = onBack,
+                extraActions = {
+                    androidx.compose.material3.TextButton(onClick = { settingsOpen = true }) {
+                        Icon(
+                            androidx.compose.material.icons.Icons.Filled.Settings,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.size(4.dp))
+                        Text(
+                            text = stringResource(R.string.sheet_settings),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
             )
         }
     ) { padding ->
@@ -155,6 +175,39 @@ fun RoadmapSheetScreen(
                 Spacer(Modifier.size(24.dp))
             }
         }
+    }
+
+    if (settingsOpen && sheet != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { settingsOpen = false },
+            title = { Text(stringResource(R.string.sheet_settings)) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = titleDraft,
+                        onValueChange = { titleDraft = it },
+                        label = { Text(stringResource(R.string.memory_card_title)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        text = stringResource(R.string.roadmap_sheet_own_settings),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    sheet?.let { viewModel.setSheetTitle(it, titleDraft.trim()) }
+                    settingsOpen = false
+                }) { Text(stringResource(R.string.common_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { settingsOpen = false }) { Text(stringResource(R.string.common_cancel)) }
+            }
+        )
     }
 }
 

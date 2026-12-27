@@ -205,6 +205,33 @@ fun RankGroupScreen(
                 subtitle = stringResource(R.string.ranking_subtitle),
                 onBack = onBack
             )
+            // The path back up, the way a file browser shows it: the list he came from is a tap.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.side_ranking),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clickable { onBack() }
+                        .padding(4.dp)
+                )
+                Text(
+                    text = "/",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = group?.name ?: stringResource(R.string.ranking_group),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(4.dp)
+                )
+            }
         },
         containerColor = Color.Transparent,
         floatingActionButton = {

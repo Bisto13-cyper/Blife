@@ -50,6 +50,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -126,6 +127,7 @@ private val palette = listOf(
  * joined by an arrow, with a box that fills up as the work inside it gets done, and a full-width
  * finish line in the metal the user picked.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RoadmapMapScreen(
     roadmapId: Long,
@@ -176,6 +178,8 @@ fun RoadmapMapScreen(
     var statsOpen by remember { mutableStateOf(false) }
     var appearanceOpen by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
+    // The arrow between two steps, while he is choosing its shape.
+    var arrowEditing by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     var editing by remember { mutableStateOf<RoadmapBlockEntity?>(null) }
     var addingStep by remember { mutableStateOf(false) }
     var entered by remember { mutableStateOf(false) }
@@ -324,6 +328,14 @@ fun RoadmapMapScreen(
             // or picture floats and takes no row at all.
             val isPinned: (RoadmapBlockEntity) -> Boolean = { it.xPercent >= 0.0 && it.yPercent >= 0.0 }
             val pinned = remember(blocks) { blocks.filter(isPinned) }
+            // Only the lines of this roadmap, and only the kinds that can be hung.
+            val pinnedItems = remember(items, blocks) {
+                val blockIds = blocks.map { it.id }.toSet()
+                items.filter {
+                    it.blockId in blockIds && it.xPercent >= 0.0 && it.yPercent >= 0.0 &&
+                        (it.kind == "SHEET" || it.kind == "NOTE")
+                }
+            }
             val rows = remember(blocks) {
                 val steps = blocks.map { block ->
                     MapStep(
@@ -351,12 +363,23 @@ fun RoadmapMapScreen(
                         val above = previous.first()
                         val below = row.first()
                         val edge = roadmapEdges.firstOrNull { it.fromId == above.id && it.toId == below.id }
+                        val aboveHeight = if (previous.size == 2) smallH else bigHeight(above)
+                        val belowHeight = if (row.size == 2) smallH else bigHeight(below)
+                        // The line runs from the middle of the card above to the middle of the card
+                        // below, so it starts and ends inside them instead of touching their edges.
+                        val reach = minOf(aboveHeight, belowHeight) / 2
                         ArrowRow(
-                            from = centers(previous, width),
-                            to = centers(row, width),
+                            from = centers(previous),
+                            to = centers(row),
                             shape = ArrowShape.entries.firstOrNull { it.name == (edge?.shape ?: above.arrowShape) }
                                 ?: ArrowShape.STRAIGHT,
-                            color = Color(above.colorArgb).copy(alpha = 0.75f)
+                            color = Color(above.colorArgb).copy(alpha = 0.75f),
+                            overlap = reach,
+                            onTap = if (editMode) ({
+                                // Changing the arrow writes to the edge that owns it, making that
+                                // edge real when the two blocks did not have one yet.
+                                arrowEditing = above.id to below.id
+                            }) else null
                         )
                     }
                     AnimatedVisibility(
@@ -385,9 +408,10 @@ fun RoadmapMapScreen(
                                     onToggle = { item -> viewModel.toggleItem(item) },
                                     onBump = { item, by -> viewModel.bumpCounter(item, by) },
                                     onPercent = { item, value -> viewModel.setPercent(item, value) },
-                                    onClick = {
-                                        if (editMode) editing = block else onOpenBlock(block.id)
-                                    }
+                                    // Tapping a step opens what is inside it, in both modes. Its
+                                    // own settings live behind the small pencil on the card.
+                                    onClick = { onOpenBlock(block.id) },
+                                    onEdit = if (editMode) ({ editing = block }) else null
                                 )
                             }
                         }
@@ -411,6 +435,19 @@ fun RoadmapMapScreen(
                         )
                     }
                 }
+            }
+            // A sheet or a note line hung on the map, dragged by the same pin as a pinned note.
+            pinnedItems.forEach { line ->
+                PinnedLineCard(
+                    item = line,
+                    startX = line.xPercent.toFloat().coerceIn(0f, 1f) * width.value,
+                    startY = line.yPercent.toFloat().coerceIn(0f, 1f) * height.value,
+                    widthDp = (width.value * 0.42f).coerceIn(140f, 240f),
+                    canvasWidth = width.value,
+                    canvasHeight = height.value,
+                    onClick = { onOpenBlock(line.blockId) },
+                    onMoved = { xPercent, yPercent -> viewModel.pinItem(line, xPercent, yPercent) }
+                )
             }
             // Pinned notes and pictures float over the map, hung on the screen by their pin.
             pinned.forEach { note ->
@@ -444,6 +481,43 @@ fun RoadmapMapScreen(
         )
     }
 
+    arrowEditing?.let { (fromId, toId) ->
+        val currentShape = roadmapEdges.firstOrNull { it.fromId == fromId && it.toId == toId }?.shape
+            ?: blocks.firstOrNull { it.id == fromId }?.arrowShape
+            ?: "STRAIGHT"
+        AlertDialog(
+            onDismissRequest = { arrowEditing = null },
+            title = { Text(stringResource(R.string.roadmap_arrow_shape)) },
+            text = {
+                Column {
+                    Text(
+                        text = stringResource(R.string.roadmap_arrow_shape_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)
+                    ) {
+                        ArrowShape.entries.forEach { option ->
+                            androidx.compose.material3.FilterChip(
+                                selected = currentShape == option.name,
+                                onClick = {
+                                    viewModel.setArrowShape(roadmapId, fromId, toId, option.name)
+                                    arrowEditing = null
+                                },
+                                label = { Text(arrowLabel(option), maxLines = 1, softWrap = false) }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { arrowEditing = null }) { Text(stringResource(R.string.common_cancel)) }
+            }
+        )
+    }
+
     if (exporting && roadmap != null) {
         RoadmapExportDialog(roadmap = roadmap!!, viewModel = viewModel, onDismiss = { exporting = false })
     }
@@ -458,6 +532,11 @@ fun RoadmapMapScreen(
     if (editing != null) {
         BlockEditorDialog(
             block = editing!!,
+            onOpenContents = {
+                val id = editing!!.id
+                editing = null
+                onOpenBlock(id)
+            },
             linkedPeople = linked,
             onDismiss = { editing = null },
             onSave = { viewModel.updateBlock(it); editing = null },
@@ -472,22 +551,25 @@ private fun arrangementFor(placement: String) = when (placement) {
     else -> Arrangement.Center
 }
 
-/** Where each block's centre sits, so an arrow knows where to start and finish. */
-private fun centers(row: List<RoadmapBlockEntity>, width: Dp): List<Float> {
-    val w = width.value
+/**
+ * Where each block's centre sits, as a share of the map's width (0..1), so an arrow knows where to
+ * start and finish. A share, not a dp value: the canvas that draws the arrow works in pixels, and
+ * mixing the two is what put the whole arrow column to the left of the cards.
+ */
+private fun centers(row: List<RoadmapBlockEntity>): List<Float> {
     return if (row.size >= 2) {
         val placement = row.first().placement
         when (placement) {
-            MapPlacement.LEFT.name -> listOf(0.18f * w, 0.54f * w)
-            MapPlacement.RIGHT.name -> listOf(0.46f * w, 0.82f * w)
-            else -> listOf(0.32f * w, 0.68f * w)
+            MapPlacement.LEFT.name -> listOf(0.18f, 0.54f)
+            MapPlacement.RIGHT.name -> listOf(0.46f, 0.82f)
+            else -> listOf(0.32f, 0.68f)
         }
     } else {
         listOf(
             when (row.first().placement) {
-                MapPlacement.LEFT.name -> 0.25f * w
-                MapPlacement.RIGHT.name -> 0.75f * w
-                else -> 0.5f * w
+                MapPlacement.LEFT.name -> 0.25f
+                MapPlacement.RIGHT.name -> 0.75f
+                else -> 0.5f
             }
         )
     }
@@ -503,22 +585,27 @@ private fun ArrowRow(
     from: List<Float>,
     to: List<Float>,
     shape: ArrowShape,
-    color: Color
+    color: Color,
+    overlap: Dp = 34.dp,
+    onTap: (() -> Unit)? = null
 ) {
     val points = remember(shape) { ArrowGeometry.points(shape) }
-    // The strip is pulled up and down over the two blocks, so the line begins at the middle of the
-    // block above and lands at the middle of the block below rather than at their edges.
-    val overlap = 34.dp
+    // The strip reaches into both cards by half of the shorter one, so the line begins and ends at
+    // their middles. That is what "middle to middle" means on a phone screen.
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
             .offset(y = -overlap)
             .height(84.dp + overlap * 2)
+            .then(if (onTap != null) Modifier.clickable { onTap() } else Modifier)
     ) {
         val h = size.height
         val starts = if (from.size == 1) List(to.size) { from.first() } else from
-        to.forEachIndexed { index, endX ->
-            val startX = starts.getOrElse(index) { starts.last() }
+        to.forEachIndexed { index, endShare ->
+            val startShare = starts.getOrElse(index) { starts.last() }
+            // A share of the canvas, turned into pixels here and nowhere else.
+            val startX = startShare * size.width
+            val endX = endShare * size.width
             val path = Path()
             points.forEachIndexed { pointIndex, point ->
                 val x = startX + (endX - startX) * point.x
@@ -553,6 +640,7 @@ private fun MapBlock(
     onToggle: (com.blife_os.bisto.data.entity.RoadmapItemEntity) -> Unit = {},
     onBump: (com.blife_os.bisto.data.entity.RoadmapItemEntity, Double) -> Unit = { _, _ -> },
     onPercent: (com.blife_os.bisto.data.entity.RoadmapItemEntity, Double) -> Unit = { _, _ -> },
+    onEdit: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val base = Color(block.colorArgb)
@@ -754,6 +842,30 @@ private fun MapBlock(
             }
         }
 
+        // The step's own settings, only while editing: a small pencil, so tapping the card opens
+        // what is inside it instead of a dialog.
+        if (onEdit != null) {
+            androidx.compose.material3.Surface(
+                shape = androidx.compose.foundation.shape.CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .size(28.dp)
+                    .clickable { onEdit() }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Filled.Edit,
+                        contentDescription = stringResource(R.string.roadmap_block_edit),
+                        modifier = Modifier.size(14.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
         if (kind != MapBlockKind.NOTE) {
             Text(
                 text = RoadmapMath.format(percent),
@@ -904,7 +1016,8 @@ private fun BlockEditorDialog(
     linkedPeople: List<PersonEntity> = emptyList(),
     onDismiss: () -> Unit,
     onSave: (RoadmapBlockEntity) -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onOpenContents: () -> Unit = {}
 ) {
     var title by remember { mutableStateOf(block.title) }
     var description by remember { mutableStateOf(block.description) }
@@ -932,6 +1045,10 @@ private fun BlockEditorDialog(
                 title = stringResource(R.string.roadmap_block_edit),
                 onBack = onDismiss,
                 extraActions = {
+                    // What is inside the step, one tap from its own settings.
+                    TextButton(onClick = onOpenContents) {
+                        Text(stringResource(R.string.roadmap_open_contents))
+                    }
                     TextButton(onClick = {
                 onSave(
                     block.copy(
@@ -1377,6 +1494,103 @@ private fun PinnedNote(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A sheet or a note hung on the map: the same pin as a pinned note, with the content drawn as what
+ * it is - a small table, or a page - so it is recognisable at a glance and drags by its handle.
+ */
+@Composable
+private fun PinnedLineCard(
+    item: com.blife_os.bisto.data.entity.RoadmapItemEntity,
+    startX: Float,
+    startY: Float,
+    widthDp: Float,
+    canvasWidth: Float,
+    canvasHeight: Float,
+    onClick: () -> Unit,
+    onMoved: (Double, Double) -> Unit
+) {
+    var position by remember(item.id, item.xPercent, item.yPercent) {
+        mutableStateOf(Offset(startX, startY))
+    }
+    val isSheet = item.kind == "SHEET"
+    Box(
+        modifier = Modifier
+            .offset(x = position.x.dp, y = position.y.dp)
+            .width(widthDp.dp)
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(MaterialTheme.colorScheme.primary)
+                    .pointerInput(item.id, canvasWidth, canvasHeight) {
+                        detectDragGestures(
+                            onDrag = { change, delta ->
+                                change.consume()
+                                position = Offset(
+                                    (position.x + delta.x).coerceIn(0f, (canvasWidth - widthDp).coerceAtLeast(0f)),
+                                    (position.y + delta.y).coerceIn(0f, (canvasHeight - 120f).coerceAtLeast(0f))
+                                )
+                            },
+                            onDragEnd = {
+                                onMoved(
+                                    (position.x / canvasWidth.coerceAtLeast(1f)).toDouble(),
+                                    (position.y / canvasHeight.coerceAtLeast(1f)).toDouble()
+                                )
+                            }
+                        )
+                    }
+                    .clickable(onClick = onClick),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(text = "\uD83D\uDCCC", style = MaterialTheme.typography.labelSmall)
+            }
+            Spacer(Modifier.size(4.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(if (isSheet) 8.dp else 4.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        shape = RoundedCornerShape(if (isSheet) 8.dp else 4.dp)
+                    )
+                    .clickable(onClick = onClick)
+                    .padding(10.dp)
+            ) {
+                Text(
+                    text = item.title.ifBlank {
+                        stringResource(if (isSheet) R.string.roadmap_line_sheet else R.string.roadmap_line_note)
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.size(4.dp))
+                if (isSheet) {
+                    // Three ruled lines, which is what a table looks like from a distance.
+                    repeat(3) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 3.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+                    }
+                } else {
+                    Text(
+                        text = item.body.ifBlank { stringResource(R.string.roadmap_note_empty_page) },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

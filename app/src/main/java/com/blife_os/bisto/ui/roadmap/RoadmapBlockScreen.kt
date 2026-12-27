@@ -1,6 +1,8 @@
 package com.blife_os.bisto.ui.roadmap
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,6 +25,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -37,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -149,6 +153,33 @@ fun RoadmapBlockScreen(
                 }
             }
             items(items = mine, key = { it.id }) { item ->
+                val itemKind = com.blife_os.bisto.core.ItemKind.entries
+                    .firstOrNull { it.name == item.kind } ?: com.blife_os.bisto.core.ItemKind.TODO
+                // A sheet is a table and a note is a page: they are drawn as what they are, not as
+                // another row in the list, so he can see at a glance what is inside the step.
+                if (itemKind == com.blife_os.bisto.core.ItemKind.SHEET) {
+                    RoadmapSheetCard(
+                        item = item,
+                        viewModel = viewModel,
+                        onOpen = { sheetFor = item },
+                        onTogglePin = {
+                            if (item.xPercent >= 0.0) viewModel.pinItem(item, -1.0, -1.0)
+                            else viewModel.pinItem(item, 0.12, 0.18)
+                        }
+                    )
+                    return@items
+                }
+                if (itemKind == com.blife_os.bisto.core.ItemKind.NOTE) {
+                    RoadmapNoteCard(
+                        item = item,
+                        onOpen = { noteFor = item },
+                        onTogglePin = {
+                            if (item.xPercent >= 0.0) viewModel.pinItem(item, -1.0, -1.0)
+                            else viewModel.pinItem(item, 0.12, 0.18)
+                        }
+                    )
+                    return@items
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -464,3 +495,183 @@ private fun lineKindLabel(kind: com.blife_os.bisto.core.ItemKind): String = andr
         com.blife_os.bisto.core.ItemKind.NOTE -> R.string.roadmap_line_note
     }
 )
+
+/**
+ * The table inside a step, drawn as a table: its columns, its rows and the lines between them. The
+ * same data the sheet screen edits, so what he sees here is what is in the sheet.
+ */
+/** How many rows the card shows before it says how many are left. */
+private const val SHEET_CARD_ROWS = 8
+
+@Composable
+private fun RoadmapSheetCard(
+    item: com.blife_os.bisto.data.entity.RoadmapItemEntity,
+    viewModel: RoadmapViewModel,
+    onOpen: () -> Unit,
+    onTogglePin: () -> Unit
+) {
+    val sheetId = item.sheetId
+    val sheet by (sheetId?.let { viewModel.observeSheet(it) } ?: kotlinx.coroutines.flow.flowOf(null))
+        .collectAsStateWithLifecycle(null)
+    val rows by (sheetId?.let { viewModel.observeSheetRows(it) } ?: kotlinx.coroutines.flow.flowOf(emptyList()))
+        .collectAsStateWithLifecycle(emptyList())
+    val columns = remember(sheet?.columnsJson) {
+        com.blife_os.bisto.core.SheetCodec.decodeStrings(sheet?.columnsJson)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                shape = RoundedCornerShape(12.dp)
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.roadmap_line_sheet),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+            if (rows.size > SHEET_CARD_ROWS) {
+                Text(
+                    text = stringResource(R.string.roadmap_sheet_more_rows, rows.size - SHEET_CARD_ROWS),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onTogglePin) {
+                Text(
+                    text = stringResource(
+                        if (item.xPercent >= 0.0) R.string.roadmap_unpin_from_map
+                        else R.string.roadmap_pin_to_map
+                    ),
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+            TextButton(onClick = onOpen) {
+                Text(stringResource(R.string.roadmap_line_open_sheet), style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        val shown = rows.take(SHEET_CARD_ROWS)
+        if (shown.isEmpty() || columns.isEmpty()) {
+            Text(
+                text = stringResource(R.string.roadmap_sheet_empty_grid),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(10.dp)
+            )
+        } else {
+            // The header line, then one line per row, drawn with real dividers.
+            // Each column is as wide as the longest thing written in it, so a sheet keeps its own
+            // proportions instead of every column being the same slice of the card.
+            val widths = remember(columns, shown) {
+                columns.indices.map { index ->
+                    val longest = (listOf(columns.getOrNull(index).orEmpty()) +
+                        shown.map { row ->
+                            com.blife_os.bisto.core.SheetCodec.decodeStrings(row.cellsJson).getOrNull(index).orEmpty()
+                        }).maxOfOrNull { it.length } ?: 0
+                    (longest.coerceIn(3, 18)).toFloat()
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth()) {
+                columns.forEachIndexed { index, column ->
+                    Text(
+                        text = column.ifBlank { "\u00A0" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(widths.getOrElse(index) { 3f })
+                            .padding(horizontal = 6.dp, vertical = 5.dp)
+                    )
+                }
+            }
+            HorizontalDivider()
+            shown.forEach { row ->
+                val cells = remember(row.cellsJson) {
+                    com.blife_os.bisto.core.SheetCodec.decodeStrings(row.cellsJson)
+                }
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    columns.forEachIndexed { index, _ ->
+                        Text(
+                            text = cells.getOrNull(index).orEmpty().ifBlank { "\u00A0" },
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(widths.getOrElse(index) { 3f })
+                                .padding(horizontal = 6.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            }
+        }
+    }
+}
+
+/** A note inside a step, drawn as a page: its own title, its own text, on paper. */
+@Composable
+private fun RoadmapNoteCard(
+    item: com.blife_os.bisto.data.entity.RoadmapItemEntity,
+    onOpen: () -> Unit,
+    onTogglePin: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp))
+            .clickable { onOpen() }
+            .padding(14.dp)
+    ) {
+        Text(
+            text = item.title.ifBlank { stringResource(R.string.roadmap_line_note) },
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(Modifier.size(6.dp))
+        Text(
+            text = item.body.ifBlank { stringResource(R.string.roadmap_note_empty_page) },
+            style = MaterialTheme.typography.bodySmall,
+            color = if (item.body.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant
+            else MaterialTheme.colorScheme.onSurface,
+            maxLines = 14,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.size(8.dp))
+        Row {
+            TextButton(onClick = onOpen) {
+                Text(
+                    text = if (item.body.isBlank()) stringResource(R.string.roadmap_line_write_note)
+                    else stringResource(R.string.roadmap_line_open_note),
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+            TextButton(onClick = onTogglePin) {
+                Text(
+                    text = stringResource(
+                        if (item.xPercent >= 0.0) R.string.roadmap_unpin_from_map
+                        else R.string.roadmap_pin_to_map
+                    ),
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+        }
+    }
+}

@@ -3,6 +3,7 @@ package com.blife_os.bisto.ui.sheets
 import androidx.compose.foundation.background
 import com.blife_os.bisto.ui.components.UriImage
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -72,7 +73,8 @@ import com.blife_os.bisto.ui.components.EmptyState
  */
 @OptIn(
     androidx.compose.material3.ExperimentalMaterial3Api::class,
-    androidx.compose.foundation.ExperimentalFoundationApi::class
+    androidx.compose.foundation.ExperimentalFoundationApi::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class
 )
 @Composable
 fun SheetsScreen(
@@ -297,11 +299,31 @@ fun SheetsScreen(
                             currentGroup = trail.getOrNull(trail.size - 2)?.id
                                 ?: com.blife_os.bisto.core.SheetGroups.NO_GROUP
                         }) { Text("\u2039 " + stringResource(R.string.sheet_group_up)) }
-                        Text(
-                            text = trail.joinToString(" / ") { it.name },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        // Every step of the path is its own tap, like a file browser's path bar,
+                        // so a deep group is never a place he has to climb out of one by one.
+                        androidx.compose.foundation.layout.FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            trail.forEachIndexed { index, step ->
+                                Text(
+                                    text = step.name,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (index == trail.lastIndex) MaterialTheme.colorScheme.onSurface
+                                    else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .clickable { currentGroup = step.id }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
+                                if (index != trail.lastIndex) {
+                                    Text(
+                                        text = "/",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

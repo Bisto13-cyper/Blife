@@ -228,8 +228,19 @@ fun SheetEditorScreen(
                     IconButton(onClick = { viewModel.addColumn() }) {
                         Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.sheet_add_column))
                     }
-                    IconButton(onClick = { settingsOpen = true }) {
-                        Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.sheet_settings))
+                    // Named, not a bare gear: this is the settings of the sheet he has open, and he
+                    // asked for it to be visible in the sheet itself, not only in the global hub.
+                    androidx.compose.material3.TextButton(onClick = { settingsOpen = true }) {
+                        Icon(
+                            Icons.Filled.Settings,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.size(4.dp))
+                        Text(
+                            text = stringResource(R.string.sheet_settings),
+                            style = MaterialTheme.typography.labelLarge
+                        )
                     }
                 }
             )

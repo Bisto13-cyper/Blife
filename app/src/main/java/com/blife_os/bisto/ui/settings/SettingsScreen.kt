@@ -105,13 +105,12 @@ fun SettingsScreen(
             onShortcuts = { route = SettingsRoute.SHORTCUTS },
             onCrash = { route = SettingsRoute.CRASH }
         )
-        SettingsRoute.APPEARANCE -> SectionScreen(
-            title = R.string.settings_hub_look_title,
-            body = R.string.settings_hub_look_body,
+        // Looks is its own full screen now, opened from settings: the saved looks first, then the
+        // editor for the one he is working on.
+        SettingsRoute.APPEARANCE -> com.blife_os.bisto.ui.theme.LooksScreen(
+            viewModel = viewModel,
             onBack = backToHub
-        ) {
-            AppearanceSection(viewModel = viewModel)
-        }
+        )
         SettingsRoute.PEOPLE -> SectionScreen(
             title = R.string.settings_hub_people_title,
             body = R.string.settings_hub_people_body,

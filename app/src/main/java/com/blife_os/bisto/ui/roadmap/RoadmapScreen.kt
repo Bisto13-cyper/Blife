@@ -128,7 +128,12 @@ fun RoadmapScreen(
                         .fillMaxWidth()
                         .padding(vertical = 5.dp)
                         .clip(RoundedCornerShape(18.dp))
-                        .background(MaterialTheme.colorScheme.surface)
+                        // The roadmap's own outer colour follows it here too, so the list is not a
+                        // page of identical white rows.
+                        .background(
+                            roadmap.outerColor?.let { Color(it).copy(alpha = 0.35f) }
+                                ?: MaterialTheme.colorScheme.surface
+                        )
                         .clickable { onOpenRoadmap(roadmap.id) }
                 ) {
                     if (roadmap.coverUri != null) {

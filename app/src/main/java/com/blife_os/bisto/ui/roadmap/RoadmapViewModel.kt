@@ -94,6 +94,21 @@ class RoadmapViewModel(application: Application) : AndroidViewModel(application)
     // --- work mode ---
 
     /** Work mode is kept on the roadmap itself, so leaving the map does not silently unlock it. */
+    /**
+     * Changing an arrow's shape changes the edge that owns the arrow, creating that edge when the
+     * two blocks did not have one yet, so what he picks is what the map draws.
+     */
+    fun setArrowShape(roadmapId: Long, fromId: Long, toId: Long, shape: String) {
+        viewModelScope.launch {
+            val existing = edges.value.firstOrNull { it.fromId == fromId && it.toId == toId }
+            if (existing == null) {
+                repository.addEdge(roadmapId, fromId, toId, shape, "NONE")
+            } else {
+                repository.updateEdge(existing.id, shape, existing.dependency)
+            }
+        }
+    }
+
     fun setWorkMode(roadmap: RoadmapEntity, on: Boolean) {
         viewModelScope.launch { repository.setWorkMode(roadmap, on) }
     }
@@ -147,6 +162,10 @@ class RoadmapViewModel(application: Application) : AndroidViewModel(application)
 
     fun addSheetColumn(sheet: RoadmapSheetEntity, name: String) {
         viewModelScope.launch { repository.addSheetColumn(sheet, name) }
+    }
+
+    fun pinItem(item: RoadmapItemEntity, xPercent: Double, yPercent: Double) {
+        viewModelScope.launch { repository.pinItem(item, xPercent, yPercent) }
     }
 
     fun setNoteBody(item: RoadmapItemEntity, body: String) {
