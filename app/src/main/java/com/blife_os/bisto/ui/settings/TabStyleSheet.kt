@@ -87,7 +87,11 @@ fun TabStyleSheetContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 8.dp)
         )
-        EditorAction.values().forEach { action ->
+        // Only editing tools are configurable for the bottom toolbar; page navigation and
+        // the settings gear are fixed top-bar controls.
+        EditorAction.values()
+            .filter { it !in EditorToolbarModel.notInBottomToolbar }
+            .forEach { action ->
             val on = action in bar
             val locked = action in EditorToolbarModel.alwaysOn
             Row(
@@ -130,6 +134,7 @@ internal fun actionLabel(action: EditorAction): Int = when (action) {
     EditorAction.NUMBER -> R.string.action_number
     EditorAction.CHECK -> R.string.action_check
     EditorAction.QUOTE -> R.string.action_quote
+    EditorAction.ALIGN -> R.string.action_align
     EditorAction.CODE -> R.string.action_code
     EditorAction.HIGHLIGHT -> R.string.action_highlight
     EditorAction.BOLD -> R.string.action_bold

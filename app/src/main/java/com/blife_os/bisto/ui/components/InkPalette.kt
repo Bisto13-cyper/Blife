@@ -26,49 +26,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blife_os.bisto.R
-import com.blife_os.bisto.core.Contrast
-import com.blife_os.bisto.core.NoteInk
 import com.blife_os.bisto.core.PaperStyle
 import com.blife_os.bisto.core.TextInk
-
-/**
- * The colour list that appears the moment words are selected. Every dot is nudged towards black or
- * white until it can be seen on the page's own ground, so a dark colour never vanishes on a dark
- * page. Which dots are in the list is his choice, from the settings of the tab.
- */
-@Composable
-fun InkPaletteRow(
-    inks: List<NoteInk>,
-    ground: Long,
-    onPick: (NoteInk) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    if (inks.isEmpty()) return
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = stringResource(R.string.note_palette_hint),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(end = 10.dp)
-        )
-        inks.forEach { ink ->
-            Box(
-                modifier = Modifier
-                    .padding(end = 10.dp)
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(Color(Contrast.adjust(ink.argb, ground)))
-                    .clickable { onPick(ink) }
-            )
-        }
-    }
-}
 
 /** The word for a paper style, for the little row of buttons. */
 fun paperLabel(style: PaperStyle): Int = when (style) {

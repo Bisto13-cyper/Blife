@@ -7,7 +7,7 @@ import org.junit.Test
 /**
  * The 33 -> 34 step (Phase 8: version history) asserted as data: two new
  * empty tables and their indexes, nothing existing touched, chain unbroken
- * from 1 to 34.
+ * from 1 to 35.
  */
 class Migration3334Test {
 
@@ -46,9 +46,9 @@ class Migration3334Test {
     }
 
     @Test
-    fun `the chain runs unbroken from 1 to 34`() {
+    fun `the chain runs unbroken from 1 to 35`() {
         val all = BlifeMigrations.ALL
-        assertEquals(33, all.size)
+        assertEquals(34, all.size)
         all.forEachIndexed { index, migration ->
             assertEquals(index + 1, migration.startVersion)
             assertEquals(index + 2, migration.endVersion)

@@ -34,123 +34,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.blife_os.bisto.R
 import com.blife_os.bisto.core.PageDefaults
-import com.blife_os.bisto.core.PageField
 import com.blife_os.bisto.core.PageLook
 import com.blife_os.bisto.core.PageNav
-import com.blife_os.bisto.core.PageOverrides
 import com.blife_os.bisto.core.PageSeparator
 import com.blife_os.bisto.core.PaperStyle
 import com.blife_os.bisto.core.SheetTints
 import com.blife_os.bisto.core.TextInk
 
 /**
- * The page's own settings, opened from the page itself, plus the two layers under it.
- *
- * Three layers, kept apart on screen the way they are kept apart in storage: this page's
- * overrides (each one resettable to inherited, so "this page is different" is always safe),
- * the document's cover and icon (shown in listings, labelled as document-level), and the
- * global default page look with the swipe behaviour. Changing one page touches only that
- * page's nullable overrides.
+ * Shared rows for the page-settings layers, used by the full-screen Notes settings
+ * (NotesSettingsScreen) and the tab style sheet: this page's overrides (each resettable
+ * to inherited), the document's cover/icon, the default page look, and swipe behaviour.
+ * The three scopes stay apart in storage exactly as they are labelled on screen.
  */
-@Composable
-fun PageSettingsContent(
-    overrides: PageOverrides,
-    defaults: PageDefaults.Document,
-    onOverride: (PageField, String?) -> Unit,
-    onDefaults: ((PageDefaults.Document) -> PageDefaults.Document) -> Unit,
-    modifier: Modifier = Modifier,
-    swipeEnabled: Boolean = true,
-    onSwipeEnabled: (Boolean) -> Unit = {},
-    coverUri: String? = null,
-    icon: String = "",
-    onPickCover: (() -> Unit)? = null,
-    onClearCover: (() -> Unit)? = null,
-    onIconChange: ((String) -> Unit)? = null
-) {
-    val overridden = PageDefaults.overridden(overrides)
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp)
-            .padding(bottom = 28.dp)
-    ) {
-        Text(
-            text = stringResource(R.string.page_settings_this_page),
-            style = MaterialTheme.typography.titleMedium
-        )
-        Text(
-            text = stringResource(R.string.page_settings_inherit_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.size(10.dp))
-
-        SettingRow(
-            title = stringResource(R.string.page_paper),
-            inherited = PageField.PAPER !in overridden,
-            onReset = { onOverride(PageField.PAPER, null) }
-        ) {
-            PaperChips(selected = overrides.paper) { onOverride(PageField.PAPER, it) }
-        }
-
-        SettingRow(
-            title = stringResource(R.string.page_background),
-            inherited = PageField.BACKGROUND !in overridden,
-            onReset = { onOverride(PageField.BACKGROUND, null) }
-        ) {
-            BackgroundSwatches(selected = overrides.background) {
-                onOverride(PageField.BACKGROUND, it)
-            }
-        }
-
-        SettingRow(
-            title = stringResource(R.string.page_text_colour),
-            inherited = PageField.INK !in overridden,
-            onReset = { onOverride(PageField.INK, null) }
-        ) {
-            InkChips(selected = overrides.ink) { onOverride(PageField.INK, it) }
-        }
-
-        SettingRow(
-            title = stringResource(R.string.page_font_size),
-            inherited = PageField.SIZE !in overridden,
-            onReset = { onOverride(PageField.SIZE, null) }
-        ) {
-            SizeChips(selected = overrides.fontSp) { onOverride(PageField.SIZE, it.toString()) }
-        }
-
-        SettingRow(
-            title = stringResource(R.string.page_lettering),
-            inherited = PageField.FONT !in overridden,
-            onReset = { onOverride(PageField.FONT, null) }
-        ) {
-            FontChips(selected = overrides.font) { onOverride(PageField.FONT, it) }
-        }
-
-        if (onPickCover != null || onIconChange != null) {
-            Spacer(Modifier.size(14.dp))
-            CoverIconContent(
-                coverUri = coverUri,
-                icon = icon,
-                onPickCover = onPickCover,
-                onClearCover = onClearCover,
-                onIconChange = onIconChange
-            )
-        }
-
-        Spacer(Modifier.size(14.dp))
-        DefaultsLookContent(defaults = defaults, onDefaults = onDefaults)
-
-        Spacer(Modifier.size(14.dp))
-        SwipeSettingsContent(
-            defaults = defaults,
-            onDefaults = onDefaults,
-            swipeEnabled = swipeEnabled,
-            onSwipeEnabled = onSwipeEnabled
-        )
-    }
-}
 
 /** The document's cover and icon: one per document, shown in listings. */
 @Composable
@@ -323,7 +219,7 @@ fun SwipeSettingsContent(
 // ---------- shared chip rows ----------
 
 @Composable
-private fun PaperChips(selected: String?, onPick: (String) -> Unit) {
+internal fun PaperChips(selected: String?, onPick: (String) -> Unit) {
     PaperStyle.entries.forEach { paper ->
         FilterChip(
             selected = selected == paper.key,
@@ -334,7 +230,7 @@ private fun PaperChips(selected: String?, onPick: (String) -> Unit) {
 }
 
 @Composable
-private fun InkChips(selected: String?, onPick: (String) -> Unit) {
+internal fun InkChips(selected: String?, onPick: (String) -> Unit) {
     TextInk.entries.forEach { ink ->
         FilterChip(
             selected = selected == ink.key,
@@ -345,7 +241,7 @@ private fun InkChips(selected: String?, onPick: (String) -> Unit) {
 }
 
 @Composable
-private fun SizeChips(selected: Float?, onPick: (Float) -> Unit) {
+internal fun SizeChips(selected: Float?, onPick: (Float) -> Unit) {
     listOf(14f, 16f, 18f, 20f, 24f).forEach { size ->
         FilterChip(
             selected = selected == size,
@@ -356,7 +252,7 @@ private fun SizeChips(selected: Float?, onPick: (Float) -> Unit) {
 }
 
 @Composable
-private fun FontChips(selected: String?, onPick: (String) -> Unit) {
+internal fun FontChips(selected: String?, onPick: (String) -> Unit) {
     listOf(
         "sans" to R.string.page_font_sans,
         "serif" to R.string.page_font_serif,
@@ -372,7 +268,7 @@ private fun FontChips(selected: String?, onPick: (String) -> Unit) {
 
 /** Page background swatches; the first is "no colour of its own". */
 @Composable
-private fun BackgroundSwatches(selected: String?, onPick: (String?) -> Unit) {
+internal fun BackgroundSwatches(selected: String?, onPick: (String?) -> Unit) {
     val palette = listOf(
         null, "#FFF8E1", "#F1F8E9", "#E3F2FD", "#FCE4EC",
         "#EDE7F6", "#EFEBE9", "#263238", "#121212"
@@ -413,7 +309,7 @@ private fun BackgroundSwatches(selected: String?, onPick: (String?) -> Unit) {
 }
 
 @Composable
-private fun LabelledRow(title: String, content: @Composable () -> Unit) {
+internal fun LabelledRow(title: String, content: @Composable () -> Unit) {
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Text(text = title, style = MaterialTheme.typography.labelLarge)
         Row(
@@ -425,7 +321,7 @@ private fun LabelledRow(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SettingRow(
+internal fun SettingRow(
     title: String,
     inherited: Boolean,
     onReset: () -> Unit,

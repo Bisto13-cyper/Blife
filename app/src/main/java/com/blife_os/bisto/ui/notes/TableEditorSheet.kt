@@ -2,6 +2,7 @@ package com.blife_os.bisto.ui.notes
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -79,17 +80,20 @@ fun TableEditorContent(
             text = stringResource(R.string.table_edit_title),
             style = MaterialTheme.typography.titleMedium
         )
-        Column(
+        // One horizontal scroller for the whole grid, so every row moves together and the
+        // columns stay lined up on a narrow screen instead of each row scrolling alone.
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+        ) {
+        Column(
+            modifier = Modifier
                 .verticalScroll(rememberScrollState())
                 .padding(top = 6.dp)
         ) {
             for (row in 0 until rowCount) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     for (column in 0 until columns) {
@@ -131,6 +135,7 @@ fun TableEditorContent(
                     }
                 }
             }
+        }
         }
 
         Row(

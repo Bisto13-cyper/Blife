@@ -26,8 +26,8 @@ val releaseKeyPassword: String? =
     envOrProperty("RELEASE_KEY_PASSWORD", "blife.keyPassword") ?: System.getenv("BLIFE_KEY_PASSWORD")
 // Two separate versions, on purpose. The debug build keeps counting where it is, and the release
 // line starts its own life at 0.1 / code 1 and grows on its own.
-val debugVersionCode = 51
-val debugVersionName = "0.48.0"
+val debugVersionCode = 52
+val debugVersionName = "0.49.0"
 val releaseVersionCode = 1
 val releaseVersionName = "0.1"
 
@@ -130,7 +130,7 @@ android {
 }
 
 // Each build type carries its own version number: the debug line is the daily
-// build (0.48.0 / code 51); the release line is its own (0.1 / code 1).
+// build (0.49.0 / code 52); the release line is its own (0.1 / code 1).
 androidComponents {
     onVariants { variant ->
         val isRelease = variant.buildType == "release"

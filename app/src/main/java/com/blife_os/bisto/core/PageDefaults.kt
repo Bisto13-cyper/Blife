@@ -82,6 +82,13 @@ object PageDefaults {
         if (overrides.font != null) add(PageField.FONT)
     }
 
+    /**
+     * "Reset page to defaults": every field back to inherit at once. The page then resolves
+     * exactly like a page that never chose anything — document layer, then default look.
+     * Only this page's stored overrides are cleared; no other page is touched.
+     */
+    fun resetAll(overrides: PageOverrides): PageOverrides = PageOverrides()
+
     /** Puts one setting back to "inherit", which is what the reset control does. */
     fun reset(overrides: PageOverrides, field: PageField): PageOverrides = when (field) {
         PageField.PAPER -> overrides.copy(paper = null)

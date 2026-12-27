@@ -11,6 +11,7 @@ enum class EditorAction(val key: String, val glyph: String) {
     NUMBER("number", "1."),
     CHECK("check", "\u2610"),
     QUOTE("quote", "\u201C"),
+    ALIGN("align", "\u2261"),
     CODE("code", "</>"),
     HIGHLIGHT("highlight", "\u25A8"),
     BOLD("bold", "B"),
@@ -42,16 +43,35 @@ object EditorToolbarModel {
 
     val notesDefault: List<EditorAction> = listOf(
         EditorAction.COLOUR, EditorAction.HEADING, EditorAction.BULLET, EditorAction.NUMBER,
-        EditorAction.CHECK, EditorAction.QUOTE, EditorAction.CODE, EditorAction.HIGHLIGHT,
+        EditorAction.CHECK, EditorAction.QUOTE, EditorAction.ALIGN, EditorAction.HIGHLIGHT,
         EditorAction.BOLD, EditorAction.ITALIC, EditorAction.UNDERLINE, EditorAction.STRIKE, EditorAction.LINK, EditorAction.DIVIDER,
-        EditorAction.TABLE, EditorAction.TOGGLE, EditorAction.BLOCK, EditorAction.IMAGE, EditorAction.PREV, EditorAction.NEXT, EditorAction.ADD,
+        EditorAction.TABLE, EditorAction.TOGGLE, EditorAction.BLOCK, EditorAction.IMAGE,
         EditorAction.UNDO, EditorAction.REDO
     )
 
     val ideasDefault: List<EditorAction> = notesDefault
 
-    /** The strip always ends with the page controls and undo, whatever else he picks. */
-    val alwaysOn: List<EditorAction> = listOf(EditorAction.PREV, EditorAction.NEXT, EditorAction.ADD)
+    /**
+     * Page navigation and the settings gear are top-bar controls now, never bottom-toolbar
+     * buttons, and there is no code-block tool: Notes/Ideas are writing surfaces, not a code
+     * editor (inline code already in a note still renders, and typing a backtick still pairs
+     * it — nothing new is offered). Their keys stay in the enum (and in any stored selection
+     * / backup) so old data still decodes; [editingOnly] is what the bottom strip draws.
+     */
+    val notInBottomToolbar: List<EditorAction> = listOf(
+        EditorAction.PREV, EditorAction.NEXT, EditorAction.ADD, EditorAction.STYLE,
+        EditorAction.CODE
+    )
+
+    /**
+     * Alignment arrived after stored toolbar selections already existed, so it is locked
+     * into the strip: a selection saved before it existed must not leave it unreachable.
+     */
+    val alwaysOn: List<EditorAction> = listOf(EditorAction.ALIGN)
+
+    /** The editing actions of a stored selection, in canonical order. */
+    fun editingOnly(actions: Collection<EditorAction>): List<EditorAction> =
+        ordered(actions + alwaysOn).filter { it !in notInBottomToolbar }
 
     fun byKey(key: String): EditorAction? = EditorAction.values().firstOrNull { it.key == key }
 
@@ -71,8 +91,8 @@ object EditorToolbarModel {
     }
 
     /**
-     * Adds or removes one button. The page controls and the last remaining button stay, so the
-     * strip can never end up with no way to write or to move between pages.
+     * Adds or removes one button. The last remaining button stays, so the strip can never end
+     * up with no tools at all. Page movement no longer depends on this strip.
      */
     fun toggle(selected: List<EditorAction>, action: EditorAction): List<EditorAction> {
         val current = ordered(selected)

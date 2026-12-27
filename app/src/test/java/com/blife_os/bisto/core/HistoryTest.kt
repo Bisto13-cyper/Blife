@@ -63,6 +63,34 @@ class HistoryTest {
     }
 
     @Test
+    fun `page titles ride in the manifest and old manifests decode untitled`() {
+        val titled = HistoryCore.Manifest(
+            title = "Note", tags = "", ink = "", fontSp = 0f, coverUri = null,
+            icon = "", extra = emptyMap(),
+            pages = listOf(
+                HistoryCore.PageSnapshot(
+                    stableId = "page-1", paper = null, background = null,
+                    ink = null, fontSp = null, font = null,
+                    blocks = emptyList(), title = "Shopping (Copy)"
+                )
+            )
+        )
+        assertEquals(titled, HistoryCore.decodeManifest(titled.encode()))
+        // A rename alone is a different document state, so it versions.
+        val renamed = titled.copy(
+            pages = listOf(titled.pages.single().copy(title = "Groceries"))
+        )
+        assertNotEquals(titled.hash(), renamed.hash())
+        // A manifest written before page titles has no title field at all.
+        val legacy = HistoryCore.decodeManifest(
+            """{"v":1,"title":"Note","tags":"","ink":"","fontSp":0,"coverUri":null,""" +
+                """"icon":"","extra":{},"pages":[{"stableId":"page-1","paper":null,""" +
+                """"background":null,"ink":null,"fontSp":null,"font":null,"blocks":[]}]}"""
+        )
+        assertEquals("", legacy!!.pages.single().title)
+    }
+
+    @Test
     fun `small edit stores only changed blocks`() {
         val base = (1..100).map { block("b$it", "paragraph $it with some words in it") }
         val edited = base.mapIndexed { index, snapshot ->

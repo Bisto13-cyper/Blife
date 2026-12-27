@@ -1,7 +1,9 @@
 package com.blife_os.bisto.ui.notes
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +25,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import com.blife_os.bisto.R
 import com.blife_os.bisto.core.ImageAlign
@@ -30,11 +33,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -47,6 +57,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -55,6 +66,9 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.blife_os.bisto.core.BlockTapBounds
+import com.blife_os.bisto.core.BlockAlign
+import com.blife_os.bisto.core.BlockAlignCodec
 import com.blife_os.bisto.core.Delimiters
 import com.blife_os.bisto.core.ListFormat
 import com.blife_os.bisto.core.MarkdownTyping
@@ -76,6 +90,7 @@ import kotlinx.coroutines.withContext
  * field, so joining the blocks back together still reproduces the page exactly. Selection
  * coordinates are in the shown text (separator excluded).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BlockPage(
     blocks: List<NoteBlockEntity>,
@@ -88,6 +103,8 @@ fun BlockPage(
     onEnterAfter: (index: Int) -> Unit,
     onBackspaceInEmpty: (index: Int) -> Unit,
     onInsertBetween: (index: Int) -> Unit,
+    /** Each block's bounds in canvas-content coordinates, for tap-to-write mapping. */
+    onBlockBounds: (Map<String, BlockTapBounds>) -> Unit = {},
     modifier: Modifier = Modifier,
     focusBlockId: String? = null,
     focusNonce: Int = 0,
@@ -100,27 +117,107 @@ fun BlockPage(
     onImageAlt: (index: Int, alt: String) -> Unit = { _, _ -> },
     onImageRelink: (index: Int) -> Unit = {},
     /** A message for the writer (attachment opened/refused), as a string resource. */
-    onMessage: (Int) -> Unit = {}
+    onMessage: (Int) -> Unit = {},
+    /**
+     * The frozen copy of the page sliding out during a page change: drawn exactly as it was,
+     * but nothing in it can be focused, selected, tapped or typed into. The ancestor canvas
+     * gesture observer still sees swipes in the Initial pass, so a rapid second swipe turns
+     * again instead of being eaten by the outgoing page.
+     */
+    readOnly: Boolean = false,
+    /** Line-height multiplier from Notes settings (1.5 = the historic spacing). */
+    lineSpacing: Float = 1.5f
 ) {
     val transformation = remember(colours) { RichEditorTransformation(colours) }
     val requesters = remember { mutableMapOf<String, FocusRequester>() }
+    val bringIntoView = remember { mutableMapOf<String, BringIntoViewRequester>() }
+    val boundsById = remember { mutableStateMapOf<String, BlockTapBounds>() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var handledFocusNonce by remember { mutableStateOf(0) }
+
+    // Drop bounds of blocks that left the page, so tap mapping never sees stale geometry.
+    LaunchedEffect(blocks.map { it.id }) {
+        val live = blocks.map { it.id }.toSet()
+        if (boundsById.keys.retainAll(live)) onBlockBounds(boundsById.toMap())
+    }
 
     LaunchedEffect(focusBlockId, focusNonce) {
         val id = focusBlockId ?: return@LaunchedEffect
-        runCatching { requesters.getOrPut(id) { FocusRequester() }.requestFocus() }
+        // An explicit request (tap-to-write, Enter, insert) carries a fresh nonce; restoring
+        // a page's saved caret does not, and must not pop the keyboard up uninvited.
+        val explicit = focusNonce != handledFocusNonce
+        if (explicit) handledFocusNonce = focusNonce
+        // A just-inserted block may not be composed/attached yet when its id arrives here
+        // (insertion is async through the repository). One requestFocus() that throws or
+        // returns false and is then forgotten was a real failure mode: retry across frames
+        // until the field is attached, instead of swallowing the failure once.
+        var focused = false
+        for (attempt in 0 until 12) {
+            focused = runCatching {
+                requesters.getOrPut(id) { FocusRequester() }.requestFocus()
+            }.getOrDefault(false)
+            if (focused) break
+            withFrameNanos { }
+        }
+        if (explicit) {
+            // requestFocus alone does not reopen a keyboard the writer dismissed while the
+            // field kept focus, so an explicit tap asks for it directly. One focus owner:
+            // the block field; the title field is never focused by this path.
+            keyboard?.show()
+            // Keep the caret clear of the bottom toolbar/keyboard: the canvas shrinks above
+            // them, and the focused block scrolls into the remaining viewport.
+            runCatching { bringIntoView[id]?.bringIntoView() }
+        }
     }
 
     // No inner scroll: the editor page scrolls as one, so scroll position is per page and
     // the finger never fights a nested same-direction scroller.
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(
+        modifier = modifier.fillMaxWidth().then(
+            if (readOnly) {
+                Modifier
+                    .focusGroup()
+                    .focusProperties { canFocus = false }
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent().changes.forEach { it.consume() }
+                            }
+                        }
+                    }
+            } else {
+                Modifier
+            }
+        )
+    ) {
         blocks.forEachIndexed { index, block ->
             key(block.id) {
-                Gap(onTap = { onInsertBetween(index) })
+                Gap(onTap = { onInsertBetween(index) }, enabled = !readOnly)
                 val firstLine = block.content.lineSequence().firstOrNull().orEmpty()
                 val imageRef = if (block.kind == com.blife_os.bisto.core.BlockSplit.Kind.IMAGE.name) {
                     com.blife_os.bisto.core.ImageMarkdown.parse(firstLine)
                 } else null
                 val attachment = if (imageRef == null) NoteAttachments.parseLine(firstLine) else null
+                val isObject = imageRef != null || attachment != null ||
+                    block.kind == com.blife_os.bisto.core.BlockSplit.Kind.TABLE.name
+                val isBlank = !isObject && block.content.isBlank()
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .onGloballyPositioned { coords ->
+                            val top = coords.positionInParent().y
+                            val bounds = BlockTapBounds(
+                                top = top,
+                                bottom = top + coords.size.height,
+                                isBlank = isBlank,
+                                isObject = isObject
+                            )
+                            if (boundsById[block.id] != bounds) {
+                                boundsById[block.id] = bounds
+                                onBlockBounds(boundsById.toMap())
+                            }
+                        }
+                ) {
                 if (imageRef != null) {
                     val meta = com.blife_os.bisto.core.ImageSize.parseMeta(block.data)
                     BlockImage(
@@ -159,29 +256,48 @@ fun BlockPage(
                         onSelectionChange = { selection -> onSelectionChange(block.id, selection) },
                         onEnter = { onEnterAfter(index) },
                         onBackspaceInEmpty = { onBackspaceInEmpty(index) },
-                        onFocused = { onFocusBlock(index) }
+                        onFocused = { onFocusBlock(index) },
+                        readOnly = readOnly,
+                        lineSpacing = lineSpacing,
+                        bringIntoView = bringIntoView.getOrPut(block.id) {
+                            BringIntoViewRequester()
+                        }
                     )
+                }
                 }
             }
         }
-        Gap(onTap = { onInsertBetween(blocks.size) })
+        Gap(onTap = { onInsertBetween(blocks.size) }, enabled = !readOnly)
         Spacer(Modifier.height(120.dp))
     }
 }
 
-/** The space between two blocks: tapping it puts a new block exactly there. */
+/**
+ * The space between two blocks. Pointer taps here are handled by the canvas gesture observer
+ * (tap-to-write mapping), so this is deliberately not clickable — a clickable gap would insert
+ * a second block for the same tap. The accessibility action remains for TalkBack users.
+ */
 @Composable
-private fun Gap(onTap: () -> Unit) {
+private fun Gap(onTap: () -> Unit, enabled: Boolean = true) {
     val label = stringResource(com.blife_os.bisto.R.string.a11y_insert_block)
     Box(
         Modifier
             .fillMaxWidth()
             .height(20.dp)
-            .semantics { contentDescription = label }
-            .clickable(onClick = onTap)
+            .then(
+                if (enabled) {
+                    Modifier.semantics {
+                        contentDescription = label
+                        onClick(label) { onTap(); true }
+                    }
+                } else {
+                    Modifier
+                }
+            )
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BlockField(
     block: NoteBlockEntity,
@@ -195,7 +311,11 @@ private fun BlockField(
     onSelectionChange: (TextRange) -> Unit,
     onEnter: () -> Unit,
     onBackspaceInEmpty: () -> Unit,
-    onFocused: () -> Unit = {}
+    onFocused: () -> Unit = {},
+    bringIntoView: BringIntoViewRequester? = null,
+    readOnly: Boolean = false,
+    /** Line-height multiplier from Notes settings (1.5 = the historic spacing). */
+    lineSpacing: Float = 1.5f
 ) {
     // The block keeps the blank lines that separate it from the next one; they are not shown,
     // but they are put back on every write, so the page's text never loses them.
@@ -246,6 +366,7 @@ private fun BlockField(
 
     BasicTextField(
         value = value,
+        readOnly = readOnly,
         onValueChange = { next ->
             val previous = value
             if (next.text == previous.text) {
@@ -273,7 +394,14 @@ private fun BlockField(
             color = textColor,
             fontFamily = lettering,
             fontSize = fontSp.sp,
-            lineHeight = (fontSp * 1.5f).sp
+            lineHeight = (fontSp * lineSpacing).sp,
+            // Per-block alignment from the block's data; START follows the writing
+            // direction, so an Arabic paragraph aligns right without being told to.
+            textAlign = when (BlockAlignCodec.parse(block.data)) {
+                BlockAlign.START -> androidx.compose.ui.text.style.TextAlign.Start
+                BlockAlign.CENTER -> androidx.compose.ui.text.style.TextAlign.Center
+                BlockAlign.END -> androidx.compose.ui.text.style.TextAlign.End
+            }
         ),
         cursorBrush = SolidColor(textColor),
         visualTransformation = transformation,
@@ -285,6 +413,10 @@ private fun BlockField(
             .fillMaxWidth()
             .heightIn(min = 40.dp)
             .padding(horizontal = 2.dp, vertical = 4.dp)
+            .then(
+                if (bringIntoView != null) Modifier.bringIntoViewRequester(bringIntoView)
+                else Modifier
+            )
             .focusRequester(requester)
             .onFocusChanged { state ->
                 if (state.isFocused) {

@@ -54,16 +54,107 @@ object NoteInkMarkup {
         return out.toString()
     }
 
-    /** Wraps the selected words in a colour, or takes the colour away if they already had it. */
+    /**
+     * Colours exactly the selected words — never the block, never the page. Painting the
+     * colour the selection already wears takes it off; painting a different colour over a
+     * coloured selection recolours it in place instead of nesting markers. The selection
+     * stays on the same words either way. An empty selection paints nothing (see
+     * [paintCaret] for colouring what is typed next).
+     */
     fun paint(text: String, start: Int, end: Int, ink: NoteInk): TextEdit? {
         val from = minOf(start, end).coerceIn(0, text.length)
         val to = maxOf(start, end).coerceIn(0, text.length)
         if (from == to) return null
+        val run = runs(text).firstOrNull { run ->
+            (from == run.contentStart && to == run.contentEnd) ||
+                (from == run.markerStart && to == run.markerEnd)
+        }
+        if (run != null) {
+            val words = text.substring(run.contentStart, run.contentEnd)
+            return if (run.ink == ink) {
+                val next = text.substring(0, run.markerStart) + words +
+                    text.substring(run.markerEnd)
+                TextEdit(next, run.markerStart, run.markerStart + words.length)
+            } else {
+                val next = text.substring(0, run.markerStart) + "[[${ink.key}]]" + words +
+                    "[[/]]" + text.substring(run.markerEnd)
+                val contentStart = run.markerStart + 2 + ink.key.length + 2
+                TextEdit(next, contentStart, contentStart + words.length)
+            }
+        }
         val before = text.substring(0, from)
         val chosen = text.substring(from, to)
         val after = text.substring(to)
         val next = before + "[[${ink.key}]]" + chosen + "[[/]]" + after
         return TextEdit(next, from + 2 + ink.key.length + 2, to + 2 + ink.key.length + 2)
+    }
+
+    /**
+     * Colour for what is typed next, with nothing selected: an empty marker pair at the
+     * caret, caret between the halves, so the next words land inside the colour and nothing
+     * already written changes. Inside a different colour the run is closed, the new colour
+     * opened and the old one resumed after it, so the markers never nest into a tangle the
+     * reader would misread. Already in this colour: nothing to do.
+     */
+    fun paintCaret(text: String, caret: Int, ink: NoteInk): TextEdit {
+        val at = caret.coerceIn(0, text.length)
+        val run = runs(text).firstOrNull { at in it.contentStart..it.contentEnd }
+        if (run != null && run.ink == ink) return TextEdit(text, at, at)
+        val open = "[[${ink.key}]]"
+        val inserted = if (run == null) {
+            open + "[[/]]"
+        } else {
+            "[[/]]" + open + "[[/]]" + "[[${run.ink.key}]]"
+        }
+        val next = text.substring(0, at) + inserted + text.substring(at)
+        val inside = at + inserted.indexOf(open) + open.length
+        return TextEdit(next, inside, inside)
+    }
+
+    /**
+     * Back to default ink. With a selection, the markers of every coloured run the selection
+     * touches come off and the words stay; with a caret inside a colour, the run closes at
+     * the caret and resumes after it, so what is typed next is default ink and what was
+     * already coloured keeps its colour. Outside any colour this changes nothing.
+     */
+    fun clear(text: String, start: Int, end: Int): TextEdit {
+        val from = minOf(start, end).coerceIn(0, text.length)
+        val to = maxOf(start, end).coerceIn(0, text.length)
+        if (from == to) {
+            val run = runs(text).firstOrNull { from in it.contentStart..it.contentEnd }
+                ?: return TextEdit(text, from, from)
+            if (from == run.contentStart || from == run.contentEnd) {
+                // At the very edge, typing already lands outside the colour.
+                return TextEdit(text, from, from)
+            }
+            val inserted = "[[/]]" + "[[${run.ink.key}]]"
+            val next = text.substring(0, from) + inserted + text.substring(from)
+            val caret = from + "[[/]]".length
+            return TextEdit(next, caret, caret)
+        }
+        val touched = runs(text).filter { it.markerStart < to && from < it.markerEnd }
+        if (touched.isEmpty()) return TextEdit(text, from, to)
+        var next = text
+        var shift = 0
+        for (run in touched) {
+            val words = text.substring(run.contentStart, run.contentEnd)
+            next = next.substring(0, run.markerStart - shift) + words +
+                next.substring(run.markerEnd - shift)
+            shift += (run.markerEnd - run.markerStart) - words.length
+        }
+        // Map an offset past the removed markers: an offset inside a run's words shifts by
+        // its opening marker, one past the whole run by both markers.
+        fun mapped(offset: Int): Int {
+            var result = offset
+            for (run in touched) {
+                if (offset >= run.contentStart) result -= run.contentStart - run.markerStart
+                if (offset >= run.markerEnd) result -= run.markerEnd - run.contentEnd
+            }
+            return result
+        }
+        val newFrom = mapped(from)
+        val newTo = mapped(to).coerceAtLeast(newFrom)
+        return TextEdit(next, newFrom.coerceIn(0, next.length), newTo.coerceIn(0, next.length))
     }
 
     /** A quick read of the colours a note uses, for the shelf. */

@@ -25,8 +25,9 @@ object PageOrder {
     }
 
     /**
-     * Removing a page, but never the last one: a notebook always keeps one editable page, so there
-     * is always somewhere to write.
+     * Removing a page from a list, but never the last one: a notebook always keeps one editable
+     * page, so there is always somewhere to write. (Deleting the only page in the repository
+     * replaces it with a fresh empty page instead of shrinking the list to nothing.)
      */
     fun <T> removed(pages: List<T>, index: Int): List<T> {
         if (index !in pages.indices) return pages
@@ -77,5 +78,85 @@ object PageOrder {
         val total = count.coerceAtLeast(1)
         val current = (index + 1).coerceIn(1, total)
         return "$current / $total"
+    }
+
+    /**
+     * "Go to Page" entry: the typed 1-based page number as a 0-based index, or null when it
+     * names no page — blank, not a number, zero, negative, past the end, or too large to be
+     * a number at all. Null means "stay exactly where you are": the caller must not move,
+     * clamp or guess. Arabic-Indic digits (٠١٢٣ and ۰۱۲۳) count as the numbers they are, so
+     * an Arabic keyboard can type a page number too.
+     */
+    fun goToIndex(input: String, count: Int): Int? {
+        if (count <= 0) return null
+        val digits = input.trim().map { ch ->
+            when (ch) {
+                in '٠'..'٩' -> '0' + (ch - '٠')
+                in '۰'..'۹' -> '0' + (ch - '۰')
+                else -> ch
+            }
+        }.joinToString("")
+        if (digits.isEmpty() || digits.any { it !in '0'..'9' }) return null
+        val number = digits.toLongOrNull() ?: return null
+        if (number < 1L || number > count.toLong()) return null
+        return (number - 1L).toInt()
+    }
+
+    /** A page title as stored: trimmed, one line, blank meaning untitled. */
+    fun cleanTitle(raw: String): String =
+        raw.replace('\n', ' ').replace('\r', ' ').trim()
+
+    /** What a page is called on screen: its own title, or the untitled label. */
+    fun displayTitle(title: String, untitledLabel: String): String =
+        cleanTitle(title).ifBlank { untitledLabel }
+
+    /**
+     * The title a duplicate is born with: "Original (Copy)", built from the words the
+     * screen shows (an untitled page copies as "Untitled Page (Copy)"). The suffix is
+     * passed in already localised; duplicating a copy appends it again, so a copy of a
+     * copy never pretends to be the original.
+     */
+    fun copyTitle(title: String, untitledLabel: String, copySuffix: String): String =
+        displayTitle(title, untitledLabel) + " " + copySuffix.trim()
+
+    /**
+     * Which index is current after the page at [deletedIndex] is removed from a document
+     * of [countBefore] pages that was showing [currentIndex]. Deleting another page keeps
+     * the same page current (its index shifts if the deleted page sat before it); deleting
+     * the current page lands on the page that slides into its place, or the previous page
+     * when it was the last. Deleting the only page leaves a fresh empty page at 0. The
+     * result is always a valid index in the document that remains.
+     */
+    fun indexAfterDelete(countBefore: Int, deletedIndex: Int, currentIndex: Int): Int {
+        if (countBefore <= 1) return 0
+        val current = currentIndex.coerceIn(0, countBefore - 1)
+        val deleted = deletedIndex.coerceIn(0, countBefore - 1)
+        return when {
+            deleted < current -> current - 1
+            deleted > current -> current
+            else -> minOf(deleted, countBefore - 2)
+        }
+    }
+
+    /**
+     * Which index is current after moving the page at [from] to [to]: the same page stays
+     * current, only its index follows the reorder. Out-of-range moves change nothing.
+     */
+    fun indexAfterMove(count: Int, currentIndex: Int, from: Int, to: Int): Int {
+        if (count <= 0) return 0
+        val current = currentIndex.coerceIn(0, count - 1)
+        if (from !in 0 until count || to !in 0 until count || from == to) return current
+        return when {
+            current == from -> to
+            from < current && current <= to -> current - 1
+            to <= current && current < from -> current + 1
+            else -> current
+        }
+    }
+
+    /** Where "move up/down" sends the page at [index], or null at the end it already sits on. */
+    fun moveTarget(count: Int, index: Int, delta: Int): Int? {
+        val target = index + delta
+        return if (index in 0 until count && target in 0 until count) target else null
     }
 }

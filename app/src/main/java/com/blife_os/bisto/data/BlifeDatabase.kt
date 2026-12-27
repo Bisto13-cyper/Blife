@@ -155,7 +155,7 @@ import com.blife_os.bisto.data.entity.VaultEntryEntity
         HistoryBlobEntity::class,
         HistoryVersionEntity::class
     ],
-    version = 34,
+    version = 35,
     exportSchema = true
 )
 @TypeConverters(Converters::class)

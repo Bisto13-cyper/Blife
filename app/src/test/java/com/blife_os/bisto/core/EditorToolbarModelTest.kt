@@ -6,9 +6,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The strip under the page is his to arrange. These tests hold the two promises that make that
- * safe: what he picks is what is drawn, and the strip can never lose the page controls or end up
- * empty, which would leave a page with no tools at all.
+ * The bottom editing toolbar is his to arrange. These tests hold the promises that make that
+ * safe: what he picks is what is drawn, the strip can never end up empty, and page navigation /
+ * the settings gear never come back into it (they are top-bar controls), even from a stored
+ * selection saved before they moved.
  */
 class EditorToolbarModelTest {
 
@@ -16,7 +17,10 @@ class EditorToolbarModelTest {
     fun the_default_strip_has_every_button_in_canonical_order() {
         assertEquals(EditorToolbarModel.notesDefault, EditorToolbarModel.ordered(EditorToolbarModel.notesDefault))
         assertTrue(EditorToolbarModel.notesDefault.contains(EditorAction.BOLD))
-        assertTrue(EditorToolbarModel.notesDefault.contains(EditorAction.PREV))
+        assertFalse(EditorToolbarModel.notesDefault.contains(EditorAction.PREV))
+        assertFalse(EditorToolbarModel.notesDefault.contains(EditorAction.NEXT))
+        assertFalse(EditorToolbarModel.notesDefault.contains(EditorAction.ADD))
+        assertFalse(EditorToolbarModel.notesDefault.contains(EditorAction.STYLE))
     }
 
     @Test
@@ -56,11 +60,26 @@ class EditorToolbarModelTest {
     }
 
     @Test
-    fun the_page_controls_cannot_be_removed() {
-        EditorToolbarModel.alwaysOn.forEach { action ->
-            val start = listOf(EditorAction.BOLD, action)
-            assertTrue("$action was removable", EditorToolbarModel.toggle(start, action).contains(action))
-        }
+    fun page_controls_and_gear_are_never_drawn_in_the_bottom_toolbar() {
+        // A selection stored before the move still decodes (data/backup preserved)...
+        val stored = EditorToolbarModel.decode(
+            "bold,prev,next,add,style,code,undo", EditorToolbarModel.notesDefault
+        )
+        assertTrue(stored.contains(EditorAction.PREV))
+        assertTrue(stored.contains(EditorAction.CODE))
+        // ...but only the editing tools are drawn in the bottom strip: no page controls,
+        // no gear, no code tool. Alignment is always drawn, even though this selection
+        // was saved before it existed.
+        assertEquals(
+            listOf(EditorAction.ALIGN, EditorAction.BOLD, EditorAction.UNDO),
+            EditorToolbarModel.editingOnly(stored)
+        )
+        assertFalse(EditorToolbarModel.notesDefault.contains(EditorAction.CODE))
+        assertTrue(EditorToolbarModel.notesDefault.contains(EditorAction.ALIGN))
+        assertEquals(
+            EditorToolbarModel.notesDefault,
+            EditorToolbarModel.editingOnly(EditorToolbarModel.notesDefault)
+        )
     }
 
     @Test

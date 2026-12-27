@@ -270,8 +270,19 @@ class NoteBlockRepository(private val db: BlifeDatabase) {
             at
         }
 
-    /** Copies a page including its blocks (new block UUIDs, data preserved) and overrides. */
-    suspend fun duplicatePage(ownerKind: String, ownerId: Long, index: Int): Int =
+    /**
+     * Copies a page including its blocks (new block UUIDs, data preserved), its appearance
+     * overrides and its text. The copy is a new page, not a view of the old one: fresh row
+     * id, fresh stableId (relations keep pointing at the original), copied blocks that share
+     * no mutable state, and [copyTitle] ("Original (Copy)", built by the caller in the
+     * screen's language) as its own title.
+     */
+    suspend fun duplicatePage(
+        ownerKind: String,
+        ownerId: Long,
+        index: Int,
+        copyTitle: String
+    ): Int =
         db.withTransaction {
             val existing = pages.forOwner(ownerId, ownerKind)
             val source = existing.getOrNull(index) ?: return@withTransaction index
@@ -279,7 +290,7 @@ class NoteBlockRepository(private val db: BlifeDatabase) {
             val at = index + 1
             val id = pages.insert(
                 source.copy(
-                    id = 0, position = at,
+                    id = 0, position = at, title = copyTitle,
                     stableId = com.blife_os.bisto.core.StableIds.newId()
                 )
             )
@@ -292,16 +303,28 @@ class NoteBlockRepository(private val db: BlifeDatabase) {
             at
         }
 
-    /** Deletes a page and its blocks. Returns now-unreferenced image files for the caller. */
+    /**
+     * Deletes a page and its blocks, with the same cleanup as every other page-removing
+     * path: its relation rows die with it, now-unreferenced image files are returned for
+     * the caller, and document version history is left alone (it is the document's, and a
+     * restore can still bring the page back). Deleting the only page replaces it with a
+     * fresh empty untitled page in the same transaction, so the document always has a
+     * valid page to show and write on. Returns now-unreferenced image files.
+     */
     suspend fun deletePage(ownerKind: String, ownerId: Long, index: Int): Set<String> =
         db.withTransaction {
             val existing = pages.forOwner(ownerId, ownerKind)
-            if (existing.size <= 1) return@withTransaction emptySet()
             val page = existing.getOrNull(index) ?: return@withTransaction emptySet()
             val deletedTexts = listOf(page.text) + blocks.forPage(page.id).map { it.content }
             blocks.deleteForPage(page.id)
             pages.delete(page)
             db.relationDao().deleteForEntity("note_page", page.stableId)
+            if (existing.size <= 1) {
+                val freshId = pages.insert(
+                    NotePageEntity(ownerId = ownerId, ownerKind = ownerKind, position = 0, text = "")
+                )
+                ensureBlocksLocked(freshId, "")
+            }
             renumberPagesLocked(ownerKind, ownerId)
             syncBodyLocked(ownerKind, ownerId)
             DeleteCascade.imageTargetsToDelete(

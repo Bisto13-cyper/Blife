@@ -1,6 +1,11 @@
 package com.blife_os.bisto.ui.components
 
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,6 +35,13 @@ import androidx.compose.ui.unit.dp
 /**
  * The bar the notebook editors wear: back on the left, the title itself as the middle (it is the
  * first thing you write, so it belongs there), and whatever actions the editor needs on the right.
+ *
+ * The activity is edge-to-edge and this is a custom bar, not a Material TopAppBar, so nothing
+ * insets it for us: Scaffold measures the topBar slot as-is and hands the content a top padding
+ * of exactly this bar's height. Without the windowInsetsPadding below the row is drawn at y=0,
+ * under the status bar / display cutout. The insets are applied outside the fixed 44dp row
+ * height, so the touch targets keep their size on every device instead of a hardcoded margin
+ * that is wrong on the next one.
  */
 @Composable
 fun NoteTopBar(
@@ -42,6 +54,7 @@ fun NoteTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
             .height(44.dp)
             .padding(start = 4.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically

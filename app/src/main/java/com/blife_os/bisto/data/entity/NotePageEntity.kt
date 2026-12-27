@@ -30,7 +30,12 @@ data class NotePageEntity(
     val fontSp: Float? = null,
     val font: String? = null,
     /** Stable UUID identity (Phase 7): survives rename/export/import; Long id stays internal. */
-    @ColumnInfo(defaultValue = "''") val stableId: String = com.blife_os.bisto.core.StableIds.newId()
+    @ColumnInfo(defaultValue = "''") val stableId: String = com.blife_os.bisto.core.StableIds.newId(),
+    /**
+     * The page's own title, shown in the page selector. Blank means untitled (new pages
+     * start that way); renaming writes only this column, so identity and relations hold.
+     */
+    @ColumnInfo(defaultValue = "''") val title: String = ""
 ) {
     companion object {
         const val OWNER_NOTE = "note"

@@ -132,7 +132,9 @@ object HistoryCore {
         val fontSp: Float?,
         val font: String?,
         /** Ordered (block id, blob hash) pairs. */
-        val blocks: List<Pair<String, String>>
+        val blocks: List<Pair<String, String>>,
+        /** The page's own title (schema v35); blank in manifests written before it. */
+        val title: String = ""
     )
 
     /**
@@ -176,7 +178,8 @@ object HistoryCore {
                         "font" to MiniJson.str(page.font),
                         "blocks" to MiniJson.arr(page.blocks.map { (id, hash) ->
                             MiniJson.arr(listOf(MiniJson.str(id), MiniJson.str(hash)))
-                        })
+                        }),
+                        "title" to MiniJson.str(page.title)
                     )
                 })
             )
@@ -211,7 +214,9 @@ object HistoryCore {
                     ink = pStr("ink"),
                     fontSp = (page.values["fontSp"] as? JsonValue.Num)?.value?.toFloat(),
                     font = pStr("font"),
-                    blocks = blocks
+                    blocks = blocks,
+                    // Absent in manifests written before page titles: untitled.
+                    title = pStr("title") ?: ""
                 )
             }
         Manifest(

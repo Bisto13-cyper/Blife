@@ -65,6 +65,105 @@ class PageOrderTest {
     }
 
     @Test
+    fun go_to_page_accepts_only_a_real_page_number() {
+        assertEquals(0, PageOrder.goToIndex("1", 3))
+        assertEquals(2, PageOrder.goToIndex("3", 3))
+        assertEquals(1, PageOrder.goToIndex(" 2 ", 3))
+        assertEquals(0, PageOrder.goToIndex("01", 3))
+        // Arabic-Indic digits are page numbers too.
+        assertEquals(1, PageOrder.goToIndex("٢", 3))
+        assertEquals(2, PageOrder.goToIndex("۳", 3))
+    }
+
+    @Test
+    fun go_to_page_refuses_anything_that_names_no_page() {
+        // Null = stay put: never clamped onto a neighbouring page, never a crash.
+        listOf("", " ", "0", "-1", "4", "99", "two", "2.0", "2a", "+2", "99999999999999999999")
+            .forEach { input ->
+                assertNull("input '$input'", PageOrder.goToIndex(input, 3))
+            }
+        assertNull(PageOrder.goToIndex("1", 0))
+    }
+
+    @Test
+    fun a_duplicate_is_titled_original_copy() {
+        assertEquals(
+            "Shopping (Copy)",
+            PageOrder.copyTitle("Shopping", "Untitled Page", "(Copy)")
+        )
+        assertEquals(
+            "Untitled Page (Copy)",
+            PageOrder.copyTitle("", "Untitled Page", "(Copy)")
+        )
+        assertEquals(
+            "Untitled Page (Copy)",
+            PageOrder.copyTitle("   ", "Untitled Page", "(Copy)")
+        )
+        // A copy of a copy says so instead of impersonating the original.
+        assertEquals(
+            "Shopping (Copy) (Copy)",
+            PageOrder.copyTitle("Shopping (Copy)", "Untitled Page", "(Copy)")
+        )
+        assertEquals("صفحة بدون عنوان (نسخة)", PageOrder.copyTitle("", "صفحة بدون عنوان", "(نسخة)"))
+    }
+
+    @Test
+    fun titles_are_stored_trimmed_and_blank_means_untitled() {
+        assertEquals("Shopping", PageOrder.cleanTitle("  Shopping  "))
+        assertEquals("", PageOrder.cleanTitle("   "))
+        assertEquals("one line", PageOrder.cleanTitle("one\nline"))
+        assertEquals("Untitled Page", PageOrder.displayTitle("", "Untitled Page"))
+        assertEquals("Shopping", PageOrder.displayTitle(" Shopping ", "Untitled Page"))
+    }
+
+    @Test
+    fun deleting_the_current_page_lands_on_an_adjacent_valid_page() {
+        // Middle: the next page slides into its place.
+        assertEquals(1, PageOrder.indexAfterDelete(countBefore = 3, deletedIndex = 1, currentIndex = 1))
+        // Last: step back to the new last page.
+        assertEquals(1, PageOrder.indexAfterDelete(countBefore = 3, deletedIndex = 2, currentIndex = 2))
+        // First: the old second page is now first.
+        assertEquals(0, PageOrder.indexAfterDelete(countBefore = 3, deletedIndex = 0, currentIndex = 0))
+        // Only page: its fresh empty replacement sits at 0.
+        assertEquals(0, PageOrder.indexAfterDelete(countBefore = 1, deletedIndex = 0, currentIndex = 0))
+    }
+
+    @Test
+    fun deleting_another_page_keeps_the_same_page_current() {
+        // Deleted before the current page: same page, index shifts down.
+        assertEquals(1, PageOrder.indexAfterDelete(countBefore = 4, deletedIndex = 0, currentIndex = 2))
+        // Deleted after the current page: nothing moves.
+        assertEquals(1, PageOrder.indexAfterDelete(countBefore = 4, deletedIndex = 3, currentIndex = 1))
+    }
+
+    @Test
+    fun reordering_keeps_the_same_page_current_and_only_changes_order() {
+        // The moved page itself is current: it stays current at its new index.
+        assertEquals(2, PageOrder.indexAfterMove(count = 4, currentIndex = 0, from = 0, to = 2))
+        assertEquals(0, PageOrder.indexAfterMove(count = 4, currentIndex = 2, from = 2, to = 0))
+        // Another page crosses the current one: index follows, identity does not change.
+        assertEquals(1, PageOrder.indexAfterMove(count = 4, currentIndex = 2, from = 0, to = 3))
+        assertEquals(2, PageOrder.indexAfterMove(count = 4, currentIndex = 1, from = 3, to = 0))
+        // A move that does not cross the current page leaves it exactly where it was.
+        assertEquals(3, PageOrder.indexAfterMove(count = 4, currentIndex = 3, from = 0, to = 1))
+        // Out-of-range moves change nothing.
+        assertEquals(1, PageOrder.indexAfterMove(count = 4, currentIndex = 1, from = 9, to = 0))
+        assertEquals(1, PageOrder.indexAfterMove(count = 4, currentIndex = 1, from = 1, to = 1))
+        // Order itself: every page survives, only positions change.
+        assertEquals(listOf("b", "c", "a"), PageOrder.moved(pages, 0, 2))
+        assertEquals(pages.toSet(), PageOrder.moved(pages, 2, 0).toSet())
+    }
+
+    @Test
+    fun move_up_and_down_stop_at_the_ends() {
+        assertNull(PageOrder.moveTarget(count = 3, index = 0, delta = -1))
+        assertEquals(0, PageOrder.moveTarget(count = 3, index = 1, delta = -1))
+        assertEquals(2, PageOrder.moveTarget(count = 3, index = 1, delta = +1))
+        assertNull(PageOrder.moveTarget(count = 3, index = 2, delta = +1))
+        assertNull(PageOrder.moveTarget(count = 1, index = 0, delta = +1))
+    }
+
+    @Test
     fun the_page_counter_never_reads_zero_or_more_than_the_total() {
         assertEquals("1 / 1", PageOrder.label(0, 0))
         assertEquals("1 / 3", PageOrder.label(-2, 3))

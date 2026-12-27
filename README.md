@@ -11,14 +11,15 @@ offline — the app declares **no INTERNET permission**. The only egress is
 what you explicitly export/share, Android Auto Backup if you enable it,
 and device-to-device Bluetooth transfer in Connect.
 
-**Current build:** debug `0.48.0` (versionCode 51, package
+**Current build:** debug `0.49.0` (versionCode 52, package
 `com.blife_os.bisto.debug`) · release line `0.1` (versionCode 1, package
-`com.blife_os.bisto`) · Room schema **v34** (48 tables, migrations 1→34,
+`com.blife_os.bisto`) · Room schema **v35** (48 tables, migrations 1→35,
 no destructive fallback) · minSdk 26, targetSdk 35 · Kotlin, Jetpack
 Compose, Room, Material 3, WorkManager · English/Arabic (RTL) strings.
 
-> Installing the 0.48.0 debug build over an older one migrates the
-> database (v28→34 if you are coming from the last pushed build). Export a
+> Installing the 0.49.0 debug build over an older one migrates the
+> database (v34→35 from 0.48.1, v28→35 from the last pushed build before
+> that). Export a
 > backup first (Settings → Backup), then follow
 > [`docs/notes-ideas-sheets/PHONE-TEST.md`](docs/notes-ideas-sheets/PHONE-TEST.md).
 
@@ -99,7 +100,7 @@ with your SDK path, and CI uses the SDK the runner already has.
 ## Versions, signing and workflows
 
 Two version tracks, two packages, so debug and release install side by
-side: **debug** `com.blife_os.bisto.debug` (currently 0.48.0/51) and
+side: **debug** `com.blife_os.bisto.debug` (currently 0.49.0/52) and
 **release** `com.blife_os.bisto` (0.1/1). Both numbers live in
 `app/build.gradle.kts` and are applied per variant. No keystore is
 committed (`*.jks`, `*.keystore`, `keystore/` are git-ignored).
@@ -182,6 +183,41 @@ as artifacts even when a job fails.
 
 Build-by-build history, newest first. Sections describe the build they
 name; the summary above is the current truth.
+
+### What is in this build (0.49.0: Notes/Ideas editor specification)
+
+The seven-step Notes & Ideas UI specification, built step by step on the
+shared editor (so Notes and Ideas behave identically): the top bar sits
+below the status bar with back, title, a bordered `current / total` page
+selector and a settings gear, while the bottom toolbar is editing-only;
+tap-to-write places the caret (or a new block) where you tap — beginning,
+between blocks, or end — without stealing taps from text, images, tables
+or selection; the page selector lists every page by number and title with
+Go to Page, add, rename, duplicate, move and delete (page titles are
+schema v35, additive); page changes slide directionally (instant when
+animations are off, in the system or in settings); the bottom toolbar
+gained heading/alignment/text-colour panels showing the state in effect,
+colour that touches only the selected words (or waits at the caret), and
+image insert at the caret; and the gear now opens a full-screen
+categorized settings page — General, Page Appearance, Typography,
+Layout/Interaction, Toolbar, Default Page Settings, Import/Export,
+Storage/Media — with Notes-wide, default-page and per-page (Page
+Settings, inherited vs overridden, resettable) scopes kept separate and
+labelled, returning to the exact page/caret/scroll. Document actions
+(pin, related, history, export, delete) live in a separate overflow menu.
+Regression tests cover insertion mapping, go-to-page validation,
+duplicate/delete/reorder, settings-scope resolution, delimiter wrap and
+colour scope. Device testing is the owner's checklist in
+`docs/notes-ideas-sheets/PHONE-TEST.md`.
+
+### What is in this build (0.48.1: full-page swipe repeats)
+
+The full-page swipe only turned once: its gesture block captured
+the first page's next/previous callbacks, so a second swipe in a
+row re-ran the first turn and stayed put (and a little scrolling
+mid-drag restarted the gesture and dropped the swipe). Callbacks
+and scroll edges are now read through `rememberUpdatedState`, and
+the turn decision lives in `core/PageSwipe` with unit tests.
 
 ### What is in this build (0.48.0: phone-test fixes)
 

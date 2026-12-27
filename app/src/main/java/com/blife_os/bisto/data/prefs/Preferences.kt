@@ -130,6 +130,55 @@ class Preferences(context: Context) {
         _pageSwipeEnabled.value = enabled
     }
 
+    // Notes/Ideas-wide editor settings (Step 6 full-screen settings). Defaults are exactly
+    // how the editor behaved before these existed: 18dp margin, 1.5 line spacing, the
+    // regular toolbar height, page-turn animation on (still scaled by the system animator
+    // setting, so animations-off stays instant). Stored values are snapped to the offered
+    // choices by core NotesSettings, so a restored backup can never break layout.
+    private val _pageMarginDp = MutableStateFlow(
+        com.blife_os.bisto.core.NotesSettings.clampMarginDp(
+            prefs.getInt(KEY_PAGE_MARGIN, com.blife_os.bisto.core.NotesSettings.DEFAULT_MARGIN_DP)
+        )
+    )
+    val pageMarginDp: StateFlow<Int> = _pageMarginDp.asStateFlow()
+
+    fun setPageMarginDp(dp: Int) {
+        val fixed = com.blife_os.bisto.core.NotesSettings.clampMarginDp(dp)
+        prefs.edit().putInt(KEY_PAGE_MARGIN, fixed).apply()
+        _pageMarginDp.value = fixed
+    }
+
+    private val _lineSpacing = MutableStateFlow(
+        com.blife_os.bisto.core.NotesSettings.clampLineSpacing(
+            prefs.getFloat(
+                KEY_LINE_SPACING, com.blife_os.bisto.core.NotesSettings.DEFAULT_LINE_SPACING
+            )
+        )
+    )
+    val lineSpacing: StateFlow<Float> = _lineSpacing.asStateFlow()
+
+    fun setLineSpacing(spacing: Float) {
+        val fixed = com.blife_os.bisto.core.NotesSettings.clampLineSpacing(spacing)
+        prefs.edit().putFloat(KEY_LINE_SPACING, fixed).apply()
+        _lineSpacing.value = fixed
+    }
+
+    private val _toolbarCompact = MutableStateFlow(prefs.getBoolean(KEY_TOOLBAR_COMPACT, false))
+    val toolbarCompact: StateFlow<Boolean> = _toolbarCompact.asStateFlow()
+
+    fun setToolbarCompact(compact: Boolean) {
+        prefs.edit().putBoolean(KEY_TOOLBAR_COMPACT, compact).apply()
+        _toolbarCompact.value = compact
+    }
+
+    private val _pageAnimations = MutableStateFlow(prefs.getBoolean(KEY_PAGE_ANIMATIONS, true))
+    val pageAnimations: StateFlow<Boolean> = _pageAnimations.asStateFlow()
+
+    fun setPageAnimations(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PAGE_ANIMATIONS, enabled).apply()
+        _pageAnimations.value = enabled
+    }
+
     /** How the Ideas shelf lays its cards out: list, grid, or status board (Phase 3). */
     enum class IdeasView { LIST, GRID, BOARD }
 
@@ -437,6 +486,16 @@ class Preferences(context: Context) {
         _sheetTheme.value =
             com.blife_os.bisto.core.SheetThemes.decode(prefs.getString(KEY_SHEET_THEME, null))
         _pageSwipeEnabled.value = prefs.getBoolean(KEY_PAGE_SWIPE, true)
+        _pageMarginDp.value = com.blife_os.bisto.core.NotesSettings.clampMarginDp(
+            prefs.getInt(KEY_PAGE_MARGIN, com.blife_os.bisto.core.NotesSettings.DEFAULT_MARGIN_DP)
+        )
+        _lineSpacing.value = com.blife_os.bisto.core.NotesSettings.clampLineSpacing(
+            prefs.getFloat(
+                KEY_LINE_SPACING, com.blife_os.bisto.core.NotesSettings.DEFAULT_LINE_SPACING
+            )
+        )
+        _toolbarCompact.value = prefs.getBoolean(KEY_TOOLBAR_COMPACT, false)
+        _pageAnimations.value = prefs.getBoolean(KEY_PAGE_ANIMATIONS, true)
         _ideasView.value = runCatching {
             IdeasView.valueOf(prefs.getString(KEY_IDEAS_VIEW, IdeasView.LIST.name)!!)
         }.getOrDefault(IdeasView.LIST)
@@ -581,6 +640,10 @@ class Preferences(context: Context) {
         const val KEY_PAGE_NAV = "page_nav"
         const val KEY_PAGE_SEPARATOR = "page_separator"
         const val KEY_PAGE_SWIPE = "page_swipe_enabled"
+        const val KEY_PAGE_MARGIN = "notes_page_margin_dp"
+        const val KEY_LINE_SPACING = "notes_line_spacing"
+        const val KEY_TOOLBAR_COMPACT = "notes_toolbar_compact"
+        const val KEY_PAGE_ANIMATIONS = "notes_page_animations"
         const val KEY_IDEAS_VIEW = "ideas_view_mode"
         const val KEY_HISTORY_ENABLED = "history_enabled"
         const val KEY_HISTORY_INTERVAL = "history_interval_minutes"

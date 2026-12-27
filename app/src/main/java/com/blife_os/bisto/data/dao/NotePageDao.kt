@@ -66,6 +66,10 @@ interface NotePageDao {
     @Query("UPDATE note_pages SET font = :font WHERE id = :id")
     suspend fun setFont(id: Long, font: String?)
 
+    /** Rename only: identity, position, content and appearance are never touched. */
+    @Query("UPDATE note_pages SET title = :title WHERE id = :id")
+    suspend fun setTitle(id: Long, title: String)
+
     /** Every other page's text, for deciding whether an image file is still referenced. */
     @Query("SELECT text FROM note_pages WHERE NOT (ownerId = :ownerId AND ownerKind = :kind)")
     suspend fun textsExceptOwner(ownerId: Long, kind: String): List<String>

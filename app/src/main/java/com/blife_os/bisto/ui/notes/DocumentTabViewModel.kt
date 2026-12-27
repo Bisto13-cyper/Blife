@@ -98,6 +98,15 @@ abstract class DocumentTabViewModel(
     private val _blocks = MutableStateFlow<List<NoteBlockEntity>>(emptyList())
     val blocks: StateFlow<List<NoteBlockEntity>> = _blocks.asStateFlow()
 
+    /**
+     * Which page [blocks] actually belongs to. A page switch moves [pageIndex] first and the
+     * blocks follow from the database, so for a moment the two disagree; the editor animates
+     * (and accepts edits) only once they agree again, which is what stops the outgoing page's
+     * words ever being shown — or written — as the incoming page's. 0 = nothing loaded yet.
+     */
+    private val _blocksPageId = MutableStateFlow(0L)
+    val blocksPageId: StateFlow<Long> = _blocksPageId.asStateFlow()
+
     val pageDefaults = prefs.pageDefaults
 
     /** Pages whose passive sync was refused to protect stored text; surfaced in the editor. */
@@ -153,9 +162,11 @@ abstract class DocumentTabViewModel(
     private suspend fun loadBlocksLocked() {
         val page = _pages.value.getOrNull(_pageIndex.value) ?: run {
             _blocks.value = emptyList()
+            _blocksPageId.value = 0L
             return
         }
         _blocks.value = blockRepo.ensureBlocks(page.id, page.text)
+        _blocksPageId.value = page.id
     }
 
     private suspend fun refreshPagesLocked() {
@@ -168,6 +179,8 @@ abstract class DocumentTabViewModel(
 
     /** A block's text changed: show it now, queue the write, flush after a quiet half second. */
     fun setBlockContent(pageId: Long, blockId: String, content: String) {
+        // A late callback from the page just left must never write into the page now open.
+        if (_blocksPageId.value != 0L && _blocksPageId.value != pageId) return
         _blocks.value = _blocks.value.map {
             if (it.id == blockId) {
                 it.copy(content = content, kind = com.blife_os.bisto.core.BlockSplit.kindOf(content).name)
@@ -251,25 +264,31 @@ abstract class DocumentTabViewModel(
 
     // ---------- block operations ----------
 
+    /** True when [pageId] is the page whose blocks are on screen right now. */
+    private fun isCurrentPage(pageId: Long): Boolean =
+        _blocksPageId.value == pageId &&
+            _pages.value.getOrNull(_pageIndex.value)?.id == pageId
+
     fun insertBlock(pageId: Long, index: Int, content: String, onCreated: ((String) -> Unit)? = null) {
         runSave {
             val made = blockRepo.insert(pageId, index, content)
-            _blocks.value = blockRepo.forPage(pageId)
+            if (isCurrentPage(pageId)) _blocks.value = blockRepo.forPage(pageId)
             refreshPagesLocked()
-            onCreated?.invoke(made.id)
+            if (isCurrentPage(pageId)) onCreated?.invoke(made.id)
         }
     }
 
     fun deleteBlock(pageId: Long, blockId: String) {
         runSave {
             val orphanedImages = blockRepo.remove(pageId, blockId)
-            _blocks.value = blockRepo.forPage(pageId)
+            if (isCurrentPage(pageId)) _blocks.value = blockRepo.forPage(pageId)
             refreshPagesLocked()
             deleteImageFiles(orphanedImages)
         }
     }
 
     fun setBlockData(pageId: Long, blockId: String, data: String) {
+        if (_blocksPageId.value != 0L && _blocksPageId.value != pageId) return
         _blocks.value = _blocks.value.map { if (it.id == blockId) it.copy(data = data) else it }
         runSave {
             blockRepo.setData(pageId, blockId, data)
@@ -281,29 +300,55 @@ abstract class DocumentTabViewModel(
     fun rewriteBlocks(pageId: Long, text: String, onDone: ((List<NoteBlockEntity>) -> Unit)? = null) {
         runSave {
             val made = blockRepo.rewrite(pageId, text)
-            _blocks.value = made
+            // The rewrite always lands on its own page in the database; it is only shown
+            // (and its caret restored) when that page is still the one being read, so an
+            // undo that finishes after a page switch can never paint over the new page.
+            val stillCurrent = isCurrentPage(pageId)
+            if (stillCurrent) _blocks.value = made
             refreshPagesLocked()
-            onDone?.invoke(made)
+            if (stillCurrent) onDone?.invoke(made)
         }
     }
 
     fun moveBlock(pageId: Long, from: Int, to: Int) {
         runSave {
             blockRepo.move(pageId, from, to)
-            _blocks.value = blockRepo.forPage(pageId)
+            if (isCurrentPage(pageId)) _blocks.value = blockRepo.forPage(pageId)
             refreshPagesLocked()
         }
     }
 
     // ---------- page operations ----------
 
+    /**
+     * Jump to a page by index. An out-of-range index is refused outright — never clamped
+     * onto a different page — so a bad "Go to Page" entry cannot move the reader.
+     */
     fun goToPage(index: Int) {
-        if (_pages.value.isEmpty()) return
-        val target = index.coerceIn(0, _pages.value.lastIndex)
-        if (target == _pageIndex.value) return
+        if (index !in _pages.value.indices) return
+        if (index == _pageIndex.value) return
         flushNow()
-        _pageIndex.value = target
+        _pageIndex.value = index
         viewModelScope.launch { loadBlocksLocked() }
+    }
+
+    /**
+     * Rename one page. Only its title column is written (blank = untitled again), so its
+     * stableId, position, content and relations are untouched. Shown immediately, then
+     * persisted; a failure surfaces as save state like every other write.
+     */
+    fun renamePage(pageId: Long, rawTitle: String) {
+        val title = com.blife_os.bisto.core.PageOrder.cleanTitle(rawTitle)
+        _pages.value = _pages.value.map { page ->
+            if (page.id == pageId) page.copy(title = title) else page
+        }
+        viewModelScope.launch {
+            runCatching { db.notePageDao().setTitle(pageId, title) }
+                .onFailure { failure ->
+                    _saveError.value = failure.message
+                    _saveState.value = SaveState.FAILED
+                }
+        }
     }
 
     fun addPage(documentId: Long, afterIndex: Int = _pageIndex.value) {
@@ -316,29 +361,58 @@ abstract class DocumentTabViewModel(
     }
 
     fun duplicatePage(documentId: Long, index: Int) {
+        if (index !in _pages.value.indices) return
+        // "Original (Copy)" in the screen's language, from the title the selector shows.
+        val app = getApplication<android.app.Application>()
+        val copyTitle = com.blife_os.bisto.core.PageOrder.copyTitle(
+            title = _pages.value.getOrNull(index)?.title.orEmpty(),
+            untitledLabel = app.getString(com.blife_os.bisto.R.string.page_untitled),
+            copySuffix = app.getString(com.blife_os.bisto.R.string.page_copy_suffix)
+        )
         runSave {
-            val at = blockRepo.duplicatePage(ownerKind, documentId, index)
+            val at = blockRepo.duplicatePage(ownerKind, documentId, index, copyTitle)
             refreshPagesLocked()
-            _pageIndex.value = at
+            _pageIndex.value = at.coerceIn(0, _pages.value.lastIndex.coerceAtLeast(0))
             loadBlocksLocked()
         }
     }
 
     fun deletePage(documentId: Long, index: Int) {
+        if (index !in _pages.value.indices) return
+        val countBefore = _pages.value.size
+        val currentBefore = _pageIndex.value
+        val deletedId = _pages.value.getOrNull(index)?.id
         runSave {
             val orphanedImages = blockRepo.deletePage(ownerKind, documentId, index)
+            if (deletedId != null) {
+                // Nothing may resurrect the deleted page's caret/scroll/undo state.
+                caretByPage.remove(deletedId)
+                scrollByPage.remove(deletedId)
+                histories.remove(deletedId)
+                startedHistories.remove(deletedId)
+            }
             refreshPagesLocked()
-            _pageIndex.value = index.coerceAtMost(_pages.value.lastIndex).coerceAtLeast(0)
+            // Adjacent valid page when the current one went; the same page stays current
+            // otherwise. Deleting the only page lands on its fresh empty replacement.
+            _pageIndex.value = com.blife_os.bisto.core.PageOrder
+                .indexAfterDelete(countBefore, index, currentBefore)
+                .coerceIn(0, _pages.value.lastIndex.coerceAtLeast(0))
             loadBlocksLocked()
             deleteImageFiles(orphanedImages)
         }
     }
 
     fun movePage(documentId: Long, from: Int, to: Int) {
+        if (from !in _pages.value.indices || to !in _pages.value.indices) return
+        val count = _pages.value.size
+        val currentBefore = _pageIndex.value
         runSave {
             blockRepo.movePage(ownerKind, documentId, from, to)
             refreshPagesLocked()
-            _pageIndex.value = to.coerceIn(0, _pages.value.lastIndex.coerceAtLeast(0))
+            // Reorder changes order only: the page being read stays the page being read.
+            _pageIndex.value = com.blife_os.bisto.core.PageOrder
+                .indexAfterMove(count, currentBefore, from, to)
+                .coerceIn(0, _pages.value.lastIndex.coerceAtLeast(0))
             loadBlocksLocked()
         }
     }
@@ -417,6 +491,55 @@ abstract class DocumentTabViewModel(
 
     fun updatePageDefaults(block: (PageDefaults.Document) -> PageDefaults.Document) =
         prefs.updatePageDefaults(block)
+
+    /** Back to the factory default page look; navigation/separator choices are kept. */
+    fun resetDefaultPageLook() =
+        prefs.updatePageDefaults { it.copy(look = com.blife_os.bisto.core.PageLook()) }
+
+    /**
+     * "Reset page to defaults": clears every stored override of this one page, so it
+     * inherits again. Other pages, content, relations and history are untouched.
+     */
+    fun resetPageOverrides(pageId: Long) {
+        _pages.value = _pages.value.map { page ->
+            if (page.id != pageId) page else page.copy(
+                paper = null, background = null, ink = null, fontSp = null, font = null
+            )
+        }
+        viewModelScope.launch {
+            runCatching {
+                val dao = db.notePageDao()
+                dao.setPaper(pageId, null)
+                dao.setBackground(pageId, null)
+                dao.setInk(pageId, null)
+                dao.setFontSp(pageId, null)
+                dao.setFont(pageId, null)
+            }.onFailure { failure ->
+                _saveError.value = failure.message
+                _saveState.value = SaveState.FAILED
+            }
+        }
+    }
+
+    // ---------- Notes/Ideas-wide editor settings (full-screen settings) ----------
+
+    val pageMarginDp: StateFlow<Int> = prefs.pageMarginDp
+    fun setPageMarginDp(dp: Int) = prefs.setPageMarginDp(dp)
+
+    val lineSpacing: StateFlow<Float> = prefs.lineSpacing
+    fun setLineSpacing(spacing: Float) = prefs.setLineSpacing(spacing)
+
+    val toolbarCompact: StateFlow<Boolean> = prefs.toolbarCompact
+    fun setToolbarCompact(compact: Boolean) = prefs.setToolbarCompact(compact)
+
+    val pageAnimations: StateFlow<Boolean> = prefs.pageAnimations
+    fun setPageAnimations(enabled: Boolean) = prefs.setPageAnimations(enabled)
+
+    val historySettings: StateFlow<com.blife_os.bisto.core.HistoryCore.Policy> =
+        prefs.historySettings
+
+    fun setHistoryEnabled(enabled: Boolean) =
+        prefs.updateHistorySettings { it.copy(enabled = enabled) }
 
     // ---------- swipe + groups ----------
 

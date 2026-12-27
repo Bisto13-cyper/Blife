@@ -398,6 +398,47 @@ object RichText {
         return TextEdit(replaced, caret, caret)
     }
 
+    /** The heading level of the line holding [offset]: 0 normal, 1..3 for #/##/###. */
+    fun headingLevel(text: String, offset: Int): Int {
+        val at = offset.coerceIn(0, text.length)
+        val blockStart = text.lastIndexOf('\n', (at - 1).coerceAtLeast(0))
+            .let { if (it < 0 || at == 0) 0 else it + 1 }
+        val line = text.substring(blockStart)
+        return when {
+            line.startsWith("### ") -> 3
+            line.startsWith("## ") -> 2
+            line.startsWith("# ") -> 1
+            else -> 0
+        }
+    }
+
+    /**
+     * Sets the caret's line to exactly [level] (0 = normal text, 1..3 = heading), replacing
+     * whatever block marker it wore instead of cycling through the others. The selection
+     * shifts by the prefix change so it stays on the same words.
+     */
+    fun setHeading(text: String, selectionStart: Int, selectionEnd: Int, level: Int): TextEdit {
+        val from = minOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+        val to = maxOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+        val blockStart = text.lastIndexOf('\n', (from - 1).coerceAtLeast(0))
+            .let { if (it < 0 || from == 0) 0 else it + 1 }
+        val lineEnd = text.indexOf('\n', blockStart).let { if (it < 0) text.length else it }
+        val line = text.substring(blockStart, lineEnd)
+        val prefix = when (level.coerceIn(0, 3)) {
+            1 -> "# "
+            2 -> "## "
+            3 -> "### "
+            else -> ""
+        }
+        val nextLine = prefix + stripBlockPrefix(line)
+        val shift = nextLine.length - line.length
+        val next = text.substring(0, blockStart) + nextLine + text.substring(lineEnd)
+        fun moved(offset: Int): Int =
+            (offset + shift).coerceIn(blockStart + prefix.length, next.length)
+                .coerceAtLeast(blockStart)
+        return TextEdit(next, moved(from), moved(to))
+    }
+
     /** Ticks or unticks the checkbox on the caret's line, adding one when the line has none. */
     fun toggleCheck(text: String, selectionStart: Int): TextEdit {
         val at = selectionStart.coerceIn(0, text.length)

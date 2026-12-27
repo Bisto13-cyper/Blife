@@ -159,7 +159,8 @@ class HistoryRepository(
                 ink = page.ink,
                 fontSp = page.fontSp,
                 font = page.font,
-                blocks = pageBlocks.map { it.id to it.hash }
+                blocks = pageBlocks.map { it.id to it.hash },
+                title = page.title
             )
         }
         val manifest = HistoryCore.Manifest(
@@ -285,7 +286,8 @@ class HistoryRepository(
                         ink = pageSnapshot.ink,
                         fontSp = pageSnapshot.fontSp,
                         font = pageSnapshot.font,
-                        stableId = pageStableId
+                        stableId = pageStableId,
+                        title = pageSnapshot.title
                     )
                 )
                 val restoredBlocks = pageSnapshot.blocks.mapIndexed { blockIndex, (id, hash) ->

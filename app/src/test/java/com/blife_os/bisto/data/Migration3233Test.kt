@@ -9,7 +9,7 @@ import org.junit.Test
  * The 32 -> 33 step (Phase 7: stable identity + relations) asserted as data:
  * eight additive identity columns, unique indexes only after the backfill,
  * one new relations table indexed in both directions, and the chain unbroken
- * from 1 to 34. The backfill rule itself is proven in RelationsTest; here we
+ * from 1 to 35. The backfill rule itself is proven in RelationsTest; here we
  * prove the DDL can never fail an existing row.
  */
 class Migration3233Test {
@@ -90,9 +90,9 @@ class Migration3233Test {
     }
 
     @Test
-    fun `the chain runs unbroken from 1 to 34`() {
+    fun `the chain runs unbroken from 1 to 35`() {
         val all = BlifeMigrations.ALL
-        assertEquals(33, all.size)
+        assertEquals(34, all.size)
         all.forEachIndexed { index, migration ->
             assertEquals(index + 1, migration.startVersion)
             assertEquals(index + 2, migration.endVersion)

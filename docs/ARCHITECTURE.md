@@ -1,7 +1,7 @@
 # Blife architecture
 
 The rules a change has to keep, and where each thing lives.
-Current: debug 0.47.0, Room schema v34, 48 tables, no INTERNET
+Current: debug 0.47.0, Room schema v35, 48 tables, no INTERNET
 permission. The Notes/Ideas/Sheets upgrade design record is in
 `docs/notes-ideas-sheets/` (AUDIT, PLAN, BCSV, HISTORY, PHONE-TEST).
 
@@ -115,8 +115,8 @@ an unresolved badge, not a crash or a hard dependency.
 | `relations` | Shared cross-module links (kind + stableId both ends) |
 | `history_blobs`, `history_versions` | Bounded version history |
 
-Exported schemas for versions 1–34 live in `app/schemas/`. The
-`identityHash` in 29–34 is a placeholder until Room KSP regenerates it
+Exported schemas for versions 1–35 live in `app/schemas/`. The
+`identityHash` in 29–35 is a placeholder until Room KSP regenerates it
 in CI; the runtime hash is generated from the entities, so the app
 itself is unaffected — the first CI run may produce a schema-JSON
 regeneration diff to commit.

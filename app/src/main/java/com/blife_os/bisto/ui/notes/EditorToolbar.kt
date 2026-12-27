@@ -1,6 +1,8 @@
 package com.blife_os.bisto.ui.notes
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -20,13 +22,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import com.blife_os.bisto.R
 
 /**
- * The strip under the page, where the writing tools live: undo and redo, the page's colours, a
- * heading, a bullet, a number, a checkbox, a quote, code, a highlight, bold, italic, a link and a
- * divider. It scrolls sideways rather than growing a second row.
+ * The bottom editing toolbar: writing tools only. Page navigation, the page label and the
+ * settings gear live in the top bar, so they are not parameters here and a stored selection
+ * that still contains them (or the old code tool) is filtered by
+ * [com.blife_os.bisto.core.EditorToolbarModel.editingOnly]. It scrolls sideways rather than
+ * growing a second row; heading, alignment and text colour open a panel above it. Buttons
+ * whose formatting is in effect at the caret (or whose panel is open) draw active.
  */
 @Composable
 fun EditorToolbar(
@@ -40,7 +46,7 @@ fun EditorToolbar(
     onNumber: () -> Unit,
     onCheck: () -> Unit,
     onQuote: () -> Unit,
-    onCode: () -> Unit,
+    onAlign: () -> Unit,
     onHighlight: () -> Unit,
     onBold: () -> Unit,
     onItalic: () -> Unit,
@@ -52,73 +58,66 @@ fun EditorToolbar(
     onToggle: () -> Unit,
     onBlock: () -> Unit,
     onImage: () -> Unit,
-    pageLabel: String,
-    onPrevPage: () -> Unit,
-    onNextPage: () -> Unit,
-    onAddPage: () -> Unit,
     actions: List<com.blife_os.bisto.core.EditorAction> = com.blife_os.bisto.core.EditorToolbarModel.notesDefault,
-    onStyle: (() -> Unit)? = null,
+    activeActions: Set<com.blife_os.bisto.core.EditorAction> = emptySet(),
+    /** Compact density from Notes settings: a shorter strip with smaller glyphs. */
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(46.dp)
+            .height(if (compact) 38.dp else 52.dp)
             .background(MaterialTheme.colorScheme.surface)
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Start
     ) {
-        com.blife_os.bisto.core.EditorToolbarModel.ordered(actions).forEach { action ->
+        com.blife_os.bisto.core.EditorToolbarModel.editingOnly(actions).forEach { action ->
             when (action) {
                 com.blife_os.bisto.core.EditorAction.COLOUR ->
-                    ToolButton(action.glyph, description = actionDescription(action), onClick = onColour, tint = MaterialTheme.colorScheme.primary)
-                com.blife_os.bisto.core.EditorAction.HEADING -> ToolButton(action.glyph, description = actionDescription(action), onClick = onHeading)
-                com.blife_os.bisto.core.EditorAction.BULLET -> ToolButton(action.glyph, description = actionDescription(action), onClick = onBullet)
-                com.blife_os.bisto.core.EditorAction.NUMBER -> ToolButton(action.glyph, description = actionDescription(action), onClick = onNumber)
-                com.blife_os.bisto.core.EditorAction.CHECK -> ToolButton(action.glyph, description = actionDescription(action), onClick = onCheck)
-                com.blife_os.bisto.core.EditorAction.QUOTE -> ToolButton(action.glyph, description = actionDescription(action), onClick = onQuote)
-                com.blife_os.bisto.core.EditorAction.CODE -> ToolButton(action.glyph, description = actionDescription(action), onClick = onCode)
-                com.blife_os.bisto.core.EditorAction.HIGHLIGHT -> ToolButton(action.glyph, description = actionDescription(action), onClick = onHighlight)
-                com.blife_os.bisto.core.EditorAction.BOLD -> ToolButton(action.glyph, description = actionDescription(action), onClick = onBold, weight = FontWeight.Bold)
-                com.blife_os.bisto.core.EditorAction.ITALIC -> ToolButton(action.glyph, description = actionDescription(action), onClick = onItalic, weight = FontWeight.Normal)
+                    ToolButton(action.glyph, glyphSp = if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onColour, tint = MaterialTheme.colorScheme.primary)
+                com.blife_os.bisto.core.EditorAction.HEADING -> ToolButton(action.glyph, glyphSp = if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onHeading)
+                com.blife_os.bisto.core.EditorAction.BULLET -> ToolButton(action.glyph, glyphSp = if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onBullet)
+                com.blife_os.bisto.core.EditorAction.NUMBER -> ToolButton(action.glyph, glyphSp = if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onNumber)
+                com.blife_os.bisto.core.EditorAction.CHECK -> ToolButton(action.glyph, glyphSp = if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onCheck)
+                com.blife_os.bisto.core.EditorAction.QUOTE -> ToolButton(action.glyph, glyphSp = if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onQuote)
+                com.blife_os.bisto.core.EditorAction.ALIGN -> ToolButton(action.glyph, glyphSp = if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onAlign)
+                com.blife_os.bisto.core.EditorAction.HIGHLIGHT -> ToolButton(action.glyph, glyphSp = if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onHighlight)
+                com.blife_os.bisto.core.EditorAction.BOLD -> ToolButton(action.glyph, glyphSp = if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onBold, weight = FontWeight.Bold)
+                com.blife_os.bisto.core.EditorAction.ITALIC -> ToolButton(action.glyph, glyphSp = if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onItalic, weight = FontWeight.Normal)
                 com.blife_os.bisto.core.EditorAction.UNDERLINE -> ToolButton(
-                    action.glyph,
+                    action.glyph, glyphSp = if (compact) 13 else 16,
                     description = actionDescription(action),
+                    active = action in activeActions,
                     onClick = onUnderline,
                     decoration = androidx.compose.ui.text.style.TextDecoration.Underline
                 )
                 com.blife_os.bisto.core.EditorAction.STRIKE -> ToolButton(
-                    action.glyph,
+                    action.glyph, glyphSp = if (compact) 13 else 16,
                     description = actionDescription(action),
+                    active = action in activeActions,
                     onClick = onStrike,
                     weight = FontWeight.SemiBold,
                     decoration = androidx.compose.ui.text.style.TextDecoration.LineThrough
                 )
-                com.blife_os.bisto.core.EditorAction.LINK -> ToolButton(action.glyph, description = actionDescription(action), onClick = onLink)
-                com.blife_os.bisto.core.EditorAction.DIVIDER -> ToolButton(action.glyph, description = actionDescription(action), onClick = onDivider)
-                com.blife_os.bisto.core.EditorAction.TABLE -> ToolButton(action.glyph, description = actionDescription(action), onClick = onTable)
-                com.blife_os.bisto.core.EditorAction.TOGGLE -> ToolButton(action.glyph, description = actionDescription(action), onClick = onToggle)
-                com.blife_os.bisto.core.EditorAction.BLOCK -> ToolButton(action.glyph, description = actionDescription(action), onClick = onBlock)
-                com.blife_os.bisto.core.EditorAction.IMAGE -> ToolButton(action.glyph, description = actionDescription(action), onClick = onImage)
-                com.blife_os.bisto.core.EditorAction.PREV -> {
-                    ToolButton(action.glyph, description = actionDescription(action), onClick = onPrevPage)
-                    Text(
-                        text = pageLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 2.dp)
-                    )
-                }
-                com.blife_os.bisto.core.EditorAction.NEXT -> ToolButton(action.glyph, description = actionDescription(action), onClick = onNextPage)
-                com.blife_os.bisto.core.EditorAction.ADD -> ToolButton(action.glyph, description = actionDescription(action), onClick = onAddPage)
-                com.blife_os.bisto.core.EditorAction.UNDO -> ToolButton(action.glyph, description = actionDescription(action), onClick = onUndo, enabled = canUndo)
-                com.blife_os.bisto.core.EditorAction.REDO -> ToolButton(action.glyph, description = actionDescription(action), onClick = onRedo, enabled = canRedo)
-                com.blife_os.bisto.core.EditorAction.STYLE -> {
-                    if (onStyle != null) ToolButton(action.glyph, description = actionDescription(action), onClick = onStyle, tint = MaterialTheme.colorScheme.primary)
-                }
+                com.blife_os.bisto.core.EditorAction.LINK -> ToolButton(action.glyph, glyphSp = if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onLink)
+                com.blife_os.bisto.core.EditorAction.DIVIDER -> ToolButton(action.glyph, glyphSp = if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onDivider)
+                com.blife_os.bisto.core.EditorAction.TABLE -> ToolButton(action.glyph, glyphSp = if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onTable)
+                com.blife_os.bisto.core.EditorAction.TOGGLE -> ToolButton(action.glyph, glyphSp = if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onToggle)
+                com.blife_os.bisto.core.EditorAction.BLOCK -> ToolButton(action.glyph, glyphSp = if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onBlock)
+                com.blife_os.bisto.core.EditorAction.IMAGE -> ToolButton(action.glyph, glyphSp = if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onImage)
+                com.blife_os.bisto.core.EditorAction.UNDO -> ToolButton(action.glyph, glyphSp = if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onUndo, enabled = canUndo)
+                com.blife_os.bisto.core.EditorAction.REDO -> ToolButton(action.glyph, glyphSp = if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onRedo, enabled = canRedo)
+                // Filtered out by editingOnly: page controls and the gear are top-bar
+                // controls, and there is no code-block tool in the writing toolbar.
+                com.blife_os.bisto.core.EditorAction.PREV,
+                com.blife_os.bisto.core.EditorAction.NEXT,
+                com.blife_os.bisto.core.EditorAction.ADD,
+                com.blife_os.bisto.core.EditorAction.CODE,
+                com.blife_os.bisto.core.EditorAction.STYLE -> Unit
             }
         }
     }
@@ -127,7 +126,9 @@ fun EditorToolbar(
 @Composable
 private fun ToolButton(
     label: String,
+    glyphSp: Int = 15,
     description: String = label,
+    active: Boolean = false,
     onClick: () -> Unit,
     tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
     weight: FontWeight = FontWeight.SemiBold,
@@ -137,12 +138,21 @@ private fun ToolButton(
     TextButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.semantics { contentDescription = description }
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(
+                if (active) MaterialTheme.colorScheme.primaryContainer
+                else androidx.compose.ui.graphics.Color.Transparent
+            )
+            .semantics {
+                contentDescription = description
+                selected = active
+            }
     ) {
         Text(
             text = label,
             color = if (enabled) tint else tint.copy(alpha = 0.35f),
-            fontSize = 15.sp,
+            fontSize = glyphSp.sp,
             fontWeight = weight,
             textDecoration = decoration
         )
@@ -160,6 +170,7 @@ private fun actionDescription(action: com.blife_os.bisto.core.EditorAction): Str
             com.blife_os.bisto.core.EditorAction.NUMBER -> R.string.a11y_editor_number
             com.blife_os.bisto.core.EditorAction.CHECK -> R.string.a11y_editor_check
             com.blife_os.bisto.core.EditorAction.QUOTE -> R.string.a11y_editor_quote
+            com.blife_os.bisto.core.EditorAction.ALIGN -> R.string.a11y_editor_align
             com.blife_os.bisto.core.EditorAction.CODE -> R.string.a11y_editor_code
             com.blife_os.bisto.core.EditorAction.HIGHLIGHT -> R.string.a11y_editor_highlight
             com.blife_os.bisto.core.EditorAction.BOLD -> R.string.a11y_editor_bold
