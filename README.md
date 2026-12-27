@@ -1,5 +1,7 @@
 # Blife
 
+A personal life OS for Android — tasks, habits, notes, ideas, sheets, works, people and roadmaps in one quiet app.
+
 ## What is in this build (0.21.0: tags, selecting many, and a full person)
 
 This is the comprehensive build of the current batch: everything from 0.19.0 and 0.20.0, plus the
