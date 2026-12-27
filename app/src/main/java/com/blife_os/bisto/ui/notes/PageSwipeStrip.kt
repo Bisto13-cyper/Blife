@@ -1,16 +1,13 @@
 package com.blife_os.bisto.ui.notes
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -74,7 +71,7 @@ fun PageSwipeStrip(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(30.dp)
+            .height(24.dp)
             .background(MaterialTheme.colorScheme.surface)
             .pointerInput(pageIndex, pageCount, vertical) {
                 if (vertical) {
@@ -163,74 +160,82 @@ fun PageSwipeStrip(
 }
 
 /**
- * Swipe on the page itself: a drag that starts in the outer 24dp edge of the page turns it,
- * in the direction chosen in settings. The middle of the page is never touched, so selecting
- * text, scrolling a long page and tapping controls behave exactly as before; and while a
- * selection is active the edges are inert too. The strip and the toolbar page buttons remain
- * the conventional alternative.
- *
- * Horizontal: swipe left for the next page, right for the previous. Vertical: swipe up for
- * next, down for previous — still from the side edges, so a vertical scroll starting in the
- * middle of the page can never be mistaken for a page turn.
+ * Full-page swipe: drag anywhere on the page to turn it, in the direction chosen in page
+ * settings. Horizontal: swipe left = next, right = previous, recognised only when the drag is
+ * clearly sideways, so vertical scrolling and taps are untouched. Vertical: swipe up = next /
+ * down = previous, recognised only when the page is already scrolled to that edge, so a long
+ * page still scrolls normally and the turn happens at its top/bottom. Inert while text is
+ * selected (caller passes enabled=false); strip + toolbar buttons remain the alternative.
+ * Observes in the Initial pass and consumes only once a page turn is certain.
  */
 @Composable
-fun PageEdgeSwipe(
+fun PageFullSwipe(
     vertical: Boolean,
     enabled: Boolean,
+    atTop: Boolean,
+    atBottom: Boolean,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (!enabled) return
-    val threshold = with(LocalDensity.current) { 64.dp.toPx() }
-    androidx.compose.foundation.layout.Box(modifier = modifier) {
-        listOf(
-            androidx.compose.ui.Alignment.CenterStart,
-            androidx.compose.ui.Alignment.CenterEnd
-        ).forEach { alignment ->
-            var totalX by remember { mutableFloatStateOf(0f) }
-            var totalY by remember { mutableFloatStateOf(0f) }
-            Box(
-                modifier = Modifier
-                    .align(alignment)
-                    .width(24.dp)
-                    .fillMaxHeight()
-                    .pointerInput(vertical, threshold) {
-                        detectDragGestures(
-                            onDragStart = { totalX = 0f; totalY = 0f },
-                            onDragEnd = {
-                                if (vertical) {
-                                    if (totalY < -threshold &&
-                                        kotlin.math.abs(totalY) > kotlin.math.abs(totalX) * 1.5f
-                                    ) {
-                                        onNext()
-                                    } else if (totalY > threshold &&
-                                        kotlin.math.abs(totalY) > kotlin.math.abs(totalX) * 1.5f
-                                    ) {
-                                        onPrevious()
-                                    }
-                                } else {
-                                    if (totalX < -threshold &&
-                                        kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.5f
-                                    ) {
-                                        onNext()
-                                    } else if (totalX > threshold &&
-                                        kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.5f
-                                    ) {
-                                        onPrevious()
-                                    }
-                                }
-                                totalX = 0f
-                                totalY = 0f
-                            },
-                            onDragCancel = { totalX = 0f; totalY = 0f }
-                        ) { change, drag ->
-                            change.consume()
-                            totalX += drag.x
-                            totalY += drag.y
+    val threshold = with(LocalDensity.current) { 72.dp.toPx() }
+    Box(
+        modifier = modifier.pointerInput(vertical, atTop, atBottom, threshold) {
+            awaitPointerEventScope {
+                while (true) {
+                    val down = awaitPointerEvent(
+                        androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                    ).changes.firstOrNull { it.changedToDown() } ?: continue
+                    var totalX = 0f
+                    var totalY = 0f
+                    var turned = false
+                    var up = false
+                    while (!up) {
+                        val event = awaitPointerEvent(
+                            androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                        )
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change == null || change.changedToUpOrCanceled()) {
+                            up = true
+                            break
                         }
+                        val delta = change.position - change.previousPosition
+                        totalX += delta.x
+                        totalY += delta.y
+                        if (!turned) {
+                            val fire = if (vertical) {
+                                when {
+                                    totalY < -threshold && atBottom &&
+                                        kotlin.math.abs(totalY) > kotlin.math.abs(totalX) * 1.5f -> 1
+                                    totalY > threshold && atTop &&
+                                        kotlin.math.abs(totalY) > kotlin.math.abs(totalX) * 1.5f -> -1
+                                    else -> 0
+                                }
+                            } else {
+                                when {
+                                    totalX < -threshold &&
+                                        kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.5f -> 1
+                                    totalX > threshold &&
+                                        kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.5f -> -1
+                                    else -> 0
+                                }
+                            }
+                            if (fire != 0) {
+                                turned = true
+                                if (fire > 0) onNext() else onPrevious()
+                            }
+                        }
+                        if (turned) change.consume()
                     }
-            )
+                }
+            }
         }
-    }
+    )
 }
+
+private fun androidx.compose.ui.input.pointer.PointerInputChange.changedToDown(): Boolean =
+    pressed && !previousPressed
+
+private fun androidx.compose.ui.input.pointer.PointerInputChange.changedToUpOrCanceled(): Boolean =
+    !pressed && previousPressed

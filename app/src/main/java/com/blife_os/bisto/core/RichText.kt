@@ -46,6 +46,16 @@ object RichText {
     private data class Prefix(val kind: LineKind, val length: Int, val glyph: String? = null)
 
     private fun prefixOf(line: String): Prefix? {
+        // Indented conversions (up to 3 spaces, as MarkdownTyping stores them) hide the
+        // marker too; the indent itself stays visible as the line's inset.
+        val indent = line.takeWhile { it == ' ' }.length
+        if (indent in 1..3) {
+            val rest = line.substring(indent)
+            val inner = prefixOf(rest)
+            if (inner != null && inner.length > 0) {
+                return Prefix(inner.kind, indent + inner.length, inner.glyph)
+            }
+        }
         if (line.startsWith("### ")) return Prefix(LineKind.HEADING3, 4)
         if (line.startsWith("## ")) return Prefix(LineKind.HEADING2, 3)
         if (line.startsWith("# ")) return Prefix(LineKind.HEADING1, 2)

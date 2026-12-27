@@ -100,6 +100,22 @@ class IdeasTabViewModel(application: Application) :
     }
 
     /**
+     * A to-do list idea: a full idea whose first page is seeded with empty checklist
+     * blocks, ready to type into and tick off. Each "- [ ] " line is separated by a
+     * blank line, so [com.blife_os.bisto.core.BlockSplit] cuts it into its own CHECK
+     * block; the trailing space keeps the line a checklist line once words follow it.
+     * Seeding goes through the block repository's page import, so blocks, page text and
+     * the derived idea body are written in one transaction like any other document.
+     */
+    fun createTodo(groupId: Long = 0L, onCreated: (Long) -> Unit) {
+        viewModelScope.launch {
+            val id = ideaRepo.createFull(groupId = groupId)
+            blockRepo.importPages(ownerKind, id, listOf(TODO_SEED))
+            onCreated(id)
+        }
+    }
+
+    /**
      * One-line quick capture: one insert and done — no editor opens, no pages are made.
      * [onCaptured] gets the new id, or 0 when the text was blank.
      */
@@ -226,5 +242,9 @@ class IdeasTabViewModel(application: Application) :
             onDone()
         }
     }
-}
 
+    companion object {
+        /** Three empty checklist blocks: type in one, tick it, move to the next. */
+        const val TODO_SEED: String = "- [ ] \n\n- [ ] \n\n- [ ] "
+    }
+}

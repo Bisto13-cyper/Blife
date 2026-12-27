@@ -352,7 +352,8 @@ object SheetTypes {
     }
 
     fun canonicalNumber(value: Double): String =
-        if (value == value.toLong().toDouble() && kotlin.math.abs(value) < 1e15) {
+        if (!value.isFinite()) ""
+        else if (value == value.toLong().toDouble() && kotlin.math.abs(value) < 1e15) {
             value.toLong().toString()
         } else {
             value.toString()

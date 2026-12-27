@@ -18,17 +18,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -50,6 +45,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
@@ -71,6 +68,13 @@ import com.blife_os.bisto.data.entity.DocumentGroupEntity
 import com.blife_os.bisto.data.entity.IdeaEntity
 import com.blife_os.bisto.ui.components.EmptyState
 import com.blife_os.bisto.ui.notes.CoverThumbnail
+import com.blife_os.bisto.ui.notes.DocumentFilterSheet
+import com.blife_os.bisto.ui.notes.DocumentListHeader
+import com.blife_os.bisto.ui.notes.DocumentPlusOption
+import com.blife_os.bisto.ui.notes.DocumentPlusSheet
+import com.blife_os.bisto.ui.notes.DocumentSearchField
+import com.blife_os.bisto.ui.notes.FilterChipGroup
+import com.blife_os.bisto.ui.notes.FilterGroupEmpty
 import com.blife_os.bisto.ui.notes.CreateGroupDialog
 import com.blife_os.bisto.ui.notes.DeleteGroupDialog
 import com.blife_os.bisto.ui.notes.DocumentActionsMenu
@@ -101,7 +105,12 @@ fun IdeasTabScreen(
     val groups by viewModel.groups.collectAsStateWithLifecycle()
     val loaded by viewModel.loaded.collectAsStateWithLifecycle()
     val groupError by viewModel.groupError.collectAsStateWithLifecycle()
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var filterOpen by remember { mutableStateOf(false) }
+    var plusOpen by remember { mutableStateOf(false) }
+    var ideaKindOpen by remember { mutableStateOf(false) }
+    var captureOpen by remember { mutableStateOf(false) }
     var captureText by remember { mutableStateOf("") }
     var filterStatuses by remember { mutableStateOf<Set<IdeaStatus>>(emptySet()) }
     var filterPriorities by remember { mutableStateOf<Set<Priority>>(emptySet()) }
@@ -158,6 +167,11 @@ fun IdeasTabScreen(
     val topTags = remember(notes) {
         IdeaWorkflows.tagCounts(notes.map { it.toLike() }).take(8)
     }
+    // What the filter icon badges: every chosen filter, but not the query (that is
+    // search, with its own icon) and not the view (that is layout, not a filter).
+    val filterActiveCount = filterStatuses.size + filterPriorities.size +
+        filterKinds.size + (if (filterTag.isNotBlank()) 1 else 0) +
+        (if (!scopeAll) 1 else 0)
 
     var selecting by remember { mutableStateOf(false) }
     val chosen = remember { mutableStateListOf<Long>() }
@@ -179,6 +193,7 @@ fun IdeasTabScreen(
     var exportingGroup by remember { mutableStateOf<DocumentGroupEntity?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val capturedMessage = stringResource(R.string.idea_capture_saved)
     val copiedMessage = stringResource(R.string.idea_converted_copy)
     val movedMessage = stringResource(R.string.idea_converted_move)
     LaunchedEffect(message) {
@@ -243,13 +258,6 @@ fun IdeasTabScreen(
                     onCancel = { selecting = false; chosen.clear() }
                 )
             }
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { viewModel.create(currentGroupId, onCreated = onOpenIdea) },
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text(stringResource(R.string.idea_full_new)) }
-            )
         }
     ) { padding ->
         LazyColumn(
@@ -258,38 +266,30 @@ fun IdeasTabScreen(
                 start = 16.dp,
                 end = 16.dp,
                 top = padding.calculateTopPadding() + 8.dp,
-                bottom = padding.calculateBottomPadding() + 96.dp
+                bottom = padding.calculateBottomPadding() + 24.dp
             )
         ) {
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.ideas_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = {
-                        createParentId = currentGroupId
-                        creatingGroup = true
-                    }) {
-                        Text(
-                            stringResource(
-                                if (currentGroupId == 0L) R.string.group_new
-                                else R.string.group_new_sub
-                            )
-                        )
-                    }
-                    IconButton(onClick = { styling = true }) {
-                        Icon(
-                            Icons.Filled.Settings,
-                            contentDescription = stringResource(R.string.tab_style_title),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                DocumentListHeader(
+                    title = stringResource(R.string.ideas_title),
+                    searchDescription = stringResource(R.string.ideas_search),
+                    searchOpen = searchOpen,
+                    searchActive = query.isNotBlank(),
+                    filterActiveCount = filterActiveCount,
+                    plusDescription = stringResource(R.string.idea_new),
+                    onSearchToggle = {
+                        // Collapsing search ends it: the query goes with the field, so
+                        // the list is never filtered by a search nobody can see.
+                        if (searchOpen) {
+                            searchOpen = false
+                            query = ""
+                        } else {
+                            searchOpen = true
+                        }
+                    },
+                    onFilter = { filterOpen = true },
+                    onPlus = { plusOpen = true }
+                )
                 Text(
                     text = stringResource(R.string.ideas_subtitle),
                     style = MaterialTheme.typography.labelSmall,
@@ -301,136 +301,17 @@ fun IdeasTabScreen(
                     onRoot = { currentGroupId = 0L },
                     onGroup = { currentGroupId = it }
                 )
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text(stringResource(R.string.notes_search)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+                DocumentSearchField(
+                    visible = searchOpen,
+                    query = query,
+                    onQueryChange = { query = it },
+                    label = stringResource(R.string.ideas_search),
+                    onClose = {
+                        searchOpen = false
+                        query = ""
+                    }
                 )
-                OutlinedTextField(
-                    value = captureText,
-                    onValueChange = { captureText = it },
-                    label = { Text(stringResource(R.string.idea_capture_hint)) },
-                    singleLine = true,
-                    trailingIcon = {
-                        IconButton(onClick = {
-                            val text = captureText
-                            captureText = ""
-                            viewModel.captureOneLine(text, currentGroupId)
-                        }) {
-                            Icon(
-                                Icons.Filled.Send,
-                                contentDescription = stringResource(R.string.idea_capture_save)
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                        .horizontalScroll(rememberScrollState())
-                ) {
-                    Preferences.IdeasView.entries.forEach { mode ->
-                        FilterChip(
-                            selected = viewMode == mode,
-                            onClick = { viewModel.setViewMode(mode) },
-                            label = {
-                                Text(
-                                    stringResource(
-                                        when (mode) {
-                                            Preferences.IdeasView.LIST -> R.string.idea_view_list
-                                            Preferences.IdeasView.GRID -> R.string.idea_view_grid
-                                            Preferences.IdeasView.BOARD -> R.string.idea_view_board
-                                        }
-                                    )
-                                )
-                            },
-                            modifier = Modifier.padding(end = 6.dp)
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
-                        .horizontalScroll(rememberScrollState())
-                ) {
-                    IdeaStatus.entries.forEach { status ->
-                        FilterChip(
-                            selected = status in filterStatuses,
-                            onClick = {
-                                filterStatuses = if (status in filterStatuses) {
-                                    filterStatuses - status
-                                } else {
-                                    filterStatuses + status
-                                }
-                            },
-                            label = { Text(ideaStatusLabel(status)) },
-                            modifier = Modifier.padding(end = 6.dp)
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
-                        .horizontalScroll(rememberScrollState())
-                ) {
-                    Priority.entries.forEach { priority ->
-                        FilterChip(
-                            selected = priority in filterPriorities,
-                            onClick = {
-                                filterPriorities = if (priority in filterPriorities) {
-                                    filterPriorities - priority
-                                } else {
-                                    filterPriorities + priority
-                                }
-                            },
-                            label = { Text(ideaPriorityLabel(priority)) },
-                            modifier = Modifier.padding(end = 6.dp)
-                        )
-                    }
-                    IdeaKind.entries.forEach { kind ->
-                        FilterChip(
-                            selected = kind in filterKinds,
-                            onClick = {
-                                filterKinds = if (kind in filterKinds) {
-                                    filterKinds - kind
-                                } else {
-                                    filterKinds + kind
-                                }
-                            },
-                            label = {
-                                Text(
-                                    stringResource(
-                                        if (kind == IdeaKind.ONE_LINE) R.string.idea_kind_one_line
-                                        else R.string.idea_kind_full
-                                    )
-                                )
-                            },
-                            modifier = Modifier.padding(end = 6.dp)
-                        )
-                    }
-                    topTags.forEach { (tag, _) ->
-                        FilterChip(
-                            selected = filterTag.equals(tag, ignoreCase = true),
-                            onClick = {
-                                filterTag = if (filterTag.equals(tag, ignoreCase = true)) "" else tag
-                            },
-                            label = { Text("#$tag") },
-                            modifier = Modifier.padding(end = 6.dp)
-                        )
-                    }
-                    if (searching) {
-                        TextButton(onClick = {
-                            query = ""
-                            filterStatuses = emptySet()
-                            filterPriorities = emptySet()
-                            filterKinds = emptySet()
-                            filterTag = ""
-                        }) {
-                            Text(stringResource(R.string.idea_filter_clear))
-                        }
-                    }
-                }
-                if (searching || viewMode == Preferences.IdeasView.BOARD) {
+                if (query.isNotBlank()) {
                     SearchScopeChips(scopeAll = scopeAll, onScope = { scopeAll = it })
                 }
                 if (!searching && currentGroupId != 0L) {
@@ -615,6 +496,222 @@ fun IdeasTabScreen(
                             onMoveToGroup = { movingNoteId = note.id },
                             onMoveUp = { moveNoteInShelf(note, true) },
                             onMoveDown = { moveNoteInShelf(note, false) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (plusOpen) {
+        // The plus offers an idea or a group, both inside the group that is open.
+        DocumentPlusSheet(
+            title = stringResource(R.string.doc_create),
+            options = listOf(
+                DocumentPlusOption(
+                    glyph = "💡",
+                    label = stringResource(R.string.idea_new),
+                    description = stringResource(R.string.idea_new_desc),
+                    onClick = {
+                        plusOpen = false
+                        ideaKindOpen = true
+                    }
+                ),
+                DocumentPlusOption(
+                    glyph = "📁",
+                    label = stringResource(
+                        if (currentGroupId == 0L) R.string.group_new
+                        else R.string.group_new_sub
+                    ),
+                    description = stringResource(R.string.group_new_desc),
+                    onClick = {
+                        plusOpen = false
+                        createParentId = currentGroupId
+                        creatingGroup = true
+                    }
+                )
+            ),
+            onDismiss = { plusOpen = false }
+        )
+    }
+    if (ideaKindOpen) {
+        // What kind of idea: a full page, one captured line, or a to-do list.
+        DocumentPlusSheet(
+            title = stringResource(R.string.idea_new),
+            options = listOf(
+                DocumentPlusOption(
+                    glyph = "📄",
+                    label = stringResource(R.string.idea_full_new),
+                    description = stringResource(R.string.idea_full_desc),
+                    onClick = {
+                        ideaKindOpen = false
+                        viewModel.create(currentGroupId, onCreated = onOpenIdea)
+                    }
+                ),
+                DocumentPlusOption(
+                    glyph = "✏️",
+                    label = stringResource(R.string.idea_kind_one_line),
+                    description = stringResource(R.string.idea_one_line_desc),
+                    onClick = {
+                        ideaKindOpen = false
+                        captureOpen = true
+                    }
+                ),
+                DocumentPlusOption(
+                    glyph = "☑",
+                    label = stringResource(R.string.idea_todo_new),
+                    description = stringResource(R.string.idea_todo_desc),
+                    onClick = {
+                        ideaKindOpen = false
+                        viewModel.createTodo(currentGroupId, onCreated = onOpenIdea)
+                    }
+                )
+            ),
+            onDismiss = { ideaKindOpen = false }
+        )
+    }
+    if (captureOpen) {
+        // One-line capture, asked for when chosen instead of sitting on the list:
+        // it saves straight to the shelf in the open group, no editor opens.
+        val captureFocus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { runCatching { captureFocus.requestFocus() } }
+        AlertDialog(
+            onDismissRequest = { captureOpen = false },
+            title = { Text(stringResource(R.string.idea_kind_one_line)) },
+            text = {
+                OutlinedTextField(
+                    value = captureText,
+                    onValueChange = { captureText = it },
+                    label = { Text(stringResource(R.string.idea_capture_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().focusRequester(captureFocus)
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val text = captureText
+                        captureText = ""
+                        captureOpen = false
+                        viewModel.captureOneLine(text, currentGroupId) { id ->
+                            if (id != 0L) message = capturedMessage
+                        }
+                    },
+                    enabled = captureText.isNotBlank()
+                ) { Text(stringResource(R.string.idea_capture_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { captureOpen = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
+    }
+    if (filterOpen) {
+        DocumentFilterSheet(
+            activeCount = filterActiveCount,
+            onClear = {
+                filterStatuses = emptySet()
+                filterPriorities = emptySet()
+                filterKinds = emptySet()
+                filterTag = ""
+                scopeAll = true
+            },
+            onTabStyle = {
+                filterOpen = false
+                styling = true
+            },
+            onDismiss = { filterOpen = false }
+        ) {
+            FilterChipGroup(label = stringResource(R.string.filter_view)) {
+                Preferences.IdeasView.entries.forEach { mode ->
+                    FilterChip(
+                        selected = viewMode == mode,
+                        onClick = { viewModel.setViewMode(mode) },
+                        label = {
+                            Text(
+                                stringResource(
+                                    when (mode) {
+                                        Preferences.IdeasView.LIST -> R.string.idea_view_list
+                                        Preferences.IdeasView.GRID -> R.string.idea_view_grid
+                                        Preferences.IdeasView.BOARD -> R.string.idea_view_board
+                                    }
+                                )
+                            )
+                        }
+                    )
+                }
+            }
+            FilterChipGroup(label = stringResource(R.string.filter_group_scope)) {
+                SearchScopeChips(scopeAll = scopeAll, onScope = { scopeAll = it })
+            }
+            FilterChipGroup(label = stringResource(R.string.idea_status_label)) {
+                IdeaStatus.entries.forEach { status ->
+                    FilterChip(
+                        selected = status in filterStatuses,
+                        onClick = {
+                            filterStatuses = if (status in filterStatuses) {
+                                filterStatuses - status
+                            } else {
+                                filterStatuses + status
+                            }
+                        },
+                        label = { Text(ideaStatusLabel(status)) }
+                    )
+                }
+            }
+            FilterChipGroup(label = stringResource(R.string.idea_priority_label)) {
+                Priority.entries.forEach { priority ->
+                    FilterChip(
+                        selected = priority in filterPriorities,
+                        onClick = {
+                            filterPriorities = if (priority in filterPriorities) {
+                                filterPriorities - priority
+                            } else {
+                                filterPriorities + priority
+                            }
+                        },
+                        label = { Text(ideaPriorityLabel(priority)) }
+                    )
+                }
+            }
+            FilterChipGroup(label = stringResource(R.string.filter_kind)) {
+                IdeaKind.entries.forEach { kind ->
+                    FilterChip(
+                        selected = kind in filterKinds,
+                        onClick = {
+                            filterKinds = if (kind in filterKinds) {
+                                filterKinds - kind
+                            } else {
+                                filterKinds + kind
+                            }
+                        },
+                        label = {
+                            Text(
+                                stringResource(
+                                    if (kind == IdeaKind.ONE_LINE) {
+                                        R.string.idea_kind_one_line
+                                    } else {
+                                        R.string.idea_kind_full
+                                    }
+                                )
+                            )
+                        }
+                    )
+                }
+            }
+            FilterChipGroup(label = stringResource(R.string.filter_tag)) {
+                if (topTags.isEmpty()) {
+                    FilterGroupEmpty(stringResource(R.string.filter_no_tags))
+                } else {
+                    topTags.forEach { (tag, _) ->
+                        FilterChip(
+                            selected = filterTag.equals(tag, ignoreCase = true),
+                            onClick = {
+                                filterTag =
+                                    if (filterTag.equals(tag, ignoreCase = true)) "" else tag
+                            },
+                            label = { Text("#" + tag) }
                         )
                     }
                 }

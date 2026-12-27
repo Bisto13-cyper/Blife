@@ -3,12 +3,15 @@ package com.blife_os.bisto.ui.notes
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,14 +23,26 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,7 +53,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -614,5 +634,323 @@ fun GroupExportFlow(
         dismissButton = {
             TextButton(onClick = onDone) { Text(stringResource(R.string.common_cancel)) }
         }
+    )
+}
+
+// ---------- slim list header: title, search, filter, plus ----------
+
+/**
+ * The funnel for the filter button. Material's FilterList lives in icons-extended, which
+ * this app does not depend on, so the same silhouette is drawn as a tiny vector here
+ * instead of adding a dependency for one icon.
+ */
+private val documentFilterIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "DocumentFilter",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(3f, 5f)
+            lineTo(21f, 5f)
+            lineTo(14f, 13f)
+            lineTo(14f, 19f)
+            lineTo(10f, 21f)
+            lineTo(10f, 13f)
+            close()
+        }
+    }.build()
+}
+
+/**
+ * One slim row for a document list: the title, a search icon, a filter icon (badged with
+ * how many filters are on) and the plus that opens the create chooser. Everything that
+ * used to sit always-visible under the title lives behind these three icons now.
+ */
+@Composable
+fun DocumentListHeader(
+    title: String,
+    searchDescription: String,
+    searchOpen: Boolean,
+    searchActive: Boolean,
+    filterActiveCount: Int,
+    plusDescription: String,
+    onSearchToggle: () -> Unit,
+    onFilter: () -> Unit,
+    onPlus: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        IconButton(onClick = onSearchToggle) {
+            Icon(
+                Icons.Filled.Search,
+                contentDescription = searchDescription,
+                tint = if (searchOpen || searchActive) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+        }
+        Box {
+            IconButton(onClick = onFilter) {
+                Icon(
+                    documentFilterIcon,
+                    contentDescription = stringResource(R.string.doc_filter),
+                    tint = if (filterActiveCount > 0) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
+            if (filterActiveCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 2.dp, end = 2.dp)
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (filterActiveCount > 9) "9+" else filterActiveCount.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                }
+            }
+        }
+        IconButton(
+            onClick = onPlus,
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer)
+        ) {
+            Icon(
+                Icons.Filled.Add,
+                contentDescription = plusDescription,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+    }
+}
+
+/**
+ * The search field behind the header's search icon: it only exists while open, takes
+ * focus as it appears, and its close button collapses it (the caller clears the query,
+ * so a hidden search can never keep filtering the list unseen).
+ */
+@Composable
+fun DocumentSearchField(
+    visible: Boolean,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    label: String,
+    onClose: () -> Unit
+) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(visible) {
+        if (visible) runCatching { focus.requestFocus() }
+    }
+    AnimatedVisibility(visible = visible) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            label = { Text(label) },
+            singleLine = true,
+            leadingIcon = {
+                Icon(
+                    Icons.Filled.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            trailingIcon = {
+                IconButton(onClick = onClose) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.doc_search_close),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp).focusRequester(focus)
+        )
+    }
+}
+
+/** One choice in the plus chooser: a glyph in a disc, what it makes, and what that means. */
+data class DocumentPlusOption(
+    val glyph: String,
+    val label: String,
+    val description: String? = null,
+    val onClick: () -> Unit
+)
+
+/**
+ * What the plus opens, the way Sheets' plus offers a sheet or a group: a short list of
+ * things to create, inside whichever group is open. Picking one closes the sheet first
+ * (the caller's onClick decides what happens next, including a second chooser).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DocumentPlusSheet(
+    title: String,
+    options: List<DocumentPlusOption>,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
+        ) {
+            Text(text = title, style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.size(8.dp))
+            options.forEach { option ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { option.onClick() }
+                        .padding(horizontal = 8.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = option.glyph,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                    Spacer(Modifier.size(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = option.label,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        option.description?.let { description ->
+                            Text(
+                                text = description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.size(20.dp))
+        }
+    }
+}
+
+/**
+ * The filter selection behind the header's filter icon: grouped chips that apply as they
+ * are tapped, a clear-all, and Done to close. The tab's page-style entry lives at the
+ * foot of this sheet, since the slim header row no longer carries its gear.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DocumentFilterSheet(
+    activeCount: Int,
+    onClear: () -> Unit,
+    onTabStyle: (() -> Unit)? = null,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.doc_filters_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onClear, enabled = activeCount > 0) {
+                    Text(stringResource(R.string.idea_filter_clear))
+                }
+            }
+            content()
+            if (onTabStyle != null) {
+                Spacer(Modifier.size(18.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onTabStyle() }
+                        .padding(vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Filled.Settings,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.size(12.dp))
+                    Text(
+                        text = stringResource(R.string.tab_style_title),
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                }
+            }
+            Spacer(Modifier.size(10.dp))
+            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.common_done))
+            }
+            Spacer(Modifier.size(20.dp))
+        }
+    }
+}
+
+/** One labelled group of filter chips inside [DocumentFilterSheet]. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun FilterChipGroup(label: String, content: @Composable () -> Unit) {
+    Spacer(Modifier.size(14.dp))
+    Text(text = label, style = MaterialTheme.typography.labelLarge)
+    Spacer(Modifier.size(6.dp))
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        content()
+    }
+}
+
+/** Shown in a filter group with nothing to pick yet (no tags in use, say). */
+@Composable
+fun FilterGroupEmpty(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 }

@@ -49,12 +49,17 @@ class SheetsViewModel(application: Application) : AndroidViewModel(application) 
             _found.value = null
             return
         }
-        viewModelScope.launch { _found.value = db.sheetDao().searchDeep(clean) }
+        viewModelScope.launch {
+            _found.value = runCatching { db.sheetDao().searchDeep(clean) }
+                .getOrDefault(emptyList())
+        }
     }
 
     /** The shapes he saved himself, oldest first, offered next to the three the app ships with. */
     val savedModels: StateFlow<List<SheetModel>> = db.sheetModelDao().observeAll()
-        .map { rows -> rows.map { it.toSheetModel() } }
+        .map { rows ->
+            rows.mapNotNull { runCatching { it.toSheetModel() }.getOrNull() }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private var builtInModels: List<SheetModel> = emptyList()
@@ -579,12 +584,26 @@ class SheetsViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Writes a model from the editor, validated the same way as every other save path. */
     fun saveModel(model: SheetModel, onResult: (SheetModels.SaveResult) -> Unit = {}) {
-        viewModelScope.launch { onResult(modelActions.saveModel(model)) }
+        viewModelScope.launch {
+            onResult(
+                runCatching { modelActions.saveModel(model) }
+                    .getOrElse {
+                        SheetModels.SaveResult.Refused(SheetModels.Refusal.DUPLICATE)
+                    }
+            )
+        }
     }
 
     /** A copy under a fresh name; the way a built-in becomes an editable saved model. */
     fun duplicateModel(model: SheetModel, onResult: (SheetModels.SaveResult) -> Unit = {}) {
-        viewModelScope.launch { onResult(modelActions.duplicate(model)) }
+        viewModelScope.launch {
+            onResult(
+                runCatching { modelActions.duplicate(model) }
+                    .getOrElse {
+                        SheetModels.SaveResult.Refused(SheetModels.Refusal.DUPLICATE)
+                    }
+            )
+        }
     }
 
     fun deleteModel(model: SheetModel) {
@@ -609,6 +628,7 @@ class SheetsViewModel(application: Application) : AndroidViewModel(application) 
         if (model.columns.isEmpty()) return
         val theme = if (model.theme.blank) prefs.sheetTheme.value else model.theme
         viewModelScope.launch {
+            runCatching {
             db.withTransaction {
                 val id = db.sheetDao().insert(
                     SheetEntity(
@@ -633,6 +653,7 @@ class SheetsViewModel(application: Application) : AndroidViewModel(application) 
                         cellsJson = SheetCodec.encodeCells(List(model.columns.size) { com.blife_os.bisto.core.TypedCell() })
                     )
                 })
+            }
             }
         }
     }

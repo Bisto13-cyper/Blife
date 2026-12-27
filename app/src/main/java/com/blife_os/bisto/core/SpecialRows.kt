@@ -181,7 +181,8 @@ object SpecialRows {
     }
 
     private fun trim(value: Double): String =
-        if (value == value.toLong().toDouble() && kotlin.math.abs(value) < 1e15) {
+        if (!value.isFinite()) "#VALUE"
+        else if (value == value.toLong().toDouble() && kotlin.math.abs(value) < 1e15) {
             value.toLong().toString()
         } else {
             String.format(java.util.Locale.US, "%.2f", value)
@@ -312,15 +313,22 @@ object Formula {
             Check.Ok
         } catch (e: FormulaException) {
             Check.Problem(e.issue, e.detail)
+        } catch (e: StackOverflowError) {
+            // Belt and braces behind the parser depth limit: malformed or
+            // legacy text degrades to a visible problem, never a crash.
+            Check.Problem(Issue.BAD_NUMBER)
         }
     }
 
     fun evaluate(formula: String, context: Context): Result {
         if (formula.isBlank()) return Result.Error("#VALUE")
         return try {
-            Result.Value(Parser(formula, context, checkOnly = false).parseAll())
+            val value = Parser(formula, context, checkOnly = false).parseAll()
+            if (value.isFinite()) Result.Value(value) else Result.Error("#VALUE")
         } catch (e: FormulaException) {
             Result.Error(e.code)
+        } catch (e: StackOverflowError) {
+            Result.Error("#VALUE")
         }
     }
 
@@ -328,7 +336,8 @@ object Formula {
         is Result.Error -> result.code
         is Result.Value -> {
             val value = result.value
-            if (value == value.toLong().toDouble() && kotlin.math.abs(value) < 1e15) {
+            if (!value.isFinite()) "#VALUE"
+            else if (value == value.toLong().toDouble() && kotlin.math.abs(value) < 1e15) {
                 value.toLong().toString()
             } else {
                 String.format(java.util.Locale.US, "%.2f", value)
@@ -349,6 +358,9 @@ object Formula {
         return display(evaluate(formula, Context(legacyColumns = legacy)))
     }
 
+    /** Deepest nesting a formula may use; far past anything hand-written. */
+    private const val MAX_DEPTH = 100
+
     private class FormulaException(
         val code: String,
         val issue: Issue = Issue.BAD_NUMBER,
@@ -361,6 +373,7 @@ object Formula {
         private val checkOnly: Boolean
     ) {
         private var at = 0
+        private var depth = 0
         private val legacyBase =
             if (Regex("\\{\\s*0\\s*}").containsMatchIn(text)) 0 else 1
 
@@ -434,6 +447,18 @@ object Formula {
         }
 
         private fun factor(): Double {
+            // "((((…" or "----…" thousands deep (typed, pasted or legacy)
+            // used to recurse until StackOverflowError and crash the sheet
+            // on open. Past this depth it is simply a bad formula.
+            if (++depth > MAX_DEPTH) throw FormulaException("#VALUE", Issue.BAD_NUMBER)
+            try {
+                return factorInner()
+            } finally {
+                depth--
+            }
+        }
+
+        private fun factorInner(): Double {
             skipSpace()
             if (at >= text.length) throw FormulaException("#VALUE")
             when {

@@ -108,76 +108,93 @@ class SheetEditorViewModel(application: Application) : AndroidViewModel(applicat
         if (loadedId == sheetId) return
         loadedId = sheetId
         viewModelScope.launch {
-            val loaded = db.sheetDao().byId(sheetId) ?: return@launch
-            var columns = SheetCodec.ensureIds(SheetCodec.decodeColumns(loaded.columnsJson))
+            val loaded = runCatching { db.sheetDao().byId(sheetId) }
+                .getOrNull() ?: return@launch
+            try {
+                loadSheet(sheetId, loaded)
+            } catch (failure: Throwable) {
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                // Opening must never crash on legacy/malformed data: fall
+                // back to the sheet exactly as stored (the grid decoders
+                // are tolerant) and whatever rows can be read.
+                if (_sheet.value?.id != sheetId) _sheet.value = loaded
+                _views.value = runCatching { db.sheetViewDao().forSheet(sheetId) }
+                    .getOrDefault(emptyList())
+                _rows.value = runCatching { db.sheetRowDao().forSheet(sheetId) }
+                    .getOrDefault(emptyList())
+            }
+        }
+    }
 
-            // A sheet made before the grid existed has no percentage column and may have no rows.
-            // Both are filled in on open, without touching a single cell he typed.
-            if (loaded.type == com.blife_os.bisto.core.SheetType.EXAMES &&
-                columns.none { it.kind == ColumnKind.PERCENT }
-            ) {
-                columns = SheetCodec.ensureIds(
-                    columns + SheetColumn(
-                        getApplication<Application>()
-                            .getString(com.blife_os.bisto.R.string.sheet_percent),
-                        ColumnKind.PERCENT
-                    )
+    private suspend fun loadSheet(sheetId: Long, loaded: SheetEntity) {
+        var columns = SheetCodec.ensureIds(SheetCodec.decodeColumns(loaded.columnsJson))
+
+        // A sheet made before the grid existed has no percentage column and may have no rows.
+        // Both are filled in on open, without touching a single cell he typed.
+        if (loaded.type == com.blife_os.bisto.core.SheetType.EXAMES &&
+            columns.none { it.kind == ColumnKind.PERCENT }
+        ) {
+            columns = SheetCodec.ensureIds(
+                columns + SheetColumn(
+                    getApplication<Application>()
+                        .getString(com.blife_os.bisto.R.string.sheet_percent),
+                    ColumnKind.PERCENT
                 )
-            }
-            // Codec v2 migration, once, in a transaction: stable column ids,
-            // formula/special references stored by id, bands+word rules become
-            // preset conditional rules. Cells are not rewritten here; plain
-            // strings remain valid text cells until edited.
-            val migratedSpecials = com.blife_os.bisto.core.SpecialRows
-                .decode(loaded.specialRowsJson).map { special ->
-                    special.copy(
-                        columnIds = special.columnIds.ifEmpty {
-                            special.columns.mapNotNull { columns.getOrNull(it)?.id }
-                        },
-                        expression = Formula.toStored(special.expression, columns),
-                        formula = Formula.toStored(special.formula, columns)
-                    )
-                }
-            val migratedColumns = columns.map { column ->
-                column.copy(formulaExpr = Formula.toStored(column.formulaExpr, columns))
-            }
-            val migratedRules = if (loaded.rulesJson.isBlank()) {
-                ConditionalRules.encode(
-                    ConditionalRules.fromBands(
-                        SheetCodec.decodeBands(loaded.bandsJson),
-                        columns.firstOrNull { it.kind == ColumnKind.PERCENT }?.id.orEmpty()
-                    ) + ConditionalRules.fromWordRules(migratedColumns)
-                )
-            } else {
-                loaded.rulesJson
-            }
-            val migrated = loaded.copy(
-                columnsJson = SheetCodec.encodeColumns(migratedColumns),
-                specialRowsJson = com.blife_os.bisto.core.SpecialRows.encode(migratedSpecials),
-                rulesJson = migratedRules
             )
-            if (migrated != loaded) {
-                db.withTransaction { db.sheetDao().update(migrated) }
+        }
+        // Codec v2 migration, once, in a transaction: stable column ids,
+        // formula/special references stored by id, bands+word rules become
+        // preset conditional rules. Cells are not rewritten here; plain
+        // strings remain valid text cells until edited.
+        val migratedSpecials = com.blife_os.bisto.core.SpecialRows
+            .decode(loaded.specialRowsJson).map { special ->
+                special.copy(
+                    columnIds = special.columnIds.ifEmpty {
+                        special.columns.mapNotNull { columns.getOrNull(it)?.id }
+                    },
+                    expression = Formula.toStored(special.expression, columns),
+                    formula = Formula.toStored(special.formula, columns)
+                )
             }
-            _sheet.value = migrated
-            columns = migratedColumns
+        val migratedColumns = columns.map { column ->
+            column.copy(formulaExpr = Formula.toStored(column.formulaExpr, columns))
+        }
+        val migratedRules = if (loaded.rulesJson.isBlank()) {
+            ConditionalRules.encode(
+                ConditionalRules.fromBands(
+                    SheetCodec.decodeBands(loaded.bandsJson),
+                    columns.firstOrNull { it.kind == ColumnKind.PERCENT }?.id.orEmpty()
+                ) + ConditionalRules.fromWordRules(migratedColumns)
+            )
+        } else {
+            loaded.rulesJson
+        }
+        val migrated = loaded.copy(
+            columnsJson = SheetCodec.encodeColumns(migratedColumns),
+            specialRowsJson = com.blife_os.bisto.core.SpecialRows.encode(migratedSpecials),
+            rulesJson = migratedRules
+        )
+        if (migrated != loaded) {
+            db.withTransaction { db.sheetDao().update(migrated) }
+        }
+        _sheet.value = migrated
+        columns = migratedColumns
 
-            _views.value = db.sheetViewDao().forSheet(sheetId)
-            val existing = db.sheetRowDao().forSheet(sheetId)
-            if (existing.isEmpty()) {
-                db.withTransaction {
-                    db.sheetRowDao().insertAll(List(SheetGrid.DEFAULT_ROWS) { index ->
-                        SheetRowEntity(
-                            sheetId = sheetId,
-                            position = index,
-                            cellsJson = SheetCodec.encodeCells(List(columns.size) { TypedCell() })
-                        )
-                    })
-                }
-                _rows.value = db.sheetRowDao().forSheet(sheetId)
-            } else {
-                _rows.value = existing
+        _views.value = db.sheetViewDao().forSheet(sheetId)
+        val existing = db.sheetRowDao().forSheet(sheetId)
+        if (existing.isEmpty()) {
+            db.withTransaction {
+                db.sheetRowDao().insertAll(List(SheetGrid.DEFAULT_ROWS) { index ->
+                    SheetRowEntity(
+                        sheetId = sheetId,
+                        position = index,
+                        cellsJson = SheetCodec.encodeCells(List(columns.size) { TypedCell() })
+                    )
+                })
             }
+            _rows.value = db.sheetRowDao().forSheet(sheetId)
+        } else {
+            _rows.value = existing
         }
     }
 
@@ -245,7 +262,13 @@ class SheetEditorViewModel(application: Application) : AndroidViewModel(applicat
     val savedModels: StateFlow<List<SheetModel>> = db.sheetModelDao().observeAll()
         .let { flow ->
             kotlinx.coroutines.flow.MutableStateFlow<List<SheetModel>>(emptyList()).also { state ->
-                viewModelScope.launch { flow.collect { rows -> state.value = rows.map { it.toSheetModel() } } }
+                viewModelScope.launch {
+                    flow.collect { rows ->
+                        state.value = rows.mapNotNull {
+                            runCatching { it.toSheetModel() }.getOrNull()
+                        }
+                    }
+                }
             }
         }
 

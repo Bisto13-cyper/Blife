@@ -576,7 +576,7 @@ fun SheetEditorScreen(
                     com.blife_os.bisto.core.SheetRowData(
                         id = row.id,
                         position = row.position,
-                        cells = allTyped[indexById[row.id] ?: 0],
+                        cells = allTyped.getOrElse(indexById[row.id] ?: -1) { emptyList() },
                         createdAt = row.createdAt,
                         updatedAt = row.updatedAt,
                         stableId = row.stableId
@@ -674,8 +674,9 @@ fun SheetEditorScreen(
                             onMove = { fromShown, toShown ->
                                 // Drag indices are into the shown (maybe filtered) list;
                                 // the move itself works on the full row list by identity.
+                                // shown may have shrunk since the gesture started.
                                 val fromFull = rows.indexOfFirst { it.id == shown.getOrNull(fromShown)?.id }
-                                val toFull = rows.indexOfFirst {
+                                val toFull = if (shown.isEmpty()) -1 else rows.indexOfFirst {
                                     it.id == shown.getOrNull(toShown.coerceIn(0, shown.lastIndex))?.id
                                 }
                                 if (fromFull >= 0 && toFull >= 0) viewModel.moveRow(fromFull, toFull)
@@ -807,10 +808,15 @@ fun SheetEditorScreen(
                                 val rowHeightPx = with(density) { ROW_HEIGHT.toPx() }
                                 val steps = com.blife_os.bisto.core.SheetGrid.steps(dragAccum, rowHeightPx)
                                 if (steps != 0) {
-                                    val to = (from + steps).coerceIn(0, shown.lastIndex)
+                                    val to = if (shown.isEmpty()) from
+                                        else (from + steps).coerceIn(0, shown.lastIndex)
                                     if (to != from) {
-                                        val fromFull = rows.indexOfFirst { it.id == shown[from].id }
-                                        val toFull = rows.indexOfFirst { it.id == shown[to].id }
+                                        val fromFull = rows.indexOfFirst {
+                                            it.id == shown.getOrNull(from)?.id
+                                        }
+                                        val toFull = rows.indexOfFirst {
+                                            it.id == shown.getOrNull(to)?.id
+                                        }
                                         if (fromFull >= 0 && toFull >= 0) {
                                             viewModel.moveRow(fromFull, toFull)
                                         }
@@ -859,9 +865,10 @@ fun SheetEditorScreen(
                                 visibleIndices.forEach { columnIndex ->
                                     val column = columns[columnIndex]
                                     val width = widthFor(column)
-                                    val value = (com.blife_os.bisto.core.SheetCompute.footer(
+                                    val value = if (!column.footer) null
+                                    else (com.blife_os.bisto.core.SheetCompute.footer(
                                         columns,
-                                        rows.map { SheetCodec.decodeCells(it.cellsJson) },
+                                        allTyped,
                                         columnIndex
                                     ) as? com.blife_os.bisto.core.Formula.Result.Value)?.value
                                         ?: when (column.kind) {
@@ -870,8 +877,8 @@ fun SheetEditorScreen(
                                                 columns.getOrNull(index)?.let { source ->
                                                     SheetGrid.footer(
                                                         source,
-                                                        rows.map { row ->
-                                                            SheetCodec.decodeStrings(row.cellsJson).getOrNull(index).orEmpty()
+                                                        allStrings.map { cells ->
+                                                            cells.getOrNull(index).orEmpty()
                                                         }
                                                     )
                                                 }
@@ -880,8 +887,8 @@ fun SheetEditorScreen(
                                         )
                                         ColumnKind.SUM, ColumnKind.AVERAGE, ColumnKind.COUNT -> SheetGrid.footer(
                                             column,
-                                            rows.map { row ->
-                                                SheetCodec.decodeStrings(row.cellsJson).getOrNull(columnIndex).orEmpty()
+                                            allStrings.map { cells ->
+                                                cells.getOrNull(columnIndex).orEmpty()
                                             }
                                         )
                                         else -> null
@@ -920,7 +927,7 @@ fun SheetEditorScreen(
                                 .background(Color(skin.computedGround))
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) {
-                            val table = rows.map { row -> SheetCodec.decodeStrings(row.cellsJson) }
+                            val table = allStrings
                             specials.forEach { special ->
                                 val value = com.blife_os.bisto.core.SpecialRows.value(
                                     special, table, columns
@@ -1083,8 +1090,6 @@ fun SheetEditorScreen(
                 },
                 onDismiss = { typedCellTarget = null }
             )
-        } else {
-            typedCellTarget = null
         }
     }
     if (relatedOpen && current != null) {
@@ -1167,6 +1172,7 @@ fun SheetEditorScreen(
         if (column != null) {
             ColumnSettingsDialog(
                 column = column,
+                columnIndex = renaming,
                 columns = columns,
                 columnCount = columns.size,
                 onSave = { updated -> viewModel.setColumn(renaming, updated); renamingColumn = null },
@@ -1177,8 +1183,6 @@ fun SheetEditorScreen(
                 },
                 onDismiss = { renamingColumn = null }
             )
-        } else {
-            renamingColumn = null
         }
     }
 }
@@ -1190,6 +1194,7 @@ fun SheetEditorScreen(
 @Composable
 private fun ColumnSettingsDialog(
     column: SheetColumn,
+    columnIndex: Int = -1,
     columns: List<SheetColumn> = emptyList(),
     columnCount: Int,
     onSave: (SheetColumn) -> Unit,
@@ -1312,7 +1317,7 @@ private fun ColumnSettingsDialog(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        (0 until columnCount).forEach { index ->
+                        (0 until columnCount).filter { it != columnIndex }.forEach { index ->
                             FilterChip(
                                 selected = index in formula,
                                 onClick = { formula = if (index in formula) formula - index else formula + index },
@@ -1382,7 +1387,7 @@ private fun ColumnSettingsDialog(
                         kind = kind,
                         rule = rule,
                         choices = choices.split(",").map { it.trim() }.filter { it.isNotEmpty() },
-                        formula = formula,
+                        formula = formula.filter { it != columnIndex },
                         formulaOp = op,
                         wordRule = if (min != null && word.isNotBlank()) com.blife_os.bisto.core.WordRule(min, word) else null,
                         unknownKind = if (kind == column.kind) column.unknownKind else "",
@@ -1771,7 +1776,7 @@ private fun SheetSettingsDialog(
                 )
                 Spacer(Modifier.size(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (sheet.coverUri != null) {
+                    if (!sheet.coverUri.isNullOrBlank()) {
                         UriImage(
                             uri = sheet.coverUri,
                             contentDescription = null,

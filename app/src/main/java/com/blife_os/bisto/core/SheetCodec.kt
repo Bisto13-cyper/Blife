@@ -151,7 +151,8 @@ object SheetCodec {
                         "formula" to MiniJson.arr(column.formula.map { MiniJson.num(it) }),
                         "formulaExpr" to MiniJson.str(column.formulaExpr),
                         "op" to MiniJson.str(column.unknownOp.ifBlank { column.formulaOp.name }),
-                        "wordMin" to (column.wordRule?.let { MiniJson.num(it.min) } ?: JsonValue.Null),
+                        "wordMin" to (column.wordRule?.min?.takeIf { it.isFinite() }
+                            ?.let { MiniJson.num(it) } ?: JsonValue.Null),
                         "word" to MiniJson.str(column.wordRule?.word.orEmpty())
                     )
                 }
@@ -187,6 +188,7 @@ object SheetCodec {
                     val opName = (item.values["op"] as? JsonValue.Str)?.value.orEmpty()
                     val op = FormulaOp.entries.firstOrNull { it.name == opName }
                     val wordMin = (item.values["wordMin"] as? JsonValue.Num)?.value
+                        ?.takeIf { it.isFinite() }
                     val word = (item.values["word"] as? JsonValue.Str)?.value.orEmpty()
                     val typeName = (item.values["type"] as? JsonValue.Str)?.value.orEmpty()
                     val cellType = CellType.fromWire(typeName)
@@ -269,7 +271,7 @@ object SheetCodec {
         MiniJson.obj(
             "v" to MiniJson.num(CODEC_VERSION),
             "bands" to MiniJson.arr(
-                bands.map { band ->
+                bands.filter { it.minPercent.isFinite() }.map { band ->
                     MiniJson.obj(
                         "min" to MiniJson.num(band.minPercent),
                         "color" to MiniJson.str(band.color.name),
@@ -294,7 +296,8 @@ object SheetCodec {
         // legacy storage falls back to the defaults above.
         return parsed.values.mapNotNull { item ->
             val obj = item as? JsonValue.Obj ?: return@mapNotNull null
-            val min = (obj.values["min"] as? JsonValue.Num)?.value ?: return@mapNotNull null
+            val min = (obj.values["min"] as? JsonValue.Num)?.value
+                ?.takeIf { it.isFinite() } ?: return@mapNotNull null
             val custom = (obj.values["hex"] as? JsonValue.Str)?.value?.takeIf { it.isNotBlank() }
             val color = (obj.values["color"] as? JsonValue.Str)?.value
                 ?.let { name -> BandColor.entries.firstOrNull { it.name == name } }

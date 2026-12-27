@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blife_os.bisto.core.Delimiters
 import com.blife_os.bisto.core.ListFormat
+import com.blife_os.bisto.core.MarkdownTyping
 import com.blife_os.bisto.core.TextEdit
 import com.blife_os.bisto.data.entity.NoteBlockEntity
 import kotlinx.coroutines.Dispatchers
@@ -88,6 +90,7 @@ fun BlockPage(
     onInsertBetween: (index: Int) -> Unit,
     modifier: Modifier = Modifier,
     focusBlockId: String? = null,
+    focusNonce: Int = 0,
     focusSelection: TextRange? = null,
     onFocusBlock: (Int) -> Unit = {},
     onImageResize: (index: Int, wider: Boolean) -> Unit = { _, _ -> },
@@ -102,7 +105,7 @@ fun BlockPage(
     val transformation = remember(colours) { RichEditorTransformation(colours) }
     val requesters = remember { mutableMapOf<String, FocusRequester>() }
 
-    LaunchedEffect(focusBlockId) {
+    LaunchedEffect(focusBlockId, focusNonce) {
         val id = focusBlockId ?: return@LaunchedEffect
         runCatching { requesters.getOrPut(id) { FocusRequester() }.requestFocus() }
     }
@@ -173,7 +176,7 @@ private fun Gap(onTap: () -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()
-            .height(28.dp)
+            .height(20.dp)
             .semantics { contentDescription = label }
             .clickable(onClick = onTap)
     )
@@ -251,7 +254,7 @@ private fun BlockField(
                 onSelectionChange(next.selection)
                 return@BasicTextField
             }
-            val edit = typingEdit(previous, next)
+            val edit = typingEdit(previous, next, block.kind)
             when {
                 edit === ENTER_AFTER -> onEnter()
                 edit != null -> emit(
@@ -280,7 +283,8 @@ private fun BlockField(
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 2.dp)
+            .heightIn(min = 40.dp)
+            .padding(horizontal = 2.dp, vertical = 4.dp)
             .focusRequester(requester)
             .onFocusChanged { state ->
                 if (state.isFocused) {
@@ -307,7 +311,11 @@ private val ENTER_AFTER = TextEdit("", -1, -1)
  * What one keystroke should become in a block, or null for "exactly as typed".
  * [ENTER_AFTER] means Enter at the end of a plain block: start the next block.
  */
-private fun typingEdit(previous: TextFieldValue, next: TextFieldValue): TextEdit? {
+private fun typingEdit(
+    previous: TextFieldValue,
+    next: TextFieldValue,
+    blockKind: String = ""
+): TextEdit? {
     val caret = next.selection.start
     val hadSelection = previous.selection.min != previous.selection.max
 
@@ -327,12 +335,14 @@ private fun typingEdit(previous: TextFieldValue, next: TextFieldValue): TextEdit
         Delimiters.deletePair(previous.text, previous.selection.start)?.let { return it }
     }
 
-    // List/checklist shortcuts and continuation, divider drawing.
+    // Markdown by typing: # ## ### - * • ° 1. - [ ] > --- convert as they are typed,
+    // Enter continues lists/checklists/quotes, Backspace at the visible start reverts.
     val startedLine = next.text.length == previous.text.length + 1 &&
         caret > 0 && next.text[caret - 1] == '\n'
-    if (startedLine || looksLikeMarker(next.text, caret)) {
-        ListFormat.autoFormat(previous.text, next.text, caret)?.let { return it }
-    }
+    val kind = runCatching {
+        com.blife_os.bisto.core.BlockSplit.Kind.valueOf(blockKind)
+    }.getOrNull()
+    MarkdownTyping.onTextChanged(previous.text, next.text, caret, kind)?.let { return it.edit }
 
     // Enter at the very end of a block starts the next block — unless a list continuation
     // above already claimed it.
@@ -352,14 +362,6 @@ private fun typingEdit(previous: TextFieldValue, next: TextFieldValue): TextEdit
         Delimiters.autoClose(previous.text, previous.selection.start, typed)?.let { return it }
     }
     return null
-}
-
-/** True when the caret's line starts with something the formatter might turn into a marker. */
-private fun looksLikeMarker(text: String, caret: Int): Boolean {
-    val at = caret.coerceIn(0, text.length)
-    val start = text.lastIndexOf('\n', (at - 1).coerceAtLeast(0)).let { if (it < 0 || at == 0) 0 else it + 1 }
-    val head = text.substring(start, at).take(8)
-    return head.any { it in "#>-*•°٭" } || (head.isNotBlank() && head.trimEnd('.', ' ').all { it.isDigit() })
 }
 
 /**

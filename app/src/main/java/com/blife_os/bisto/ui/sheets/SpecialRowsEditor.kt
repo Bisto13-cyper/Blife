@@ -59,7 +59,7 @@ internal fun SpecialRowsEditor(
                 OutlinedTextField(
                     value = row.label,
                     onValueChange = { typed ->
-                        onChange(specials.toMutableList().also { it[index] = row.copy(label = typed) })
+                        onChange(specials.toMutableList().also { if (index in it.indices) it[index] = row.copy(label = typed) })
                     },
                     label = { Text(stringResource(R.string.model_label)) },
                     placeholder = { Text(SpecialRows.defaultLabel(row.kind)) },
@@ -87,7 +87,7 @@ internal fun SpecialRowsEditor(
                                     row.kind, row.columns.firstOrNull()?.plus(1) ?: 1
                                 )
                             onChange(specials.toMutableList().also {
-                                it[index] = row.copy(
+                                if (index in it.indices) it[index] = row.copy(
                                     kind = kind,
                                     unknownKind = "",
                                     expression = if (wasTemplate) {
@@ -118,7 +118,7 @@ internal fun SpecialRowsEditor(
                             selected = row.percentMode == mode,
                             onClick = {
                                 onChange(specials.toMutableList().also {
-                                    it[index] = row.copy(percentMode = mode)
+                                    if (index in it.indices) it[index] = row.copy(percentMode = mode)
                                 })
                             },
                             label = { Text(mode.name.lowercase()) }
@@ -143,7 +143,7 @@ internal fun SpecialRowsEditor(
                             val next = if (columnIndex in row.columns) row.columns - columnIndex
                             else row.columns + columnIndex
                             onChange(specials.toMutableList().also {
-                                it[index] = row.copy(columns = next.sorted())
+                                if (index in it.indices) it[index] = row.copy(columns = next.sorted())
                             })
                         },
                         label = { Text(column.name.ifBlank { "#" + (columnIndex + 1) }) }
@@ -163,7 +163,7 @@ internal fun SpecialRowsEditor(
                     onValueChange = { typed ->
                         field = typed
                         onChange(specials.toMutableList().also {
-                            it[index] = row.copy(formula = typed.text, expression = typed.text)
+                            if (index in it.indices) it[index] = row.copy(formula = typed.text, expression = typed.text)
                         })
                     },
                     label = { Text(stringResource(R.string.model_formula)) },
@@ -173,8 +173,13 @@ internal fun SpecialRowsEditor(
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
                 )
                 val caret = field.selection.start.coerceIn(0, field.text.length)
-                val slash = field.text.lastIndexOf('/', (caret - 1).coerceAtLeast(0))
-                val typed = if (slash >= 0) field.text.substring(slash + 1, caret) else ""
+                val slash = if (caret == 0) -1
+                    else field.text.lastIndexOf('/', caret - 1)
+                val typed = if (slash in 0 until caret) {
+                    field.text.substring(slash + 1, caret)
+                } else {
+                    ""
+                }
                 if (slash >= 0 && !typed.contains(' ')) {
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -190,7 +195,7 @@ internal fun SpecialRowsEditor(
                                     )
                                     field = TextFieldValue(edit.text, TextRange(edit.selectionStart))
                                     onChange(specials.toMutableList().also {
-                                        it[index] = row.copy(formula = edit.text, expression = edit.text)
+                                        if (index in it.indices) it[index] = row.copy(formula = edit.text, expression = edit.text)
                                     })
                                 }) { Text(suggestion) }
                             }

@@ -7,6 +7,8 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,12 +19,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -168,6 +166,7 @@ fun DocumentEditorScreen(
         message = null
     }
     var focusBlockId by remember { mutableStateOf<String?>(null) }
+    var focusNonce by remember { mutableStateOf(0) }
     var focusSelection by remember { mutableStateOf<TextRange?>(null) }
     var focusedIndex by remember { mutableStateOf(0) }
     var selection by remember { mutableStateOf(TextRange.Zero) }
@@ -580,9 +579,6 @@ fun DocumentEditorScreen(
                 onBack = { leave() }
             ) {
                 extraTopActions()
-                TextButton(onClick = { styling = true }) {
-                    Text("Aa", style = MaterialTheme.typography.titleMedium)
-                }
                 Box {
                     IconButton(onClick = { menu = true }) {
                         Text(
@@ -674,25 +670,34 @@ fun DocumentEditorScreen(
                                 pageSettings = true
                             }
                         )
-                    }
-                }
-                if (pinned != null && onPinToggle != null) {
-                    IconButton(onClick = onPinToggle) {
-                        Icon(
-                            Icons.Filled.Star,
-                            contentDescription = stringResource(R.string.note_pin),
-                            tint = if (pinned) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        DropdownMenuItem(
+                            text = { Text("Aa  " + stringResource(R.string.a11y_editor_style)) },
+                            onClick = {
+                                menu = false
+                                styling = true
+                            }
+                        )
+                        if (pinned != null && onPinToggle != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.note_pin)) },
+                                onClick = {
+                                    menu = false
+                                    onPinToggle()
+                                }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.common_delete)) },
+                            onClick = {
+                                menu = false
+                                confirmingDelete = true
+                                scope.launch {
+                                    deleteHistoryCount =
+                                        viewModel.historyCountFor(listOf(documentId))
+                                }
+                            }
                         )
                     }
-                }
-                IconButton(onClick = {
-                    confirmingDelete = true
-                    scope.launch {
-                        deleteHistoryCount = viewModel.historyCountFor(listOf(documentId))
-                    }
-                }) {
-                    Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.common_delete))
                 }
             }
         }
@@ -712,11 +717,13 @@ fun DocumentEditorScreen(
                     onAdd = { tag -> onTagsChange(com.blife_os.bisto.core.Tags.add(tags, tag)) },
                     onRemove = { tag -> onTagsChange(com.blife_os.bisto.core.Tags.remove(tags, tag)) }
                 )
-                SaveStateRow(
-                    state = saveState,
-                    heldBack = page != null && page.id in heldBack,
-                    onRetry = { viewModel.retrySave() }
-                )
+                if (saveState != SaveState.SAVED || (page != null && page.id in heldBack)) {
+                    SaveStateRow(
+                        state = saveState,
+                        heldBack = page != null && page.id in heldBack,
+                        onRetry = { viewModel.retrySave() }
+                    )
+                }
                 val pageBackground = com.blife_os.bisto.core.SheetTints.parseHex(look.background)
                 Box(
                     Modifier
@@ -745,8 +752,10 @@ fun DocumentEditorScreen(
                         style = PaperStyle.fromKey(look.paper),
                         colour = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
                     )
-                    Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
-                        Column {
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                      val pageViewportHeight = maxHeight
+                      Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
+                        Column(Modifier.heightIn(min = pageViewportHeight)) {
                             BlockPage(
                                 blocks = blocks,
                                 colours = colours,
@@ -800,6 +809,7 @@ fun DocumentEditorScreen(
                                     }
                                 },
                                 focusBlockId = focusBlockId,
+                                focusNonce = focusNonce,
                                 focusSelection = focusSelection,
                                 onFocusBlock = { index -> focusedIndex = index },
                                 onImageResize = { index, wider ->
@@ -868,8 +878,10 @@ fun DocumentEditorScreen(
                             Box(
                                 Modifier
                                     .fillMaxWidth()
-                                    .height(140.dp)
+                                    .heightIn(min = 200.dp)
+                                    .height(pageViewportHeight)
                                     .clickable {
+                                        focusNonce++
                                         val open = page ?: return@clickable
                                         val last = blocks.lastOrNull()
                                         if (last == null || shownOf(last).isBlank()) {
@@ -889,11 +901,14 @@ fun DocumentEditorScreen(
                                     }
                             )
                         }
+                      }
                     }
-                    // Swipe on the page edge turns the page; inert while text is selected.
-                    PageEdgeSwipe(
+                    // Full-page swipe turns the page; inert while text is selected.
+                    PageFullSwipe(
                         vertical = defaults.nav == PageNav.VERTICAL,
                         enabled = swipeEnabled && selection.min == selection.max,
+                        atTop = scroll.value == 0,
+                        atBottom = scroll.value >= scroll.maxValue,
                         onPrevious = { previousPage() },
                         onNext = { nextPage() },
                         modifier = Modifier.fillMaxSize()

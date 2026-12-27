@@ -192,7 +192,7 @@ fun ModelEditorScreen(
                     OutlinedTextField(
                         value = column.name,
                         onValueChange = { typed ->
-                            columns = columns.toMutableList().also { it[index] = column.copy(name = typed) }
+                            columns = columns.toMutableList().also { if (index in it.indices) it[index] = column.copy(name = typed) }
                         },
                         label = { Text(stringResource(R.string.sheet_column_name)) },
                         singleLine = true,
@@ -231,7 +231,7 @@ fun ModelEditorScreen(
                         FilterChip(
                             selected = column.kind == kind,
                             onClick = {
-                                columns = columns.toMutableList().also { it[index] = column.copy(kind = kind, unknownKind = "") }
+                                columns = columns.toMutableList().also { if (index in it.indices) it[index] = column.copy(kind = kind, unknownKind = "") }
                             },
                             label = { Text(kind.name.lowercase()) }
                         )
@@ -246,7 +246,7 @@ fun ModelEditorScreen(
                             selected = column.rule == rule,
                             onClick = {
                                 columns = columns.toMutableList().also {
-                                    it[index] = column.copy(rule = rule, unknownRule = "")
+                                    if (index in it.indices) it[index] = column.copy(rule = rule, unknownRule = "")
                                 }
                             },
                             label = { Text(rule.name.lowercase()) }
@@ -258,7 +258,7 @@ fun ModelEditorScreen(
                         value = column.choices.joinToString(", "),
                         onValueChange = { typed ->
                             columns = columns.toMutableList().also {
-                                it[index] = column.copy(
+                                if (index in it.indices) it[index] = column.copy(
                                     choices = typed.split(",").map { part -> part.trim() }
                                         .filter { part -> part.isNotEmpty() }
                                 )
@@ -279,7 +279,7 @@ fun ModelEditorScreen(
                                 selected = column.formulaOp == op,
                                 onClick = {
                                     columns = columns.toMutableList().also {
-                                        it[index] = column.copy(formulaOp = op, unknownOp = "")
+                                        if (index in it.indices) it[index] = column.copy(formulaOp = op, unknownOp = "")
                                     }
                                 },
                                 label = { Text(op.name.lowercase()) }
@@ -301,7 +301,7 @@ fun ModelEditorScreen(
                                             column.formula + sourceIndex
                                         }
                                         columns = columns.toMutableList().also {
-                                            it[index] = column.copy(formula = next.sorted())
+                                            if (index in it.indices) it[index] = column.copy(formula = next.sorted())
                                         }
                                     },
                                     label = { Text(source.name.ifBlank { "#" + (sourceIndex + 1) }) }
@@ -314,11 +314,11 @@ fun ModelEditorScreen(
                     OutlinedTextField(
                         value = column.wordRule?.min?.toString().orEmpty(),
                         onValueChange = { typed ->
-                            val min = typed.toDoubleOrNull()
+                            val min = typed.toDoubleOrNull()?.takeIf { it.isFinite() }
                             columns = columns.toMutableList().also {
-                                it[index] = column.copy(
+                                if (index in it.indices) it[index] = column.copy(
                                     wordRule = if (min != null && column.wordRule?.word.orEmpty().isNotBlank()) {
-                                        com.blife_os.bisto.core.WordRule(min, column.wordRule!!.word)
+                                        com.blife_os.bisto.core.WordRule(min, column.wordRule?.word.orEmpty())
                                     } else if (min != null) {
                                         com.blife_os.bisto.core.WordRule(min, "")
                                     } else {
@@ -335,7 +335,7 @@ fun ModelEditorScreen(
                         value = column.wordRule?.word.orEmpty(),
                         onValueChange = { typed ->
                             columns = columns.toMutableList().also {
-                                it[index] = column.copy(
+                                if (index in it.indices) it[index] = column.copy(
                                     wordRule = if (typed.isBlank()) null else com.blife_os.bisto.core.WordRule(
                                         column.wordRule?.min ?: 0.0, typed
                                     )

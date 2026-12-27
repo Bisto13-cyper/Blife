@@ -30,7 +30,9 @@ object BlockSplit {
         if (trimmed.startsWith("#")) return Kind.HEADING
         if (trimmed.startsWith(">")) return Kind.QUOTE
         if (trimmed.startsWith("- [ ]") || trimmed.startsWith("- [x]") || trimmed.startsWith("- [X]")) return Kind.CHECK
-        if (trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("+ ")) return Kind.LIST
+        if (trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("+ ") ||
+            trimmed.startsWith("•") || trimmed.startsWith("°") || trimmed.startsWith("٭") ||
+            trimmed.startsWith("▪") || trimmed.startsWith("◦")) return Kind.LIST
         if (trimmed.matches(Regex("^\\d{1,3}\\. .*"))) return Kind.LIST
         if (trimmed.startsWith("![")) return Kind.IMAGE
         if (trimmed.length >= 3 && trimmed.all { it == '\u2500' || it == '-' }) return Kind.DIVIDER

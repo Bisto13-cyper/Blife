@@ -14,19 +14,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -79,7 +75,14 @@ fun NotesTabScreen(
     val groups by viewModel.groups.collectAsStateWithLifecycle()
     val loaded by viewModel.loaded.collectAsStateWithLifecycle()
     val groupError by viewModel.groupError.collectAsStateWithLifecycle()
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var filterOpen by remember { mutableStateOf(false) }
+    var plusOpen by remember { mutableStateOf(false) }
+    var pinnedOnly by rememberSaveable { mutableStateOf(false) }
+    var filterTag by rememberSaveable { mutableStateOf("") }
+    var sortName by rememberSaveable { mutableStateOf(NoteSort.HAND.name) }
+    val sort = NoteSort.entries.firstOrNull { it.name == sortName } ?: NoteSort.HAND
     var currentGroupId by rememberSaveable { mutableLongStateOf(0L) }
     var scopeAll by rememberSaveable { mutableStateOf(true) }
 
@@ -97,27 +100,60 @@ fun NotesTabScreen(
     val childGroups = remember(refs, currentGroupId, groupsById) {
         DocumentGroups.children(refs, currentGroupId).mapNotNull { groupsById[it.id] }
     }
-    val shelfNotes = remember(notes, currentGroupId) {
-        notes.filter { it.groupId == currentGroupId }.sortedWith(
-            compareByDescending<NoteEntity> { it.pinned }
-                .thenBy { it.position }
-                .thenByDescending { it.updatedAt }
-        )
+    // Hand order is the shelf's own order (pinned first, then position); the other
+    // sorts only change how the same notes are listed, never the stored positions.
+    val noteComparator: Comparator<NoteEntity> = when (sort) {
+        NoteSort.HAND -> compareByDescending<NoteEntity> { it.pinned }
+            .thenBy { it.position }
+            .thenByDescending { it.updatedAt }
+        NoteSort.RECENT -> compareByDescending<NoteEntity> { it.updatedAt }
+        NoteSort.TITLE -> compareBy<NoteEntity> {
+            it.title.ifBlank { "\uFFFF" }.lowercase()
+        }.thenByDescending { it.updatedAt }
     }
-    val searching = query.isNotBlank()
-    val searchResults = remember(notes, query, scopeAll, currentGroupId, refs) {
-        if (!searching) emptyList()
+    val shelfNotes = remember(notes, currentGroupId, sort) {
+        notes.filter { it.groupId == currentGroupId }.sortedWith(noteComparator)
+    }
+    val topTags = remember(notes) {
+        val counts = linkedMapOf<String, Int>()
+        val display = linkedMapOf<String, String>()
+        notes.forEach { note ->
+            com.blife_os.bisto.core.Tags.parse(note.tags).forEach { tag ->
+                val key = tag.lowercase()
+                counts[key] = (counts[key] ?: 0) + 1
+                if (key !in display) display[key] = tag
+            }
+        }
+        counts.entries
+            .map { (key, count) -> display.getValue(key) to count }
+            .sortedWith(
+                compareByDescending<Pair<String, Int>> { it.second }
+                    .thenBy { it.first.lowercase() }
+            )
+            .take(8)
+    }
+    // A query, pinned-only or a tag turns the shelf into one flat list over the chosen
+    // group scope; sorting alone keeps the shelf (and its groups) as it is.
+    val filtering = query.isNotBlank() || pinnedOnly || filterTag.isNotBlank()
+    val filterActiveCount = (if (pinnedOnly) 1 else 0) +
+        (if (filterTag.isNotBlank()) 1 else 0) +
+        (if (sort != NoteSort.HAND) 1 else 0) +
+        (if (!scopeAll) 1 else 0)
+    val filteredNotes = remember(
+        notes, query, pinnedOnly, filterTag, sort, scopeAll, currentGroupId, refs
+    ) {
+        if (!filtering) emptyList()
         else {
             val scope = if (scopeAll) null else DocumentGroups.scopeIds(refs, currentGroupId)
             notes.filter { note ->
                 (scope == null || note.groupId in scope) &&
-                    (note.title.contains(query, ignoreCase = true) ||
+                    (!pinnedOnly || note.pinned) &&
+                    (filterTag.isBlank() ||
+                        com.blife_os.bisto.core.Tags.has(note.tags, filterTag)) &&
+                    (query.isBlank() ||
+                        note.title.contains(query, ignoreCase = true) ||
                         note.bodyMarkdown.contains(query, ignoreCase = true))
-            }.sortedWith(
-                compareByDescending<NoteEntity> { it.pinned }
-                    .thenBy { it.position }
-                    .thenByDescending { it.updatedAt }
-            )
+            }.sortedWith(noteComparator)
         }
     }
 
@@ -194,13 +230,6 @@ fun NotesTabScreen(
                     onCancel = { selecting = false; chosen.clear() }
                 )
             }
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { viewModel.create(currentGroupId, onCreated = onOpenNote) },
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text(stringResource(R.string.note_new)) }
-            )
         }
     ) { padding ->
         LazyColumn(
@@ -209,38 +238,30 @@ fun NotesTabScreen(
                 start = 16.dp,
                 end = 16.dp,
                 top = padding.calculateTopPadding() + 8.dp,
-                bottom = padding.calculateBottomPadding() + 96.dp
+                bottom = padding.calculateBottomPadding() + 24.dp
             )
         ) {
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.notes_tab_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = {
-                        createParentId = currentGroupId
-                        creatingGroup = true
-                    }) {
-                        Text(
-                            stringResource(
-                                if (currentGroupId == 0L) R.string.group_new
-                                else R.string.group_new_sub
-                            )
-                        )
-                    }
-                    IconButton(onClick = { styling = true }) {
-                        Icon(
-                            Icons.Filled.Settings,
-                            contentDescription = stringResource(R.string.tab_style_title),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                DocumentListHeader(
+                    title = stringResource(R.string.notes_tab_title),
+                    searchDescription = stringResource(R.string.notes_search),
+                    searchOpen = searchOpen,
+                    searchActive = query.isNotBlank(),
+                    filterActiveCount = filterActiveCount,
+                    plusDescription = stringResource(R.string.note_new),
+                    onSearchToggle = {
+                        // Collapsing search ends it: the query goes with the field, so
+                        // the list is never filtered by a search nobody can see.
+                        if (searchOpen) {
+                            searchOpen = false
+                            query = ""
+                        } else {
+                            searchOpen = true
+                        }
+                    },
+                    onFilter = { filterOpen = true },
+                    onPlus = { plusOpen = true }
+                )
                 Text(
                     text = stringResource(R.string.notes_tab_subtitle),
                     style = MaterialTheme.typography.labelSmall,
@@ -252,17 +273,20 @@ fun NotesTabScreen(
                     onRoot = { currentGroupId = 0L },
                     onGroup = { currentGroupId = it }
                 )
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text(stringResource(R.string.notes_search)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+                DocumentSearchField(
+                    visible = searchOpen,
+                    query = query,
+                    onQueryChange = { query = it },
+                    label = stringResource(R.string.notes_search),
+                    onClose = {
+                        searchOpen = false
+                        query = ""
+                    }
                 )
-                if (searching) {
+                if (query.isNotBlank()) {
                     SearchScopeChips(scopeAll = scopeAll, onScope = { scopeAll = it })
                 }
-                if (!searching && currentGroupId != 0L) {
+                if (!filtering && currentGroupId != 0L) {
                     val current = groupsById[currentGroupId]
                     if (current != null) {
                         Row {
@@ -290,8 +314,8 @@ fun NotesTabScreen(
                         Text(stringResource(R.string.common_loading))
                     }
                 }
-            } else if (searching) {
-                if (searchResults.isEmpty()) {
+            } else if (filtering) {
+                if (filteredNotes.isEmpty()) {
                     item {
                         EmptyState(
                             title = stringResource(R.string.search_no_results),
@@ -299,7 +323,7 @@ fun NotesTabScreen(
                         )
                     }
                 }
-                items(items = searchResults, key = { "note-" + it.id }) { note ->
+                items(items = filteredNotes, key = { "note-" + it.id }) { note ->
                     NoteCard(
                         note = note,
                         selecting = selecting,
@@ -367,6 +391,103 @@ fun NotesTabScreen(
                         onMoveDown = { moveNoteInShelf(note, false) }
                     )
                 }
+            }
+        }
+    }
+
+    if (plusOpen) {
+        // The plus offers a note or a group, both inside the group that is open.
+        DocumentPlusSheet(
+            title = stringResource(R.string.doc_create),
+            options = listOf(
+                DocumentPlusOption(
+                    glyph = "📝",
+                    label = stringResource(R.string.note_new),
+                    description = stringResource(R.string.note_new_desc),
+                    onClick = {
+                        plusOpen = false
+                        viewModel.create(currentGroupId, onCreated = onOpenNote)
+                    }
+                ),
+                DocumentPlusOption(
+                    glyph = "📁",
+                    label = stringResource(
+                        if (currentGroupId == 0L) R.string.group_new
+                        else R.string.group_new_sub
+                    ),
+                    description = stringResource(R.string.group_new_desc),
+                    onClick = {
+                        plusOpen = false
+                        createParentId = currentGroupId
+                        creatingGroup = true
+                    }
+                )
+            ),
+            onDismiss = { plusOpen = false }
+        )
+    }
+    if (filterOpen) {
+        DocumentFilterSheet(
+            activeCount = filterActiveCount,
+            onClear = {
+                pinnedOnly = false
+                filterTag = ""
+                sortName = NoteSort.HAND.name
+                scopeAll = true
+            },
+            onTabStyle = {
+                filterOpen = false
+                styling = true
+            },
+            onDismiss = { filterOpen = false }
+        ) {
+            FilterChipGroup(label = stringResource(R.string.filter_group_scope)) {
+                SearchScopeChips(scopeAll = scopeAll, onScope = { scopeAll = it })
+            }
+            FilterChipGroup(label = stringResource(R.string.pinned_label)) {
+                FilterChip(
+                    selected = !pinnedOnly,
+                    onClick = { pinnedOnly = false },
+                    label = { Text(stringResource(R.string.idea_filter_all)) }
+                )
+                FilterChip(
+                    selected = pinnedOnly,
+                    onClick = { pinnedOnly = true },
+                    label = { Text(stringResource(R.string.filter_pinned_only)) }
+                )
+            }
+            FilterChipGroup(label = stringResource(R.string.filter_tag)) {
+                if (topTags.isEmpty()) {
+                    FilterGroupEmpty(stringResource(R.string.filter_no_tags))
+                } else {
+                    topTags.forEach { (tag, _) ->
+                        FilterChip(
+                            selected = filterTag.equals(tag, ignoreCase = true),
+                            onClick = {
+                                filterTag =
+                                    if (filterTag.equals(tag, ignoreCase = true)) "" else tag
+                            },
+                            label = { Text("#" + tag) }
+                        )
+                    }
+                }
+            }
+            FilterChipGroup(label = stringResource(R.string.filter_sort)) {
+                FilterChip(
+                    selected = sort == NoteSort.HAND,
+                    onClick = { sortName = NoteSort.HAND.name },
+                    label = { Text(stringResource(R.string.sort_hand)) }
+                )
+                FilterChip(
+                    selected = sort == NoteSort.RECENT,
+                    onClick = { sortName = NoteSort.RECENT.name },
+                    label = { Text(stringResource(R.string.sort_recent)) }
+                )
+                FilterChip(
+                    selected = sort == NoteSort.TITLE,
+                    onClick = { sortName = NoteSort.TITLE.name },
+                    label = { Text(stringResource(R.string.sort_title)) }
+                )
             }
         }
     }
@@ -613,3 +734,6 @@ private fun NoteCard(
         }
     }
 }
+
+/** How the notes list is ordered; hand order is the stored shelf order. */
+private enum class NoteSort { HAND, RECENT, TITLE }

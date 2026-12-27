@@ -208,7 +208,8 @@ object ConditionalRules {
      * [SheetMath.band] gave. A custom hex wins over the named colour.
      */
     fun fromBands(bands: List<ColorBand>, percentColumnId: String): List<ConditionalRule> =
-        bands.sortedBy { it.minPercent }.mapIndexed { index, band ->
+        bands.filter { it.minPercent.isFinite() }
+            .sortedBy { it.minPercent }.mapIndexed { index, band ->
             ConditionalRule(
                 id = "band-${SheetTypes.canonicalNumber(band.minPercent)}",
                 scope = RuleScope.ROW,
@@ -228,7 +229,9 @@ object ConditionalRules {
     fun fromWordRules(columns: List<SheetColumn>): List<ConditionalRule> =
         columns.mapIndexedNotNull { index, column ->
             val wordRule = column.wordRule ?: return@mapIndexedNotNull null
-            if (wordRule.word.isBlank()) return@mapIndexedNotNull null
+            if (wordRule.word.isBlank() || !wordRule.min.isFinite()) {
+                return@mapIndexedNotNull null
+            }
             ConditionalRule(
                 id = "word-${column.id.ifBlank { index.toString() }}",
                 scope = RuleScope.CELL,

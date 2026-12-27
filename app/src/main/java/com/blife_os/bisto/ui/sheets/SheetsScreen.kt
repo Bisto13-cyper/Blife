@@ -1083,7 +1083,7 @@ private fun SheetCard(
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         // The cover shows on the card in the shelf, not only inside the sheet.
-        if (sheet.coverUri != null) {
+        if (!sheet.coverUri.isNullOrBlank()) {
             UriImage(
                 uri = sheet.coverUri,
                 contentDescription = null,

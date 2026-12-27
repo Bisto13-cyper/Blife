@@ -39,7 +39,7 @@ object SheetMath {
     fun percent(score: Double?, max: Double?): Double? {
         if (score == null || max == null) return null
         if (max <= 0.0) return null
-        return score / max * 100.0
+        return (score / max * 100.0).takeIf { it.isFinite() }
     }
 
     /** True when a mark is above the maximum it is out of. */
@@ -80,7 +80,7 @@ object SheetMath {
             weights += weight
         }
         if (weights <= 0.0) return null
-        return weighted / weights
+        return (weighted / weights).takeIf { it.isFinite() }
     }
 
     /** The total at the bottom of a Ber sheet: the sum of everything entered so far. */
@@ -90,7 +90,7 @@ object SheetMath {
     fun average(values: List<Double?>): Double? {
         val present = values.filterNotNull()
         if (present.isEmpty()) return null
-        return present.sum() / present.size
+        return (present.sum() / present.size).takeIf { it.isFinite() }
     }
 
     /** How many rows actually carry a value in a column. */
@@ -104,7 +104,7 @@ object SheetMath {
     fun formula(totals: List<Double?>, op: FormulaOp): Double? {
         if (totals.isEmpty() || totals.any { it == null }) return null
         val numbers = totals.filterNotNull()
-        return when (op) {
+        val result = when (op) {
             FormulaOp.PLUS -> numbers.sum()
             FormulaOp.MINUS -> numbers.drop(1).fold(numbers.first()) { acc, value -> acc - value }
             FormulaOp.TIMES -> numbers.fold(1.0) { acc, value -> acc * value }
@@ -113,6 +113,7 @@ object SheetMath {
                 if (divisor == 0.0) null else numbers.first() / divisor
             }
         }
+        return result?.takeIf { it.isFinite() }
     }
 
     /**
@@ -127,7 +128,7 @@ object SheetMath {
     /** A row's share of the total. Null when the total is zero, which has no percentage. */
     fun share(value: Double?, total: Double): Double? {
         if (value == null || total == 0.0) return null
-        return value / total * 100.0
+        return (value / total * 100.0).takeIf { it.isFinite() }
     }
 
     /**
@@ -189,7 +190,7 @@ object SheetMath {
 
     /** One decimal place at most, and a dash when there is nothing to show. */
     fun formatPercent(percent: Double?): String {
-        if (percent == null) return "—"
+        if (percent == null || !percent.isFinite()) return "—"
         val rounded = Math.round(percent * 10.0) / 10.0
         return if (rounded == Math.floor(rounded) && kotlin.math.abs(rounded) < 1e15) {
             "${rounded.toLong()}%"
@@ -199,7 +200,7 @@ object SheetMath {
     }
 
     fun formatNumber(value: Double?): String {
-        if (value == null) return "—"
+        if (value == null || !value.isFinite()) return "—"
         val rounded = Math.round(value * 100.0) / 100.0
         return if (rounded == Math.floor(rounded) && kotlin.math.abs(rounded) < 1e15) {
             rounded.toLong().toString()
