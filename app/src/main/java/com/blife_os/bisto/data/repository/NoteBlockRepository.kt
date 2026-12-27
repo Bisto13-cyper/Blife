@@ -1,158 +1,536 @@
 package com.blife_os.bisto.data.repository
 
+import androidx.room.withTransaction
+import com.blife_os.bisto.core.BlockIdentity
+import com.blife_os.bisto.core.BlockSafety
 import com.blife_os.bisto.core.BlockSplit
-import com.blife_os.bisto.data.dao.NoteBlockDao
-import com.blife_os.bisto.data.dao.NotePageDao
+import com.blife_os.bisto.core.DeleteCascade
+import com.blife_os.bisto.core.DocumentDerived
+import com.blife_os.bisto.core.NotePages
+import com.blife_os.bisto.data.BlifeDatabase
 import com.blife_os.bisto.data.entity.NoteBlockEntity
+import com.blife_os.bisto.data.entity.NotePageEntity
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Pages as lists of blocks.
+ * Pages as lists of blocks — the one source of truth for document text.
  *
- * The blocks are the page's structure; the page's own text column is the derived copy that search,
- * export and the lists read. Every write here does both: the block changes, then the page's text is
- * rebuilt from the blocks in order. Nothing reads the text column while editing, so the two can
- * never drift into disagreeing about what the page says.
+ * Blocks are truth. `note_pages.text` and the document body (`notes.bodyMarkdown` /
+ * `ideas.notes`) are derived copies that search, lists, backup and export read. Every
+ * mutation here runs in ONE Room transaction that changes the blocks and regenerates both
+ * derived copies with column-scoped updates, so the three copies can never diverge and a
+ * title/tag edit can never revert a body (or the other way round).
  */
-class NoteBlockRepository(
-    private val blocks: NoteBlockDao,
-    private val pages: NotePageDao
-) {
+class NoteBlockRepository(private val db: BlifeDatabase) {
+
+    private val blocks = db.noteBlockDao()
+    private val pages = db.notePageDao()
 
     /**
-     * Pages whose stored text was kept because their blocks came back empty.
-     *
-     * A blank page costs a minute to write again; a note that emptied itself costs the note. So a
-     * sync that would replace real text with nothing is refused, the old text stays, and the page
-     * is listed here so the refusal is visible instead of silent.
+     * Pages whose stored text was kept because their blocks came back empty on a passive
+     * sync. The editor surfaces this instead of quietly losing a note.
      */
-    private val _heldBack = kotlinx.coroutines.flow.MutableStateFlow<Set<Long>>(emptySet())
-    val heldBack: kotlinx.coroutines.flow.StateFlow<Set<Long>> = _heldBack
+    private val _heldBack = MutableStateFlow<Set<Long>>(emptySet())
+    val heldBack: StateFlow<Set<Long>> = _heldBack
 
     fun observe(pageId: Long): Flow<List<NoteBlockEntity>> = blocks.observeFor(pageId)
 
     suspend fun forPage(pageId: Long): List<NoteBlockEntity> = blocks.forPage(pageId)
 
+    suspend fun pagesFor(ownerKind: String, ownerId: Long): List<NotePageEntity> =
+        pages.forOwner(ownerId, ownerKind)
+
     /** The page's text, exactly as joining its blocks gives it. */
-    suspend fun textOf(pageId: Long): String = BlockSplit.join(blocks.forPage(pageId).map { it.content })
+    suspend fun textOf(pageId: Long): String =
+        DocumentDerived.pageText(blocks.forPage(pageId).map { it.content })
 
     /**
-     * Gives a page blocks if it has none yet. A page written before the block model, or created
-     * between two edits, is cut into blocks here rather than being left half-modelled.
+     * Makes sure a document has pages and every page has blocks. A document written before
+     * pages existed is split on its old page marker; a page written before blocks existed
+     * is cut into blocks; an empty page gets one empty block so the editor is always in
+     * block mode (there is no second whole-page editor any more).
      */
-    suspend fun ensureBlocks(pageId: Long, text: String): List<NoteBlockEntity> {
+    suspend fun ensureDocument(ownerKind: String, ownerId: Long, legacyBody: String): List<NotePageEntity> =
+        db.withTransaction {
+            var existing = pages.forOwner(ownerId, ownerKind)
+            if (existing.isEmpty()) {
+                NotePages.split(legacyBody).forEachIndexed { index, text ->
+                    pages.insert(
+                        NotePageEntity(ownerId = ownerId, ownerKind = ownerKind, position = index, text = text)
+                    )
+                }
+                existing = pages.forOwner(ownerId, ownerKind)
+            }
+            existing.forEach { page -> ensureBlocksLocked(page.id, page.text) }
+            syncBodyLocked(ownerKind, ownerId)
+            pages.forOwner(ownerId, ownerKind)
+        }
+
+    /** Gives a page blocks if it has none yet, including one empty block for an empty page. */
+    suspend fun ensureBlocks(pageId: Long, text: String): List<NoteBlockEntity> =
+        db.withTransaction { ensureBlocksLocked(pageId, text) }
+
+    private suspend fun ensureBlocksLocked(pageId: Long, text: String): List<NoteBlockEntity> {
         val existing = blocks.forPage(pageId)
         if (existing.isNotEmpty()) return existing
         val seeds = BlockSplit.split(text)
-        // Nothing to cut: the page is left exactly as it was rather than being given no blocks.
-        if (seeds.isEmpty()) return emptyList()
-        val made = seeds.mapIndexed { index, seed ->
-            NoteBlockEntity(
-                id = NoteBlockEntity.newId(),
-                pageId = pageId,
-                position = index,
-                kind = seed.kind.name,
-                content = seed.content
+        val made = if (seeds.isEmpty()) {
+            listOf(
+                NoteBlockEntity(
+                    id = NoteBlockEntity.newId(), pageId = pageId, position = 0,
+                    kind = BlockSplit.Kind.TEXT.name, content = ""
+                )
             )
+        } else {
+            seeds.mapIndexed { index, seed ->
+                NoteBlockEntity(
+                    id = NoteBlockEntity.newId(), pageId = pageId, position = index,
+                    kind = seed.kind.name, content = seed.content
+                )
+            }
         }
         blocks.insertAll(made)
         return made
     }
 
-    /** Writes one block's text and rebuilds the page's derived copy. */
+    /** Writes one block's text (and its kind, which follows the content) and regenerates derived copies. */
     suspend fun setContent(pageId: Long, blockId: String, content: String) {
-        blocks.setContent(blockId, content)
-        syncText(pageId)
+        db.withTransaction {
+            blocks.setContentAndKind(blockId, content, BlockSplit.kindOf(content).name)
+            syncDerivedLocked(pageId, allowEmpty = true)
+        }
     }
 
-    /** Writes the block's own data (a picture's size, a toggle's state) and keeps the page in step. */
+    /** Writes several blocks at once — one flush of the autosave queue is one transaction. */
+    suspend fun setContents(writes: List<Triple<Long, String, String>>) {
+        if (writes.isEmpty()) return
+        db.withTransaction {
+            writes.forEach { (_, blockId, content) ->
+                blocks.setContentAndKind(blockId, content, BlockSplit.kindOf(content).name)
+            }
+            writes.map { it.first }.distinct().forEach { pageId ->
+                syncDerivedLocked(pageId, allowEmpty = true)
+            }
+        }
+    }
+
+    /** A block's own data changed: a picture's width, a toggle's state. */
     suspend fun setData(pageId: Long, blockId: String, data: String) {
-        blocks.setData(blockId, data)
-        syncText(pageId)
+        db.withTransaction {
+            blocks.setData(blockId, data)
+            syncDerivedLocked(pageId, allowEmpty = true)
+        }
     }
 
     /** A brand new block between two others, in flow order. */
-    suspend fun insert(pageId: Long, index: Int, content: String): NoteBlockEntity {
-        val existing = blocks.forPage(pageId)
-        val at = index.coerceIn(0, existing.size)
-        existing.drop(at).forEachIndexed { offset, block ->
-            blocks.setPosition(block.id, at + offset + 1)
+    suspend fun insert(pageId: Long, index: Int, content: String): NoteBlockEntity =
+        db.withTransaction {
+            val existing = blocks.forPage(pageId)
+            val at = index.coerceIn(0, existing.size)
+            existing.drop(at).forEachIndexed { offset, block ->
+                blocks.setPosition(block.id, at + offset + 1)
+            }
+            val made = NoteBlockEntity(
+                id = NoteBlockEntity.newId(), pageId = pageId, position = at,
+                kind = BlockSplit.kindOf(content).name, content = content
+            )
+            blocks.insert(made)
+            syncDerivedLocked(pageId, allowEmpty = true)
+            made
         }
-        val made = NoteBlockEntity(
-            id = NoteBlockEntity.newId(),
-            pageId = pageId,
-            position = at,
-            kind = BlockSplit.kindOf(content).name,
-            content = content
-        )
-        blocks.insert(made)
-        syncText(pageId)
-        return made
-    }
 
-    suspend fun remove(pageId: Long, blockId: String) {
-        val block = blocks.byId(blockId) ?: return
+    /**
+     * Removes a block. Returns image files that are now unreferenced anywhere and may be
+     * deleted by the caller (the repository has no Context, so it never touches files).
+     */
+    suspend fun remove(pageId: Long, blockId: String): Set<String> = db.withTransaction {
+        val block = blocks.byId(blockId) ?: return@withTransaction emptySet()
         blocks.delete(block)
-        renumber(pageId)
-        syncText(pageId)
+        if (blocks.forPage(pageId).isEmpty()) {
+            // A page always keeps one block to write on.
+            blocks.insert(
+                NoteBlockEntity(
+                    id = NoteBlockEntity.newId(), pageId = pageId, position = 0,
+                    kind = BlockSplit.Kind.TEXT.name, content = ""
+                )
+            )
+        } else {
+            renumberLocked(pageId)
+        }
+        syncDerivedLocked(pageId, allowEmpty = true)
+        DeleteCascade.imageTargetsToDelete(
+            deletedTexts = listOf(block.content),
+            remainingTexts = pages.textsExceptPage(-1L)
+        )
     }
 
     suspend fun move(pageId: Long, from: Int, to: Int) {
-        val existing = blocks.forPage(pageId).toMutableList()
-        if (from !in existing.indices || to !in existing.indices || from == to) return
-        val moved = existing.removeAt(from)
-        existing.add(to, moved)
-        existing.forEachIndexed { index, block -> blocks.setPosition(block.id, index) }
-        syncText(pageId)
+        db.withTransaction {
+            val existing = blocks.forPage(pageId).toMutableList()
+            if (from !in existing.indices || to !in existing.indices || from == to) return@withTransaction
+            val moved = existing.removeAt(from)
+            existing.add(to, moved)
+            existing.forEachIndexed { index, block -> blocks.setPosition(block.id, index) }
+            syncDerivedLocked(pageId, allowEmpty = true)
+        }
     }
 
     /**
-     * Replaces every block on the page with a fresh cut of [text].
-     *
-     * This is what an undo needs: the page's text came back to an earlier state, and the blocks
-     * have to follow it. Identities are new afterwards, which is honest - the blocks that existed
-     * before an undo are not the same blocks as the ones that come back.
+     * Replaces a page's blocks with a fresh cut of [text] — undo/redo and whole-page
+     * transforms. Block UUIDs and `data` are preserved by [BlockIdentity] matching, so an
+     * image keeps its size and a reference to a block still means that block afterwards.
      */
-    suspend fun rewrite(pageId: Long, text: String) {
-        blocks.deleteForPage(pageId)
-        val seeds = BlockSplit.split(text)
-        val made = seeds.mapIndexed { index, seed ->
+    suspend fun rewrite(pageId: Long, text: String): List<NoteBlockEntity> = db.withTransaction {
+        val existing = blocks.forPage(pageId)
+        val planned = BlockIdentity.plan(
+            existing = existing.map {
+                BlockIdentity.Existing(it.id, it.kind, it.content, it.data)
+            },
+            newText = text,
+            newId = { NoteBlockEntity.newId() }
+        )
+        val keptIds = planned.map { it.id }.toSet()
+        existing.filter { it.id !in keptIds }.forEach { blocks.deleteById(it.id) }
+        val made = planned.mapIndexed { index, plan ->
             NoteBlockEntity(
-                id = NoteBlockEntity.newId(),
-                pageId = pageId,
-                position = index,
-                kind = seed.kind.name,
-                content = seed.content
+                id = plan.id, pageId = pageId, position = index,
+                kind = plan.kind, content = plan.content, data = plan.data
             )
         }
-        if (made.isNotEmpty()) blocks.insertAll(made)
-        syncText(pageId)
+        if (made.isEmpty()) {
+            val empty = NoteBlockEntity(
+                id = NoteBlockEntity.newId(), pageId = pageId, position = 0,
+                kind = BlockSplit.Kind.TEXT.name, content = ""
+            )
+            blocks.insert(empty)
+            syncDerivedLocked(pageId, allowEmpty = true)
+            listOf(empty)
+        } else {
+            blocks.insertAll(made)
+            syncDerivedLocked(pageId, allowEmpty = true)
+            made
+        }
     }
 
     /**
-     * Rebuilds the page's text column from its blocks - unless that would erase something.
-     *
-     * If the blocks are empty (not loaded yet, or lost) while the page still has text, the write is
-     * refused: the text stays as it was and the page is remembered in [heldBack], which is what the
-     * editor shows instead of quietly losing a note.
+     * Passive derived-copy sync (no user edit behind it). Refuses to replace real stored
+     * text with nothing and records the page in [heldBack] so the refusal is visible.
      */
     suspend fun syncText(pageId: Long) {
-        val stored = blocks.forPage(pageId)
+        db.withTransaction { syncDerivedLocked(pageId, allowEmpty = false) }
+    }
+
+    private suspend fun syncDerivedLocked(pageId: Long, allowEmpty: Boolean) {
         val page = pages.byId(pageId) ?: return
-        val text = BlockSplit.join(stored.map { it.content })
-        if (!com.blife_os.bisto.core.BlockSafety.mayReplaceText(page.text, text)) {
+        val text = DocumentDerived.pageText(blocks.forPage(pageId).map { it.content })
+        if (!allowEmpty && !BlockSafety.mayReplaceText(page.text, text)) {
             _heldBack.value = _heldBack.value + pageId
             return
         }
-        if (page.text == text) {
-            if (pageId in _heldBack.value) _heldBack.value = _heldBack.value - pageId
-            return
-        }
-        pages.update(page.copy(text = text))
+        if (page.text != text) pages.setText(pageId, text)
         if (pageId in _heldBack.value) _heldBack.value = _heldBack.value - pageId
+        syncBodyLocked(page.ownerKind, page.ownerId)
     }
 
-    private suspend fun renumber(pageId: Long) {
-        blocks.forPage(pageId).forEachIndexed { index, block -> blocks.setPosition(block.id, index) }
+    /** Regenerates the document body from its pages, column-scoped. Caller holds a transaction. */
+    private suspend fun syncBodyLocked(ownerKind: String, ownerId: Long) {
+        val joined = DocumentDerived.body(pages.forOwner(ownerId, ownerKind).map { it.text })
+        val now = System.currentTimeMillis()
+        when (ownerKind) {
+            NotePageEntity.OWNER_IDEA -> {
+                val idea = db.ideaDao().byId(ownerId) ?: return
+                if (idea.notes != joined) db.ideaDao().setBody(ownerId, joined, now)
+            }
+            else -> {
+                val note = db.noteDao().byId(ownerId) ?: return
+                if (note.bodyMarkdown != joined) db.noteDao().setBody(ownerId, joined, now)
+            }
+        }
+    }
+
+    /** Public body regeneration for page-level operations done outside a block mutation. */
+    suspend fun syncBody(ownerKind: String, ownerId: Long) {
+        db.withTransaction { syncBodyLocked(ownerKind, ownerId) }
+    }
+
+    // ---------- page operations (all transactional, all regenerate the body) ----------
+
+    suspend fun addPage(ownerKind: String, ownerId: Long, afterIndex: Int): Int =
+        db.withTransaction {
+            val existing = pages.forOwner(ownerId, ownerKind)
+            val at = (afterIndex + 1).coerceIn(0, existing.size)
+            val id = pages.insert(
+                NotePageEntity(ownerId = ownerId, ownerKind = ownerKind, position = at, text = "")
+            )
+            ensureBlocksLocked(id, "")
+            renumberPagesLocked(ownerKind, ownerId, insertAt = at, insertedId = id)
+            syncBodyLocked(ownerKind, ownerId)
+            at
+        }
+
+    /** Copies a page including its blocks (new block UUIDs, data preserved) and overrides. */
+    suspend fun duplicatePage(ownerKind: String, ownerId: Long, index: Int): Int =
+        db.withTransaction {
+            val existing = pages.forOwner(ownerId, ownerKind)
+            val source = existing.getOrNull(index) ?: return@withTransaction index
+            ensureBlocksLocked(source.id, source.text)
+            val at = index + 1
+            val id = pages.insert(
+                source.copy(
+                    id = 0, position = at,
+                    stableId = com.blife_os.bisto.core.StableIds.newId()
+                )
+            )
+            val copies = blocks.forPage(source.id).map { block ->
+                block.copy(id = NoteBlockEntity.newId(), pageId = id)
+            }
+            if (copies.isNotEmpty()) blocks.insertAll(copies)
+            renumberPagesLocked(ownerKind, ownerId, insertAt = at, insertedId = id)
+            syncBodyLocked(ownerKind, ownerId)
+            at
+        }
+
+    /** Deletes a page and its blocks. Returns now-unreferenced image files for the caller. */
+    suspend fun deletePage(ownerKind: String, ownerId: Long, index: Int): Set<String> =
+        db.withTransaction {
+            val existing = pages.forOwner(ownerId, ownerKind)
+            if (existing.size <= 1) return@withTransaction emptySet()
+            val page = existing.getOrNull(index) ?: return@withTransaction emptySet()
+            val deletedTexts = listOf(page.text) + blocks.forPage(page.id).map { it.content }
+            blocks.deleteForPage(page.id)
+            pages.delete(page)
+            db.relationDao().deleteForEntity("note_page", page.stableId)
+            renumberPagesLocked(ownerKind, ownerId)
+            syncBodyLocked(ownerKind, ownerId)
+            DeleteCascade.imageTargetsToDelete(
+                deletedTexts = deletedTexts,
+                remainingTexts = pages.textsExceptPage(-1L)
+            )
+        }
+
+    suspend fun movePage(ownerKind: String, ownerId: Long, from: Int, to: Int) {
+        db.withTransaction {
+            val existing = pages.forOwner(ownerId, ownerKind)
+            val reordered = com.blife_os.bisto.core.PageOrder.moved(existing, from, to)
+            if (reordered == existing) return@withTransaction
+            reordered.forEachIndexed { index, page ->
+                if (page.position != index) pages.setPosition(page.id, index)
+            }
+            syncBodyLocked(ownerKind, ownerId)
+        }
+    }
+
+    /** Appends imported pages (with blocks) after the last page; existing pages untouched. */
+    suspend fun importPages(ownerKind: String, ownerId: Long, texts: List<String>): Int =
+        db.withTransaction {
+            if (texts.isEmpty()) return@withTransaction -1
+            val existing = pages.forOwner(ownerId, ownerKind)
+            var position = existing.size
+            texts.forEach { text ->
+                val id = pages.insert(
+                    NotePageEntity(ownerId = ownerId, ownerKind = ownerKind, position = position++, text = text)
+                )
+                ensureBlocksLocked(id, text)
+            }
+            syncBodyLocked(ownerKind, ownerId)
+            existing.size
+        }
+
+    /**
+     * Project-note editing routed through pages: the whole body is re-cut into pages/blocks
+     * with identity preservation per page, instead of writing only the derived body column
+     * (which the editor would ignore and the next sync would overwrite).
+     */
+    suspend fun replaceBody(ownerKind: String, ownerId: Long, body: String) {
+        db.withTransaction {
+            val texts = NotePages.split(body)
+            var existing = pages.forOwner(ownerId, ownerKind)
+            if (existing.isEmpty()) {
+                ensureDocumentLocked(ownerKind, ownerId, body)
+                return@withTransaction
+            }
+            texts.forEachIndexed { index, text ->
+                val page = existing.getOrNull(index)
+                if (page == null) {
+                    val id = pages.insert(
+                        NotePageEntity(ownerId = ownerId, ownerKind = ownerKind, position = index, text = text)
+                    )
+                    ensureBlocksLocked(id, text)
+                } else if (page.text != text) {
+                    ensureBlocksLocked(page.id, page.text)
+                    rewriteLocked(page.id, text)
+                }
+            }
+            if (existing.size > texts.size) {
+                existing.drop(texts.size).forEach { page ->
+                    // Same cleanup as deletePage: a truncated page must not
+                    // leave relation rows pointing at a page that is gone.
+                    db.relationDao().deleteForEntity("note_page", page.stableId)
+                    blocks.deleteForPage(page.id)
+                    pages.delete(page)
+                }
+            }
+            renumberPagesLocked(ownerKind, ownerId)
+            syncBodyLocked(ownerKind, ownerId)
+            existing = pages.forOwner(ownerId, ownerKind)
+        }
+    }
+
+    private suspend fun ensureDocumentLocked(ownerKind: String, ownerId: Long, legacyBody: String) {
+        NotePages.split(legacyBody).forEachIndexed { index, text ->
+            val id = pages.insert(
+                NotePageEntity(ownerId = ownerId, ownerKind = ownerKind, position = index, text = text)
+            )
+            ensureBlocksLocked(id, text)
+        }
+        syncBodyLocked(ownerKind, ownerId)
+    }
+
+    private suspend fun rewriteLocked(pageId: Long, text: String) {
+        val existing = blocks.forPage(pageId)
+        val planned = BlockIdentity.plan(
+            existing = existing.map { BlockIdentity.Existing(it.id, it.kind, it.content, it.data) },
+            newText = text,
+            newId = { NoteBlockEntity.newId() }
+        )
+        val keptIds = planned.map { it.id }.toSet()
+        existing.filter { it.id !in keptIds }.forEach { blocks.deleteById(it.id) }
+        if (planned.isEmpty()) {
+            blocks.insert(
+                NoteBlockEntity(
+                    id = NoteBlockEntity.newId(), pageId = pageId, position = 0,
+                    kind = BlockSplit.Kind.TEXT.name, content = ""
+                )
+            )
+        } else {
+            blocks.insertAll(
+                planned.mapIndexed { index, plan ->
+                    NoteBlockEntity(plan.id, pageId, index, plan.kind, plan.content, plan.data)
+                }
+            )
+        }
+        syncDerivedLocked(pageId, allowEmpty = true)
+    }
+
+    /**
+     * Deletes a whole document: blocks, pages, then the document row, in one transaction.
+     * Returns image files no remaining page references, for the caller to delete.
+     */
+    suspend fun deleteDocument(ownerKind: String, ownerId: Long): Set<String> =
+        db.withTransaction {
+            val owned = pages.forOwner(ownerId, ownerKind)
+            val pageIds = owned.map { it.id }
+            val deletedTexts = owned.map { it.text } +
+                if (pageIds.isEmpty()) emptyList() else blocks.forPages(pageIds).map { it.content }
+            // The cover dies with the document row; its file only goes too when it is one of
+            // ours (inside images/, never a content URI) and nothing else still points at it.
+            val coverUri = when (ownerKind) {
+                NotePageEntity.OWNER_IDEA -> db.ideaDao().byId(ownerId)?.coverUri
+                else -> db.noteDao().byId(ownerId)?.coverUri
+            }
+            if (pageIds.isNotEmpty()) blocks.deleteForPages(pageIds)
+            pages.deleteFor(ownerId, ownerKind)
+            // Relations die with the document and its pages, same transaction;
+            // snapshot cells elsewhere keep their copied labels untouched.
+            owned.forEach { db.relationDao().deleteForEntity("note_page", it.stableId) }
+            val docStableId = when (ownerKind) {
+                NotePageEntity.OWNER_IDEA -> db.ideaDao().byId(ownerId)?.stableId
+                else -> db.noteDao().byId(ownerId)?.stableId
+            }
+            if (!docStableId.isNullOrBlank()) {
+                db.relationDao().deleteForEntity(
+                    if (ownerKind == NotePageEntity.OWNER_IDEA) "idea" else "note",
+                    docStableId
+                )
+                // Version history dies with its document (Phase 8 owner
+                // default; delete dialogs warn with the version count).
+                com.blife_os.bisto.data.history.HistoryRepository(db)
+                    .deleteForDocument(ownerKind, docStableId)
+            }
+            when (ownerKind) {
+                NotePageEntity.OWNER_IDEA -> db.ideaDao().deleteById(ownerId)
+                else -> db.noteDao().deleteById(ownerId)
+            }
+            val remainingTexts = pages.textsExceptOwner(ownerId, ownerKind)
+            val orphaned = DeleteCascade.imageTargetsToDelete(
+                deletedTexts = deletedTexts,
+                remainingTexts = remainingTexts
+            ).toMutableSet()
+            if (coverUri != null && coverUri.startsWith("images/") && ".." !in coverUri &&
+                remainingTexts.none { coverUri in it } &&
+                coverUri !in db.noteDao().allCoverUris() &&
+                coverUri !in db.ideaDao().allCoverUris()
+            ) {
+                orphaned += coverUri
+            }
+            orphaned
+        }
+
+    /**
+     * Copies a whole document's pages and blocks onto another document row (idea -> note
+     * conversion), in one transaction. Page appearance overrides and block data travel;
+     * blocks get fresh UUIDs because the copy is a new document, while image references
+     * keep pointing at the same app files (delete cascade reference-counts by text, so
+     * removing either document later cannot delete a file the other still shows).
+     * The target must have no pages yet; the source is never touched.
+     */
+    suspend fun copyDocument(
+        fromOwnerKind: String,
+        fromOwnerId: Long,
+        toOwnerKind: String,
+        toOwnerId: Long,
+        legacyBody: String
+    ): Unit = db.withTransaction {
+        ensureDocumentLocked(fromOwnerKind, fromOwnerId, legacyBody)
+        val sourcePages = pages.forOwner(fromOwnerId, fromOwnerKind)
+        check(pages.forOwner(toOwnerId, toOwnerKind).isEmpty()) {
+            "copy target already has pages"
+        }
+        sourcePages.forEach { page ->
+            val newPageId = pages.insert(
+                page.copy(
+                    id = 0L, ownerId = toOwnerId, ownerKind = toOwnerKind,
+                    stableId = com.blife_os.bisto.core.StableIds.newId()
+                )
+            )
+            val copied = blocks.forPage(page.id).map { block ->
+                block.copy(id = NoteBlockEntity.newId(), pageId = newPageId)
+            }
+            if (copied.isNotEmpty()) blocks.insertAll(copied)
+        }
+        if (sourcePages.isEmpty()) {
+            val pageId = pages.insert(
+                NotePageEntity(ownerId = toOwnerId, ownerKind = toOwnerKind, position = 0, text = "")
+            )
+            ensureBlocksLocked(pageId, "")
+        }
+        syncBodyLocked(toOwnerKind, toOwnerId)
+    }
+
+    private suspend fun renumberLocked(pageId: Long) {
+        blocks.forPage(pageId).forEachIndexed { index, block ->
+            if (block.position != index) blocks.setPosition(block.id, index)
+        }
+    }
+
+    private suspend fun renumberPagesLocked(
+        ownerKind: String,
+        ownerId: Long,
+        insertAt: Int = -1,
+        insertedId: Long = -1L
+    ) {
+        val all = pages.forOwner(ownerId, ownerKind).toMutableList()
+        if (insertAt >= 0) {
+            val inserted = all.firstOrNull { it.id == insertedId }
+            if (inserted != null) {
+                all.remove(inserted)
+                all.add(insertAt.coerceIn(0, all.size), inserted)
+            }
+        }
+        all.forEachIndexed { index, page ->
+            if (page.position != index) pages.setPosition(page.id, index)
+        }
     }
 }

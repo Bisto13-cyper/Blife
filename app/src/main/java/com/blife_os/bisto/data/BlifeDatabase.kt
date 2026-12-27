@@ -37,11 +37,19 @@ import com.blife_os.bisto.data.dao.ProjectMemberDao
 import com.blife_os.bisto.data.dao.ProjectStepDao
 import com.blife_os.bisto.data.dao.QuickNoteDao
 import com.blife_os.bisto.data.dao.RecurrenceRuleDao
+import com.blife_os.bisto.data.dao.DocumentGroupDao
 import com.blife_os.bisto.data.dao.NoteBlockDao
 import com.blife_os.bisto.data.dao.NotePageDao
+import com.blife_os.bisto.data.dao.RelationDao
+import com.blife_os.bisto.data.dao.HistoryDao
+import com.blife_os.bisto.data.entity.DocumentGroupEntity
+import com.blife_os.bisto.data.entity.RelationEntity
+import com.blife_os.bisto.data.entity.HistoryBlobEntity
+import com.blife_os.bisto.data.entity.HistoryVersionEntity
 import com.blife_os.bisto.data.entity.NoteBlockEntity
 import com.blife_os.bisto.data.entity.NotePageEntity
 import com.blife_os.bisto.data.dao.SheetDao
+import com.blife_os.bisto.data.dao.SheetViewDao
 import com.blife_os.bisto.data.dao.SheetGroupDao
 import com.blife_os.bisto.data.dao.SheetModelDao
 import com.blife_os.bisto.data.dao.SheetRowDao
@@ -83,6 +91,7 @@ import com.blife_os.bisto.data.entity.ProjectStepEntity
 import com.blife_os.bisto.data.entity.QuickNoteEntity
 import com.blife_os.bisto.data.entity.RecurrenceRuleEntity
 import com.blife_os.bisto.data.entity.SheetEntity
+import com.blife_os.bisto.data.entity.SheetViewEntity
 import com.blife_os.bisto.data.entity.SheetGroupEntity
 import com.blife_os.bisto.data.entity.SheetModelEntity
 import com.blife_os.bisto.data.entity.SheetRowEntity
@@ -120,6 +129,7 @@ import com.blife_os.bisto.data.entity.VaultEntryEntity
         SheetRowEntity::class,
         SheetModelEntity::class,
         SheetGroupEntity::class,
+        SheetViewEntity::class,
         NotePageEntity::class,
         NoteBlockEntity::class,
         ProjectMemberEntity::class,
@@ -139,9 +149,13 @@ import com.blife_os.bisto.data.entity.VaultEntryEntity
         RoadmapPersonEntity::class,
         RoadmapEdgeEntity::class,
         RoadmapSheetEntity::class,
-        RoadmapSheetRowEntity::class
+        RoadmapSheetRowEntity::class,
+        DocumentGroupEntity::class,
+        RelationEntity::class,
+        HistoryBlobEntity::class,
+        HistoryVersionEntity::class
     ],
-    version = 28,
+    version = 34,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -168,6 +182,7 @@ abstract class BlifeDatabase : RoomDatabase() {
     abstract fun vaultEntryDao(): VaultEntryDao
     abstract fun sheetDao(): SheetDao
     abstract fun sheetRowDao(): SheetRowDao
+    abstract fun sheetViewDao(): SheetViewDao
     abstract fun projectMemberDao(): ProjectMemberDao
     abstract fun personDao(): PersonDao
     abstract fun projectStepDao(): ProjectStepDao
@@ -196,7 +211,13 @@ abstract class BlifeDatabase : RoomDatabase() {
 
     abstract fun relationTagDao(): RelationTagDao
 
+    abstract fun documentGroupDao(): DocumentGroupDao
+
     abstract fun personTagDao(): PersonTagDao
+
+    abstract fun relationDao(): RelationDao
+
+    abstract fun historyDao(): HistoryDao
 
     companion object {
         const val NAME = "blife.db"

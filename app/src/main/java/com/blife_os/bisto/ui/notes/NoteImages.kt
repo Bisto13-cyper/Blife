@@ -63,6 +63,29 @@ object NoteImages {
         resolve(context, stored)?.readBytes()
     }.getOrNull()
 
+    // Decoded pictures, sampled to display width and kept briefly: a page of full-size
+    // photos decoded at native resolution is an out-of-memory crash waiting for a scroll.
+    private val cache = object : android.util.LruCache<String, android.graphics.Bitmap>(32 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.byteCount
+    }
+
+    /** Decodes [file] sampled so its width is at most [maxWidthPx], cached by path+width. */
+    fun decodeSampled(file: File, maxWidthPx: Int = 1080): android.graphics.Bitmap? {
+        val key = file.absolutePath + "@" + maxWidthPx + ":" + file.lastModified()
+        cache.get(key)?.let { return it }
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= maxWidthPx || bounds.outHeight / (sample * 2) >= maxWidthPx * 2) sample *= 2
+        val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        val bitmap = runCatching {
+            android.graphics.BitmapFactory.decodeFile(file.absolutePath, options)
+        }.getOrNull() ?: return null
+        cache.put(key, bitmap)
+        return bitmap
+    }
+
     /** Where a page's stored address actually points, or null when the file is gone. */
     fun resolve(context: Context, target: String): File? {
         if (target.isBlank()) return null

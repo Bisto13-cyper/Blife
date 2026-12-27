@@ -44,11 +44,38 @@ data class SheetColumn(
     val formula: List<Int> = emptyList(),
     val formulaOp: FormulaOp = FormulaOp.PLUS,
     /** A word that appears in the cell when the value reaches [WordRule.min]. */
-    val wordRule: WordRule? = null
+    val wordRule: WordRule? = null,
+    /**
+     * Enum names this build does not know, kept verbatim so a column written by a newer
+     * build is never silently downgraded and lost on the next save (Phase 4 codec
+     * groundwork; Phase 5 replaces this with the typed envelope).
+     */
+    val unknownKind: String = "",
+    val unknownRule: String = "",
+    val unknownOp: String = "",
+    /** Stable identity (codec v2). Blank on legacy columns until first load assigns one. */
+    val id: String = "",
+    /** Typed-cell type; null means derive from kind/rule, as legacy columns do. */
+    val type: CellType? = null,
+    /** Per-row formula (type FORMULA), stored with {columnId} references. */
+    val formulaExpr: String = "",
+    /** A cell-type name this build does not know, kept verbatim. */
+    val unknownType: String = ""
 ) {
+    /** The type cells in this column hold, deriving the legacy reading when unset. */
+    val effectiveType: CellType
+        get() = type ?: when {
+            rule == ColumnRule.CHOICES -> CellType.SELECT
+            kind == ColumnKind.NUMBER || kind == ColumnKind.WEIGHT -> CellType.NUMBER
+            kind == ColumnKind.PERCENT || kind == ColumnKind.SHARE -> CellType.PROGRESS
+            else -> CellType.TEXT
+        }
+
     /** True when the cell holds a number the app works out, so there is nothing to type in it. */
     val computed: Boolean
-        get() = kind == ColumnKind.PERCENT || kind == ColumnKind.SHARE
+        get() = kind == ColumnKind.PERCENT || kind == ColumnKind.SHARE ||
+            effectiveType == CellType.FORMULA || effectiveType == CellType.CREATED_TIME ||
+            effectiveType == CellType.LAST_MODIFIED
 
     /** True when the column prints a value under the last row instead of beside it. */
     val footer: Boolean
@@ -94,58 +121,98 @@ object SheetCodec {
         )
     }
 
+    /** Codec version written by this build. Legacy bare arrays still decode. */
+    const val CODEC_VERSION = 2
+
+    /** Columns with stable ids: blank/duplicate ids get fresh UUIDs, others keep theirs. */
+    fun ensureIds(columns: List<SheetColumn>): List<SheetColumn> {
+        val seen = mutableSetOf<String>()
+        return columns.map { column ->
+            if (column.id.isNotBlank() && seen.add(column.id)) column
+            else column.copy(id = java.util.UUID.randomUUID().toString())
+                .also { seen.add(it.id) }
+        }
+    }
+
     fun encodeColumns(columns: List<SheetColumn>): String = MiniJson.write(
-        MiniJson.arr(
-            columns.map { column ->
-                MiniJson.obj(
-                    "name" to MiniJson.str(column.name),
-                    "kind" to MiniJson.str(column.kind.name),
-                    "rule" to MiniJson.str(column.rule.name),
-                    "choices" to MiniJson.arr(column.choices.map { MiniJson.str(it) }),
-                    "formula" to MiniJson.arr(column.formula.map { MiniJson.num(it) }),
-                    "op" to MiniJson.str(column.formulaOp.name),
-                    "wordMin" to (column.wordRule?.let { MiniJson.num(it.min) } ?: JsonValue.Null),
-                    "word" to MiniJson.str(column.wordRule?.word.orEmpty())
-                )
-            }
+        MiniJson.obj(
+            "v" to MiniJson.num(CODEC_VERSION),
+            "columns" to MiniJson.arr(
+                columns.map { column ->
+                    MiniJson.obj(
+                        "id" to MiniJson.str(column.id),
+                        "name" to MiniJson.str(column.name),
+                        "kind" to MiniJson.str(column.unknownKind.ifBlank { column.kind.name }),
+                        "rule" to MiniJson.str(column.unknownRule.ifBlank { column.rule.name }),
+                        "type" to MiniJson.str(
+                            column.unknownType.ifBlank { column.type?.wire.orEmpty() }
+                        ),
+                        "choices" to MiniJson.arr(column.choices.map { MiniJson.str(it) }),
+                        "formula" to MiniJson.arr(column.formula.map { MiniJson.num(it) }),
+                        "formulaExpr" to MiniJson.str(column.formulaExpr),
+                        "op" to MiniJson.str(column.unknownOp.ifBlank { column.formulaOp.name }),
+                        "wordMin" to (column.wordRule?.let { MiniJson.num(it.min) } ?: JsonValue.Null),
+                        "word" to MiniJson.str(column.wordRule?.word.orEmpty())
+                    )
+                }
+            )
         )
     )
 
     fun decodeColumns(json: String?): List<SheetColumn> {
         if (json.isNullOrBlank()) return emptyList()
-        val parsed = runCatching { MiniJson.parse(json) }.getOrNull() as? JsonValue.Arr ?: return emptyList()
-        return parsed.values.mapNotNull { item ->
+        val root = runCatching { MiniJson.parse(json) }.getOrNull() ?: return emptyList()
+        val parsed = when (root) {
+            is JsonValue.Arr -> root
+            is JsonValue.Obj -> root.values["columns"] as? JsonValue.Arr ?: return emptyList()
+            else -> return emptyList()
+        }
+        // Positions are identity here: cells and formula refs point at columns by index,
+        // so a malformed entry becomes a blank placeholder column in its own slot rather
+        // than being dropped and shifting every later column against its cells.
+        return parsed.values.map { item ->
             when (item) {
                 // A column saved before kinds existed.
                 is JsonValue.Str -> SheetColumn(item.value, ColumnKind.TEXT)
                 is JsonValue.Obj -> {
-                    val name = (item.values["name"] as? JsonValue.Str)?.value ?: return@mapNotNull null
-                    val kind = (item.values["kind"] as? JsonValue.Str)?.value
-                        ?.let { value -> ColumnKind.entries.firstOrNull { it.name == value } }
-                        ?: ColumnKind.TEXT
-                    val rule = (item.values["rule"] as? JsonValue.Str)?.value
-                        ?.let { value -> ColumnRule.entries.firstOrNull { it.name == value } }
-                        ?: ColumnRule.ANY
+                    val name = (item.values["name"] as? JsonValue.Str)?.value.orEmpty()
+                    val kindName = (item.values["kind"] as? JsonValue.Str)?.value.orEmpty()
+                    val kind = ColumnKind.entries.firstOrNull { it.name == kindName }
+                    val ruleName = (item.values["rule"] as? JsonValue.Str)?.value.orEmpty()
+                    val rule = ColumnRule.entries.firstOrNull { it.name == ruleName }
                     val choices = (item.values["choices"] as? JsonValue.Arr)?.values.orEmpty()
-                        .mapNotNull { (it as? JsonValue.Str)?.value }
+                        .map { (it as? JsonValue.Str)?.value.orEmpty() }
                     val formula = (item.values["formula"] as? JsonValue.Arr)?.values.orEmpty()
                         .mapNotNull { (it as? JsonValue.Num)?.value?.toInt() }
-                    val op = (item.values["op"] as? JsonValue.Str)?.value
-                        ?.let { value -> FormulaOp.entries.firstOrNull { it.name == value } }
-                        ?: FormulaOp.PLUS
+                    val opName = (item.values["op"] as? JsonValue.Str)?.value.orEmpty()
+                    val op = FormulaOp.entries.firstOrNull { it.name == opName }
                     val wordMin = (item.values["wordMin"] as? JsonValue.Num)?.value
                     val word = (item.values["word"] as? JsonValue.Str)?.value.orEmpty()
+                    val typeName = (item.values["type"] as? JsonValue.Str)?.value.orEmpty()
+                    val cellType = CellType.fromWire(typeName)
                     SheetColumn(
                         name = name,
-                        kind = kind,
-                        rule = rule,
+                        kind = kind ?: ColumnKind.TEXT,
+                        rule = rule ?: ColumnRule.ANY,
                         choices = choices,
                         formula = formula,
-                        formulaOp = op,
-                        wordRule = if (wordMin != null && word.isNotBlank()) WordRule(wordMin, word) else null
+                        formulaOp = op ?: FormulaOp.PLUS,
+                        wordRule = if (wordMin != null && word.isNotBlank()) WordRule(wordMin, word) else null,
+                        unknownKind = if (kind == null) kindName else "",
+                        unknownRule = if (rule == null) ruleName else "",
+                        unknownOp = if (op == null) opName else "",
+                        id = (item.values["id"] as? JsonValue.Str)?.value.orEmpty(),
+                        type = cellType,
+                        formulaExpr = (item.values["formulaExpr"] as? JsonValue.Str)
+                            ?.value.orEmpty(),
+                        unknownType = if (typeName.isNotBlank() && cellType == null) {
+                            typeName
+                        } else {
+                            ""
+                        }
                     )
                 }
-                else -> null
+                else -> SheetColumn("", ColumnKind.TEXT)
             }
         }
     }
@@ -153,38 +220,88 @@ object SheetCodec {
     fun encodeStrings(values: List<String>): String =
         MiniJson.write(MiniJson.arr(values.map { MiniJson.str(it) }))
 
+    /** Typed cells, codec v2 envelope. Plain text cells stay plain strings inside it. */
+    fun encodeCells(cells: List<TypedCell>): String = MiniJson.write(
+        MiniJson.obj(
+            "v" to MiniJson.num(CODEC_VERSION),
+            "cells" to MiniJson.arr(cells.map { it.toJson() })
+        )
+    )
+
+    fun decodeCells(json: String?): List<TypedCell> {
+        if (json.isNullOrBlank()) return emptyList()
+        val root = runCatching { MiniJson.parse(json) }.getOrNull() ?: return emptyList()
+        val parsed = when (root) {
+            is JsonValue.Arr -> root
+            is JsonValue.Obj -> root.values["cells"] as? JsonValue.Arr ?: return emptyList()
+            else -> return emptyList()
+        }
+        // Every entry keeps its slot, typed or not; dropping one would shift the row.
+        return parsed.values.map { TypedCell.fromJson(it) }
+    }
+
+    /** Display strings for search/export/legacy readers; typed cells show their display. */
     fun decodeStrings(json: String?): List<String> {
         if (json.isNullOrBlank()) return emptyList()
-        val parsed = runCatching { MiniJson.parse(json) }.getOrNull() as? JsonValue.Arr ?: return emptyList()
-        return parsed.values.mapNotNull { (it as? JsonValue.Str)?.value }
+        val root = runCatching { MiniJson.parse(json) }.getOrNull() ?: return emptyList()
+        val parsed = when (root) {
+            is JsonValue.Arr -> root
+            is JsonValue.Obj -> root.values["cells"] as? JsonValue.Arr
+                ?: root.values["columns"] as? JsonValue.Arr ?: return emptyList()
+            else -> return emptyList()
+        }
+        return parsed.values.map { item ->
+            when (item) {
+                is JsonValue.Str -> item.value
+                is JsonValue.Obj ->
+                    if (item.values.containsKey("t")) {
+                        SheetTypes.display(TypedCell.fromJson(item))
+                    } else {
+                        ""
+                    }
+                // A non-string cell keeps its slot as blank; dropping it would shift the row.
+                else -> ""
+            }
+        }
     }
 
     fun encodeBands(bands: List<ColorBand>): String = MiniJson.write(
-        MiniJson.arr(
-            bands.map { band ->
-                MiniJson.obj(
-                    "min" to MiniJson.num(band.minPercent),
-                    "color" to MiniJson.str(band.color.name),
-                    "hex" to MiniJson.str(band.custom.orEmpty())
-                )
-            }
+        MiniJson.obj(
+            "v" to MiniJson.num(CODEC_VERSION),
+            "bands" to MiniJson.arr(
+                bands.map { band ->
+                    MiniJson.obj(
+                        "min" to MiniJson.num(band.minPercent),
+                        "color" to MiniJson.str(band.color.name),
+                        "hex" to MiniJson.str(band.custom.orEmpty())
+                    )
+                }
+            )
         )
     )
 
     fun decodeBands(json: String?): List<ColorBand> {
         if (json.isNullOrBlank()) return SheetMath.defaultBands()
-        val parsed = runCatching { MiniJson.parse(json) }.getOrNull() as? JsonValue.Arr
+        val root = runCatching { MiniJson.parse(json) }.getOrNull()
             ?: return SheetMath.defaultBands()
-        val bands = parsed.values.mapNotNull { item ->
+        val parsed = when (root) {
+            is JsonValue.Arr -> root
+            is JsonValue.Obj -> root.values["bands"] as? JsonValue.Arr
+                ?: return SheetMath.defaultBands()
+            else -> return SheetMath.defaultBands()
+        }
+        // An explicit empty list means "no bands" and stays empty; only blank/corrupt
+        // legacy storage falls back to the defaults above.
+        return parsed.values.mapNotNull { item ->
             val obj = item as? JsonValue.Obj ?: return@mapNotNull null
             val min = (obj.values["min"] as? JsonValue.Num)?.value ?: return@mapNotNull null
+            val custom = (obj.values["hex"] as? JsonValue.Str)?.value?.takeIf { it.isNotBlank() }
             val color = (obj.values["color"] as? JsonValue.Str)?.value
                 ?.let { name -> BandColor.entries.firstOrNull { it.name == name } }
-                ?: return@mapNotNull null
-            val custom = (obj.values["hex"] as? JsonValue.Str)?.value?.takeIf { it.isNotBlank() }
+                // An unknown colour name with a custom hex still renders from the hex.
+                ?: if (custom != null) BandColor.BLUE else return@mapNotNull null
             ColorBand(min, color, custom)
         }
-        return bands.ifEmpty { SheetMath.defaultBands() }
     }
 }
 
@@ -196,26 +313,31 @@ object SheetCodec {
 object ColumnRules {
 
     fun accept(rule: ColumnRule, typed: String, choices: List<String>): String {
-        val value = typed
+        // Paste-safe: invalid characters are filtered out wherever they sit,
+        // instead of the old dropLast(1) that kept the bad character and ate a
+        // good one ("12a34" into NUMBER used to become "12a3").
         return when (rule) {
-            ColumnRule.ANY -> value
-            ColumnRule.NUMBER, ColumnRule.PERCENT -> {
-                if (value.isEmpty()) ""
-                else {
-                    val cleaned = value.replace(",", ".")
-                    val allowedChars = cleaned.all { it.isDigit() || it == '.' || it == '-' || it == '%' }
-                    if (allowedChars) cleaned else value.dropLast(1)
+            ColumnRule.ANY -> typed
+            ColumnRule.NUMBER, ColumnRule.PERCENT ->
+                typed.filter { it.isDigit() || it in ".,-%" }
+            ColumnRule.EMOJI -> buildString {
+                var at = 0
+                while (at < typed.length) {
+                    val cp = typed.codePointAt(at)
+                    if (cp.isEmoji()) appendCodePoint(cp)
+                    at += Character.charCount(cp)
                 }
             }
-            ColumnRule.EMOJI -> {
-                if (value.isEmpty()) "" else if (value.codePoints().allMatch { it.isEmoji() }) value
-                else value.dropLast(Character.charCount(value.codePointBefore(value.length)))
+            ColumnRule.TEXT -> typed.filter { !it.isDigit() }
+            ColumnRule.CHOICES -> {
+                // Enforced while typing too: only a prefix of an allowed choice
+                // (or the choice itself) survives; the picker is the main path.
+                if (choices.isEmpty() || typed.isEmpty()) typed
+                else if (choices.any { it.startsWith(typed, ignoreCase = true) }) typed
+                else typed.dropLast(1).takeIf { prefix ->
+                    choices.any { it.startsWith(prefix, ignoreCase = true) }
+                }.orEmpty()
             }
-            ColumnRule.TEXT -> {
-                // Text only: no digits at all, so a mark cannot slip into a name column.
-                if (value.any { it.isDigit() }) value.dropLast(1) else value
-            }
-            ColumnRule.CHOICES -> value
         }
     }
 

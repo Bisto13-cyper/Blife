@@ -13,6 +13,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -42,9 +49,21 @@ fun NoteTopBar(
         IconButton(onClick = onBack) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
         }
+        // TextFieldValue, not a bare String: a String field resets caret/selection on every
+        // keystroke round-trip, which is especially visible with RTL titles.
+        var field by remember { mutableStateOf(TextFieldValue(title, TextRange(title.length))) }
+        LaunchedEffect(title) {
+            if (field.text != title) {
+                val caret = field.selection.min.coerceIn(0, title.length)
+                field = TextFieldValue(title, TextRange(caret))
+            }
+        }
         BasicTextField(
-            value = title,
-            onValueChange = onTitleChange,
+            value = field,
+            onValueChange = { next ->
+                field = next
+                if (next.text != title) onTitleChange(next.text)
+            },
             singleLine = true,
             textStyle = TextStyle(
                 color = MaterialTheme.colorScheme.onBackground,

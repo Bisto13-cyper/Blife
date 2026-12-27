@@ -48,6 +48,35 @@ object ReminderScheduler {
             .enqueueUniqueWork("blife-reminder-$taskId", ExistingWorkPolicy.REPLACE, request)
     }
 
+    /** Idea reminders (Phase 3): same one-shot + sweep infra as tasks, own unique name. */
+    fun enqueueIdeaReminder(context: Context, ideaId: Long, triggerAtMillis: Long) {
+        val delay = (triggerAtMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+        val request = OneTimeWorkRequestBuilder<ReminderWorker>()
+            .setInitialDelay(delay, TimeUnit.MILLISECONDS)
+            .setInputData(workDataOf(ReminderWorker.KEY_IDEA_ID to ideaId))
+            .build()
+        WorkManager.getInstance(context)
+            .enqueueUniqueWork("blife-idea-reminder-$ideaId", ExistingWorkPolicy.REPLACE, request)
+    }
+
+    fun cancelIdeaReminder(context: Context, ideaId: Long) {
+        WorkManager.getInstance(context).cancelUniqueWork("blife-idea-reminder-$ideaId")
+    }
+
+    /** Applies a core reminder decision so scheduling always matches the stored row. */
+    fun applyIdeaDecision(
+        context: Context,
+        ideaId: Long,
+        decision: com.blife_os.bisto.core.IdeaWorkflows.ReminderDecision
+    ) {
+        when (decision) {
+            is com.blife_os.bisto.core.IdeaWorkflows.ReminderDecision.Schedule ->
+                enqueueIdeaReminder(context, ideaId, decision.atMillis)
+            com.blife_os.bisto.core.IdeaWorkflows.ReminderDecision.Cancel ->
+                cancelIdeaReminder(context, ideaId)
+        }
+    }
+
     private fun minutesUntil(hour: Int, minute: Int): Long {
         val now = LocalDateTime.now()
         var target = now.toLocalDate().atTime(hour, minute)

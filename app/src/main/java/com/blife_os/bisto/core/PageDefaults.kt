@@ -32,6 +32,18 @@ data class PageOverrides(
 ) {
     val any: Boolean
         get() = paper != null || background != null || ink != null || fontSp != null || font != null
+
+    companion object {
+        /**
+         * The legacy per-document ink/size columns as overrides: an empty ink or a size of zero
+         * (or less) meant "never chosen", so those become null (inherit) rather than a real
+         * choice that would shadow the defaults forever.
+         */
+        fun fromDocument(ink: String, fontSp: Float): PageOverrides = PageOverrides(
+            ink = ink.trim().ifEmpty { null },
+            fontSp = fontSp.takeIf { it > 0f }
+        )
+    }
 }
 
 object PageDefaults {
@@ -43,14 +55,23 @@ object PageDefaults {
         val separator: PageSeparator = PageSeparator.VERTICAL
     )
 
+    /**
+     * The one resolution rule for the three settings layers, field by field: the page's own
+     * choice wins, then the document's, then the module default. Each field is decided on its
+     * own, so a page that only chose its paper still inherits ink and size from below.
+     */
+    fun resolvePageLook(defaults: PageLook, document: PageOverrides, page: PageOverrides): PageLook =
+        PageLook(
+            paper = page.paper ?: document.paper ?: defaults.paper,
+            background = page.background ?: document.background ?: defaults.background,
+            ink = page.ink ?: document.ink ?: defaults.ink,
+            fontSp = page.fontSp ?: document.fontSp ?: defaults.fontSp,
+            font = page.font ?: document.font ?: defaults.font
+        )
+
     /** The page as it will actually be drawn: its own choice wins, otherwise the default. */
-    fun resolve(defaults: PageLook, overrides: PageOverrides): PageLook = PageLook(
-        paper = overrides.paper ?: defaults.paper,
-        background = overrides.background ?: defaults.background,
-        ink = overrides.ink ?: defaults.ink,
-        fontSp = overrides.fontSp ?: defaults.fontSp,
-        font = overrides.font ?: defaults.font
-    )
+    fun resolve(defaults: PageLook, overrides: PageOverrides): PageLook =
+        resolvePageLook(defaults, PageOverrides(), overrides)
 
     /** Which of the page's settings are its own, for the "inherited or overridden" labels. */
     fun overridden(overrides: PageOverrides): Set<PageField> = buildSet {

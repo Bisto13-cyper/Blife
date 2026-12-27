@@ -2,6 +2,7 @@ package com.blife_os.bisto.data
 
 import androidx.room.TypeConverter
 import com.blife_os.bisto.core.model.GoalStatus
+import com.blife_os.bisto.core.model.IdeaKind
 import com.blife_os.bisto.core.model.IdeaStatus
 import com.blife_os.bisto.core.model.MissedPolicy
 import com.blife_os.bisto.core.model.Priority
@@ -68,6 +69,13 @@ class Converters {
     @TypeConverter
     fun stringToIdeaStatus(value: String): IdeaStatus =
         runCatching { IdeaStatus.valueOf(value) }.getOrDefault(IdeaStatus.IDEA)
+
+    @TypeConverter
+    fun ideaKindToString(value: IdeaKind): String = value.name
+
+    @TypeConverter
+    fun stringToIdeaKind(value: String): IdeaKind =
+        runCatching { IdeaKind.valueOf(value) }.getOrDefault(IdeaKind.FULL)
 
     @TypeConverter
     fun goalStatusToString(value: GoalStatus): String = value.name

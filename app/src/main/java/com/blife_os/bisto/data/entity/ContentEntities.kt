@@ -1,14 +1,17 @@
 package com.blife_os.bisto.data.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.blife_os.bisto.core.model.GoalStatus
+import com.blife_os.bisto.core.model.IdeaKind
 import com.blife_os.bisto.core.model.IdeaStatus
+import com.blife_os.bisto.core.model.Priority
 import com.blife_os.bisto.core.model.ProjectStatus
 import java.time.LocalDate
 
-@Entity(tableName = "projects")
+@Entity(tableName = "projects", indices = [Index(value = ["stableId"], unique = true)])
 data class ProjectEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val name: String,
@@ -17,7 +20,9 @@ data class ProjectEntity(
     val targetDate: LocalDate? = null,
     val coverUri: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    /** Stable UUID identity (Phase 7): survives rename/export/import; Long id stays internal. */
+    @ColumnInfo(defaultValue = "''") val stableId: String = com.blife_os.bisto.core.StableIds.newId()
 )
 
 /** Someone who works on a project: a name, what they do on it, and a face. */
@@ -38,7 +43,7 @@ data class ProjectMemberEntity(
  * A person he knows, kept once and lent to as many projects as he likes: name, a line about them,
  * a face, a number, a note and a tag.
  */
-@Entity(tableName = "people")
+@Entity(tableName = "people", indices = [Index(value = ["stableId"], unique = true)])
 data class PersonEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val name: String,
@@ -60,7 +65,9 @@ data class PersonEntity(
     /** The emoji clouds above the picture, one comma-separated string. */
     val clouds: String = "",
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    /** Stable UUID identity (Phase 7): survives rename/export/import; Long id stays internal. */
+    @ColumnInfo(defaultValue = "''") val stableId: String = com.blife_os.bisto.core.StableIds.newId()
 )
 
 /** One numbered step of a project, with the same four states a task checkbox has. */
@@ -74,7 +81,7 @@ data class ProjectStepEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "notes", indices = [Index("projectId")])
+@Entity(tableName = "notes", indices = [Index("projectId"), Index(value = ["stableId"], unique = true)])
 data class NoteEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val projectId: Long? = null,
@@ -88,7 +95,17 @@ data class NoteEntity(
     /** Comma-separated tags, the way they are stored on the row. */
     val tags: String = "",
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    /** The note group this note lives in, or 0 for ungrouped. See DocumentGroupEntity. */
+    @ColumnInfo(defaultValue = "0") val groupId: Long = 0L,
+    /** Cover picture shown in listings: a content URI or an `images/…` app file, null for none. */
+    val coverUri: String? = null,
+    /** A short visual identifier (an emoji, usually), empty when he has not picked one. */
+    @ColumnInfo(defaultValue = "''") val icon: String = "",
+    /** Order among the documents of its group. */
+    @ColumnInfo(defaultValue = "0") val position: Int = 0,
+    /** Stable UUID identity (Phase 7): survives rename/export/import; Long id stays internal. */
+    @ColumnInfo(defaultValue = "''") val stableId: String = com.blife_os.bisto.core.StableIds.newId()
 )
 
 @Entity(tableName = "quick_notes")
@@ -100,7 +117,7 @@ data class QuickNoteEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "ideas")
+@Entity(tableName = "ideas", indices = [Index(value = ["stableId"], unique = true)])
 data class IdeaEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val title: String,
@@ -113,7 +130,25 @@ data class IdeaEntity(
     /** Comma-separated tags, the way they are stored on the row. */
     val tags: String = "",
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    /** The idea group this idea lives in, or 0 for ungrouped. See DocumentGroupEntity. */
+    @ColumnInfo(defaultValue = "0") val groupId: Long = 0L,
+    /** Cover picture shown in listings: a content URI or an `images/…` app file, null for none. */
+    val coverUri: String? = null,
+    /** A short visual identifier (an emoji, usually), empty when he has not picked one. */
+    @ColumnInfo(defaultValue = "''") val icon: String = "",
+    /** Order among the documents of its group. */
+    @ColumnInfo(defaultValue = "0") val position: Int = 0,
+    /** How much it matters, shown and filterable on the shelf. */
+    @ColumnInfo(defaultValue = "'NORMAL'") val priority: Priority = Priority.NORMAL,
+    /** One-line capture or a full document page; promoting changes only this. */
+    @ColumnInfo(defaultValue = "'FULL'") val kind: IdeaKind = IdeaKind.FULL,
+    /** When to remind about this idea, epoch millis; null for no reminder. */
+    val reminderAt: Long? = null,
+    /** True once the reminder has been shown; editing the reminder re-arms it. */
+    @ColumnInfo(defaultValue = "0") val reminderFired: Boolean = false,
+    /** Stable UUID identity (Phase 7): survives rename/export/import; Long id stays internal. */
+    @ColumnInfo(defaultValue = "''") val stableId: String = com.blife_os.bisto.core.StableIds.newId()
 )
 
 @Entity(tableName = "goals")

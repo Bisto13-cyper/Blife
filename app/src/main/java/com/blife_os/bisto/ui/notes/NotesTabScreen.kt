@@ -2,7 +2,6 @@ package com.blife_os.bisto.ui.notes
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,36 +17,46 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.blife_os.bisto.R
+import com.blife_os.bisto.core.DocumentGroups
 import com.blife_os.bisto.core.ListFormat
 import com.blife_os.bisto.core.NoteInkMarkup
+import com.blife_os.bisto.data.entity.DocumentGroupEntity
 import com.blife_os.bisto.data.entity.NoteEntity
 import com.blife_os.bisto.ui.components.EmptyState
 import java.time.Instant
@@ -55,20 +64,60 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** The Notes tab: full notes, pinned ones first, searchable as he types. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+/**
+ * The Notes tab: groups and subgroups as a shelf, documents inside them, pinned first and
+ * then in hand order. Search can stay inside the open group (subgroups included) or range
+ * over everything.
+ */
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun NotesTabScreen(
     onOpenNote: (Long) -> Unit,
     viewModel: NotesTabViewModel = viewModel()
 ) {
     val notes by viewModel.notes.collectAsStateWithLifecycle()
+    val groups by viewModel.groups.collectAsStateWithLifecycle()
+    val loaded by viewModel.loaded.collectAsStateWithLifecycle()
+    val groupError by viewModel.groupError.collectAsStateWithLifecycle()
     var query by remember { mutableStateOf("") }
+    var currentGroupId by rememberSaveable { mutableLongStateOf(0L) }
+    var scopeAll by rememberSaveable { mutableStateOf(true) }
 
-    val visible = remember(notes, query) {
-        if (query.isBlank()) notes
-        else notes.filter {
-            it.title.contains(query, ignoreCase = true) || it.bodyMarkdown.contains(query, ignoreCase = true)
+    val refs = remember(groups) { groups.refs() }
+    val groupsById = remember(groups) { groups.associateBy { it.id } }
+    // A group that was deleted under us: fall back to the shelf instead of a dead end.
+    LaunchedEffect(groups, currentGroupId) {
+        if (currentGroupId != 0L && groups.none { it.id == currentGroupId }) {
+            currentGroupId = 0L
+        }
+    }
+    val path = remember(refs, currentGroupId) {
+        DocumentGroups.path(refs, currentGroupId).mapNotNull { groupsById[it.id] }
+    }
+    val childGroups = remember(refs, currentGroupId, groupsById) {
+        DocumentGroups.children(refs, currentGroupId).mapNotNull { groupsById[it.id] }
+    }
+    val shelfNotes = remember(notes, currentGroupId) {
+        notes.filter { it.groupId == currentGroupId }.sortedWith(
+            compareByDescending<NoteEntity> { it.pinned }
+                .thenBy { it.position }
+                .thenByDescending { it.updatedAt }
+        )
+    }
+    val searching = query.isNotBlank()
+    val searchResults = remember(notes, query, scopeAll, currentGroupId, refs) {
+        if (!searching) emptyList()
+        else {
+            val scope = if (scopeAll) null else DocumentGroups.scopeIds(refs, currentGroupId)
+            notes.filter { note ->
+                (scope == null || note.groupId in scope) &&
+                    (note.title.contains(query, ignoreCase = true) ||
+                        note.bodyMarkdown.contains(query, ignoreCase = true))
+            }.sortedWith(
+                compareByDescending<NoteEntity> { it.pinned }
+                    .thenBy { it.position }
+                    .thenByDescending { it.updatedAt }
+            )
         }
     }
 
@@ -76,9 +125,36 @@ fun NotesTabScreen(
     val chosen = remember { mutableStateListOf<Long>() }
     var tagging by remember { mutableStateOf(false) }
     var confirmingDelete by remember { mutableStateOf(false) }
+    var deleteHistoryCount by remember { mutableStateOf(0) }
+    LaunchedEffect(confirmingDelete) {
+        if (confirmingDelete) {
+            deleteHistoryCount = viewModel.historyCountFor(chosen.toList())
+        }
+    }
     var styling by remember { mutableStateOf(false) }
+    var creatingGroup by remember { mutableStateOf(false) }
+    var createParentId by remember { mutableLongStateOf(0L) }
+    var editingGroup by remember { mutableStateOf<DocumentGroupEntity?>(null) }
+    var movingGroup by remember { mutableStateOf<DocumentGroupEntity?>(null) }
+    var deletingGroup by remember { mutableStateOf<DocumentGroupEntity?>(null) }
+    var movingNoteId by remember { mutableStateOf<Long?>(null) }
+    var exportingGroup by remember { mutableStateOf<DocumentGroupEntity?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(message) {
+        val text = message ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(text)
+        message = null
+    }
+    LaunchedEffect(groupError) {
+        val error = groupError ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(error)
+        viewModel.consumeGroupError()
+    }
     val pageStyle by viewModel.pageStyle.collectAsStateWithLifecycle()
     val bar by viewModel.bar.collectAsStateWithLifecycle()
+    val defaults by viewModel.pageDefaults.collectAsStateWithLifecycle()
+    val swipeEnabled by viewModel.swipeEnabled.collectAsStateWithLifecycle()
     val ground = MaterialTheme.colorScheme.background.toArgb().toLong() and 0xFFFFFFFFL
 
     fun toggle(id: Long) {
@@ -86,8 +162,29 @@ fun NotesTabScreen(
         if (chosen.isEmpty()) selecting = false
     }
 
+    fun moveGroupInShelf(group: DocumentGroupEntity, up: Boolean) {
+        val siblings = childGroups.map { it.id }.toMutableList()
+        val index = siblings.indexOf(group.id)
+        val target = if (up) index - 1 else index + 1
+        if (index < 0 || target !in siblings.indices) return
+        siblings.removeAt(index)
+        siblings.add(target, group.id)
+        viewModel.reorderGroups(currentGroupId, siblings)
+    }
+
+    fun moveNoteInShelf(note: NoteEntity, up: Boolean) {
+        val siblings = shelfNotes.map { it.id }.toMutableList()
+        val index = siblings.indexOf(note.id)
+        val target = if (up) index - 1 else index + 1
+        if (index < 0 || target !in siblings.indices) return
+        siblings.removeAt(index)
+        siblings.add(target, note.id)
+        viewModel.reorderDocuments(currentGroupId, siblings)
+    }
+
     Scaffold(
         containerColor = Color.Transparent,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (selecting) {
                 com.blife_os.bisto.ui.components.SelectionBar(
@@ -100,7 +197,7 @@ fun NotesTabScreen(
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = { viewModel.create(onCreated = onOpenNote) },
+                onClick = { viewModel.create(currentGroupId, onCreated = onOpenNote) },
                 icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                 text = { Text(stringResource(R.string.note_new)) }
             )
@@ -125,6 +222,17 @@ fun NotesTabScreen(
                         style = MaterialTheme.typography.headlineSmall,
                         modifier = Modifier.weight(1f)
                     )
+                    TextButton(onClick = {
+                        createParentId = currentGroupId
+                        creatingGroup = true
+                    }) {
+                        Text(
+                            stringResource(
+                                if (currentGroupId == 0L) R.string.group_new
+                                else R.string.group_new_sub
+                            )
+                        )
+                    }
                     IconButton(onClick = { styling = true }) {
                         Icon(
                             Icons.Filled.Settings,
@@ -138,6 +246,12 @@ fun NotesTabScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                GroupBreadcrumb(
+                    path = path,
+                    rootLabel = stringResource(R.string.notes_tab_title),
+                    onRoot = { currentGroupId = 0L },
+                    onGroup = { currentGroupId = it }
+                )
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
@@ -145,30 +259,199 @@ fun NotesTabScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
                 )
+                if (searching) {
+                    SearchScopeChips(scopeAll = scopeAll, onScope = { scopeAll = it })
+                }
+                if (!searching && currentGroupId != 0L) {
+                    val current = groupsById[currentGroupId]
+                    if (current != null) {
+                        Row {
+                            TextButton(onClick = { exportingGroup = current }) {
+                                Text(stringResource(R.string.group_export))
+                            }
+                            TextButton(onClick = { editingGroup = current }) {
+                                Text(stringResource(R.string.group_edit))
+                            }
+                            TextButton(onClick = { deletingGroup = current }) {
+                                Text(stringResource(R.string.group_delete))
+                            }
+                        }
+                    }
+                }
             }
-            if (visible.isEmpty()) {
+            if (!loaded) {
                 item {
-                    EmptyState(
-                        title = stringResource(R.string.notes_empty),
-                        body = stringResource(R.string.notes_empty_body)
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        CircularProgressIndicator()
+                        Spacer(Modifier.size(8.dp))
+                        Text(stringResource(R.string.common_loading))
+                    }
+                }
+            } else if (searching) {
+                if (searchResults.isEmpty()) {
+                    item {
+                        EmptyState(
+                            title = stringResource(R.string.search_no_results),
+                            body = stringResource(R.string.search_no_results_body)
+                        )
+                    }
+                }
+                items(items = searchResults, key = { "note-" + it.id }) { note ->
+                    NoteCard(
+                        note = note,
+                        selecting = selecting,
+                        selected = chosen.contains(note.id),
+                        onClick = {
+                            if (selecting) toggle(note.id) else onOpenNote(note.id)
+                        },
+                        onLongClick = {
+                            selecting = true
+                            if (!chosen.contains(note.id)) chosen.add(note.id)
+                        },
+                        onMoveToGroup = { movingNoteId = note.id },
+                        onMoveUp = { moveNoteInShelf(note, true) },
+                        onMoveDown = { moveNoteInShelf(note, false) }
+                    )
+                }
+            } else {
+                items(items = childGroups, key = { "group-" + it.id }) { group ->
+                    GroupCard(
+                        group = group,
+                        documentCount = notes.count { it.groupId == group.id },
+                        subgroupCount = groups.count { it.parentId == group.id },
+                        onClick = { currentGroupId = group.id },
+                        onNewSubgroup = {
+                            createParentId = group.id
+                            creatingGroup = true
+                        },
+                        onRename = { editingGroup = group },
+                        onMove = { movingGroup = group },
+                        onMoveUp = { moveGroupInShelf(group, true) },
+                        onMoveDown = { moveGroupInShelf(group, false) },
+                        onExport = { exportingGroup = group },
+                        onDelete = { deletingGroup = group }
+                    )
+                }
+                if (childGroups.isEmpty() && shelfNotes.isEmpty()) {
+                    item {
+                        if (currentGroupId == 0L) {
+                            EmptyState(
+                                title = stringResource(R.string.notes_empty),
+                                body = stringResource(R.string.notes_empty_body)
+                            )
+                        } else {
+                            EmptyState(
+                                title = stringResource(R.string.group_empty),
+                                body = stringResource(R.string.group_empty_body)
+                            )
+                        }
+                    }
+                }
+                items(items = shelfNotes, key = { "note-" + it.id }) { note ->
+                    NoteCard(
+                        note = note,
+                        selecting = selecting,
+                        selected = chosen.contains(note.id),
+                        onClick = {
+                            if (selecting) toggle(note.id) else onOpenNote(note.id)
+                        },
+                        onLongClick = {
+                            selecting = true
+                            if (!chosen.contains(note.id)) chosen.add(note.id)
+                        },
+                        onMoveToGroup = { movingNoteId = note.id },
+                        onMoveUp = { moveNoteInShelf(note, true) },
+                        onMoveDown = { moveNoteInShelf(note, false) }
                     )
                 }
             }
-            items(items = visible, key = { it.id }) { note ->
-                NoteCard(
-                    note = note,
-                    selecting = selecting,
-                    selected = chosen.contains(note.id),
-                    onClick = {
-                        if (selecting) toggle(note.id) else onOpenNote(note.id)
-                    },
-                    onLongClick = {
-                        selecting = true
-                        if (!chosen.contains(note.id)) chosen.add(note.id)
-                    }
-                )
-            }
         }
+    }
+
+    if (creatingGroup) {
+        CreateGroupDialog(
+            titleRes = if (createParentId == 0L) R.string.group_new else R.string.group_new_sub,
+            onConfirm = { name, icon, colour ->
+                viewModel.createGroup(createParentId, name, icon, colour)
+                creatingGroup = false
+            },
+            onDismiss = { creatingGroup = false }
+        )
+    }
+    editingGroup?.let { group ->
+        CreateGroupDialog(
+            titleRes = R.string.group_edit,
+            initialName = group.name,
+            initialIcon = group.icon.ifBlank { "📁" },
+            initialColour = group.colour,
+            confirmRes = R.string.common_save,
+            onConfirm = { name, icon, colour ->
+                viewModel.editGroup(group.id, name, icon, colour)
+                editingGroup = null
+            },
+            onDismiss = { editingGroup = null }
+        )
+    }
+    movingGroup?.let { group ->
+        MoveToGroupDialog(
+            groups = groups,
+            movingGroupId = group.id,
+            onPick = { parentId ->
+                viewModel.moveGroup(group.id, parentId)
+                movingGroup = null
+            },
+            onDismiss = { movingGroup = null }
+        )
+    }
+    deletingGroup?.let { group ->
+        DeleteGroupDialog(
+            group = group,
+            parentName = groupsById[group.parentId]?.name
+                ?: stringResource(R.string.group_root),
+            onConfirm = {
+                viewModel.deleteGroup(group.id)
+                if (currentGroupId == group.id) currentGroupId = group.parentId
+                deletingGroup = null
+            },
+            onDismiss = { deletingGroup = null }
+        )
+    }
+    movingNoteId?.let { noteId ->
+        MoveToGroupDialog(
+            groups = groups,
+            movingGroupId = null,
+            onPick = { groupId ->
+                viewModel.moveDocumentToGroup(noteId, groupId)
+                movingNoteId = null
+            },
+            onDismiss = { movingNoteId = null }
+        )
+    }
+    exportingGroup?.let { group ->
+        GroupExportFlow(
+            groupName = group.name,
+            loadDocuments = {
+                val subtree = DocumentGroups.subtreeIds(refs, group.id)
+                notes.filter { it.groupId in subtree }
+                    .sortedWith(compareBy({ it.groupId }, { it.position }))
+                    .map { note ->
+                        val notePath = DocumentGroups.path(refs, note.groupId)
+                            .dropWhile { it.id != group.id }
+                            .drop(1)
+                            .map { it.name }
+                        DocumentExport.GroupDocument(
+                            folderPath = notePath,
+                            title = note.title.ifBlank { "Untitled" },
+                            pages = viewModel.pagesTexts(note.id)
+                        )
+                    }
+            },
+            onMessage = { message = it },
+            onDone = { exportingGroup = null }
+        )
     }
 
     if (tagging) {
@@ -178,12 +461,23 @@ fun NotesTabScreen(
         )
     }
     if (confirmingDelete) {
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { confirmingDelete = false },
             title = { Text(stringResource(R.string.selection_delete_title)) },
-            text = { Text(stringResource(R.string.selection_delete_body, chosen.size)) },
+            text = {
+                androidx.compose.foundation.layout.Column {
+                    Text(stringResource(R.string.selection_delete_body, chosen.size))
+                    if (deleteHistoryCount > 0) {
+                        Text(
+                            stringResource(
+                                R.string.history_delete_warning, deleteHistoryCount
+                            )
+                        )
+                    }
+                }
+            },
             confirmButton = {
-                androidx.compose.material3.TextButton(onClick = {
+                TextButton(onClick = {
                     viewModel.deleteMany(chosen.toList())
                     confirmingDelete = false
                     selecting = false
@@ -191,7 +485,7 @@ fun NotesTabScreen(
                 }) { Text(stringResource(R.string.common_delete)) }
             },
             dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { confirmingDelete = false }) {
+                TextButton(onClick = { confirmingDelete = false }) {
                     Text(stringResource(R.string.common_cancel))
                 }
             }
@@ -210,7 +504,11 @@ fun NotesTabScreen(
                 onUpdateStyle = { block -> viewModel.updatePage(block) },
                 onToggleAction = { action ->
                     viewModel.setBar(com.blife_os.bisto.core.EditorToolbarModel.toggle(bar, action))
-                }
+                },
+                defaults = defaults,
+                onDefaults = { block -> viewModel.updatePageDefaults(block) },
+                swipeEnabled = swipeEnabled,
+                onSwipeEnabled = { viewModel.setSwipeEnabled(it) }
             )
         }
     }
@@ -223,9 +521,12 @@ private fun NoteCard(
     selecting: Boolean = false,
     selected: Boolean = false,
     onClick: () -> Unit,
-    onLongClick: () -> Unit = {}
+    onLongClick: () -> Unit = {},
+    onMoveToGroup: () -> Unit = {},
+    onMoveUp: () -> Unit = {},
+    onMoveDown: () -> Unit = {}
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 5.dp)
@@ -235,64 +536,80 @@ private fun NoteCard(
                 else MaterialTheme.colorScheme.surface
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (selecting) {
-                Icon(
-                    Icons.Filled.CheckCircle,
-                    contentDescription = null,
-                    tint = if (selected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.30f),
-                    modifier = Modifier.size(18.dp).padding(end = 0.dp)
-                )
-                Spacer(Modifier.size(8.dp))
-            }
-            Text(
-                text = note.title.ifBlank { stringResource(R.string.ideas_untitled) },
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            if (note.pinned) {
-                Icon(
-                    Icons.Filled.Star,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
+        if (note.coverUri != null) {
+            CoverThumbnail(note.coverUri, Modifier.size(56.dp))
+            Spacer(Modifier.size(12.dp))
         }
-        if (note.tags.isNotBlank()) {
-            Spacer(Modifier.size(4.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selecting) {
+                    Icon(
+                        Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.30f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.size(8.dp))
+                }
+                Text(
+                    text = (if (note.icon.isNotBlank()) note.icon + " " else "") +
+                        note.title.ifBlank { stringResource(R.string.ideas_untitled) },
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (note.pinned) {
+                    Icon(
+                        Icons.Filled.Star,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            if (note.tags.isNotBlank()) {
+                Spacer(Modifier.size(4.dp))
+                Text(
+                    text = com.blife_os.bisto.core.Tags.parse(note.tags).joinToString("  ") { "#$it" },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            val preview = NoteInkMarkup.visible(note.bodyMarkdown).lines()
+                .firstOrNull { it.isNotBlank() }
+            if (preview != null) {
+                Spacer(Modifier.size(4.dp))
+                Text(
+                    text = ListFormat.stripMarker(preview),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.size(6.dp))
             Text(
-                text = com.blife_os.bisto.core.Tags.parse(note.tags).joinToString("  ") { "#$it" },
+                text = remember(note.updatedAt) {
+                    Instant.ofEpochMilli(note.updatedAt).atZone(ZoneId.systemDefault())
+                        .format(DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm", Locale.getDefault()))
+                },
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        val preview = NoteInkMarkup.visible(note.bodyMarkdown).lines().firstOrNull { it.isNotBlank() }
-        if (preview != null) {
-            Spacer(Modifier.size(4.dp))
-            Text(
-                text = ListFormat.stripMarker(preview),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+        if (!selecting) {
+            DocumentActionsMenu(
+                onMoveToGroup = onMoveToGroup,
+                onMoveUp = onMoveUp,
+                onMoveDown = onMoveDown
             )
         }
-        Spacer(Modifier.size(6.dp))
-        Text(
-            text = remember(note.updatedAt) {
-                Instant.ofEpochMilli(note.updatedAt).atZone(ZoneId.systemDefault())
-                    .format(DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm", Locale.getDefault()))
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }

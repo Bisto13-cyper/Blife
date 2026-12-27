@@ -47,4 +47,17 @@ interface NoteBlockDao {
 
     @Query("DELETE FROM note_blocks WHERE pageId = :pageId")
     suspend fun deleteForPage(pageId: Long)
+
+    @Query("SELECT * FROM note_blocks WHERE pageId IN (:pageIds) ORDER BY pageId ASC, position ASC, id ASC")
+    suspend fun forPages(pageIds: List<Long>): List<NoteBlockEntity>
+
+    @Query("DELETE FROM note_blocks WHERE pageId IN (:pageIds)")
+    suspend fun deleteForPages(pageIds: List<Long>)
+
+    @Query("DELETE FROM note_blocks WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    /** Kind follows content: a paragraph turned into a heading/image must render as one. */
+    @Query("UPDATE note_blocks SET content = :content, kind = :kind WHERE id = :id")
+    suspend fun setContentAndKind(id: String, content: String, kind: String)
 }

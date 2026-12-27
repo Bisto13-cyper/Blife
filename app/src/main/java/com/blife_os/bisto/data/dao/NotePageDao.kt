@@ -20,6 +20,15 @@ interface NotePageDao {
     @Query("SELECT * FROM note_pages WHERE id = :id")
     suspend fun byId(id: Long): NotePageEntity?
 
+    @Query("SELECT * FROM note_pages WHERE stableId = :stableId")
+    suspend fun byStableId(stableId: String): NotePageEntity?
+
+    @Query("SELECT * FROM note_pages WHERE stableId = :stableId")
+    fun observeByStableId(stableId: String): Flow<NotePageEntity?>
+
+    @Query("SELECT * FROM note_pages ORDER BY id ASC")
+    suspend fun listAll(): List<NotePageEntity>
+
     @Insert
     suspend fun insert(page: NotePageEntity): Long
 
@@ -37,4 +46,30 @@ interface NotePageDao {
 
     @Query("UPDATE note_pages SET position = :position WHERE id = :id")
     suspend fun setPosition(id: Long, position: Int)
+
+    /** Derived-copy write only: appearance overrides on the row are never touched by a text sync. */
+    @Query("UPDATE note_pages SET text = :text WHERE id = :id")
+    suspend fun setText(id: Long, text: String)
+
+    @Query("UPDATE note_pages SET paper = :paper WHERE id = :id")
+    suspend fun setPaper(id: Long, paper: String?)
+
+    @Query("UPDATE note_pages SET background = :background WHERE id = :id")
+    suspend fun setBackground(id: Long, background: String?)
+
+    @Query("UPDATE note_pages SET ink = :ink WHERE id = :id")
+    suspend fun setInk(id: Long, ink: String?)
+
+    @Query("UPDATE note_pages SET fontSp = :fontSp WHERE id = :id")
+    suspend fun setFontSp(id: Long, fontSp: Float?)
+
+    @Query("UPDATE note_pages SET font = :font WHERE id = :id")
+    suspend fun setFont(id: Long, font: String?)
+
+    /** Every other page's text, for deciding whether an image file is still referenced. */
+    @Query("SELECT text FROM note_pages WHERE NOT (ownerId = :ownerId AND ownerKind = :kind)")
+    suspend fun textsExceptOwner(ownerId: Long, kind: String): List<String>
+
+    @Query("SELECT text FROM note_pages WHERE id != :pageId")
+    suspend fun textsExceptPage(pageId: Long): List<String>
 }

@@ -15,6 +15,7 @@ enum class EditorAction(val key: String, val glyph: String) {
     HIGHLIGHT("highlight", "\u25A8"),
     BOLD("bold", "B"),
     ITALIC("italic", "I"),
+    UNDERLINE("underline", "U"),
     STRIKE("strike", "S"),
     LINK("link", "\u21B5\u2197"),
     DIVIDER("divider", "\u2014"),
@@ -42,7 +43,7 @@ object EditorToolbarModel {
     val notesDefault: List<EditorAction> = listOf(
         EditorAction.COLOUR, EditorAction.HEADING, EditorAction.BULLET, EditorAction.NUMBER,
         EditorAction.CHECK, EditorAction.QUOTE, EditorAction.CODE, EditorAction.HIGHLIGHT,
-        EditorAction.BOLD, EditorAction.ITALIC, EditorAction.STRIKE, EditorAction.LINK, EditorAction.DIVIDER,
+        EditorAction.BOLD, EditorAction.ITALIC, EditorAction.UNDERLINE, EditorAction.STRIKE, EditorAction.LINK, EditorAction.DIVIDER,
         EditorAction.TABLE, EditorAction.TOGGLE, EditorAction.BLOCK, EditorAction.IMAGE, EditorAction.PREV, EditorAction.NEXT, EditorAction.ADD,
         EditorAction.UNDO, EditorAction.REDO
     )

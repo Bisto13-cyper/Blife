@@ -5,7 +5,10 @@ package com.blife_os.bisto.core
  *
  * Function names are English whatever the app language is, the way a programming language works;
  * the explanations around them are translated. The list here is the single source for both the
- * slash menu and the help page, so the two can never disagree.
+ * slash menu and the help page, so the two can never disagree. Every example
+ * here evaluates exactly as written (tested); nothing is claimed that the
+ * engine does not do. {Column} in a formula column is that row's cell; in a
+ * special row it is the column total, and SUM({Column}) aggregates the column.
  */
 object FormulaHelp {
 
@@ -24,6 +27,12 @@ object FormulaHelp {
             signature = "AVG({Column})",
             example = "AVG({Maths})",
             about = "The average of the numbers in the column."
+        ),
+        Entry(
+            name = "AVERAGE",
+            signature = "AVERAGE({Column})",
+            example = "AVERAGE({Maths})",
+            about = "The average of the numbers in the column, spelled out."
         ),
         Entry(
             name = "COUNT",
@@ -45,21 +54,21 @@ object FormulaHelp {
         ),
         Entry(
             name = "IF",
-            signature = "IF({Column})",
-            example = "IF(SUM({Maths}))",
-            about = "Gives the value back when it is not zero, and zero when it is."
+            signature = "IF(condition, a, b)",
+            example = "IF(AVG({Maths}) >= 50, 1, 0)",
+            about = "Gives a when the condition holds, otherwise b. Comparisons: = <> < <= > >="
         ),
         Entry(
             name = "ROUND",
-            signature = "ROUND(number)",
-            example = "ROUND(AVG({Maths}))",
-            about = "Rounds to the nearest whole number."
+            signature = "ROUND(number[, digits])",
+            example = "ROUND(AVG({Maths}), 1)",
+            about = "Rounds to the given number of decimal places (whole number by default)."
         ),
         Entry(
             name = "PERCENT",
-            signature = "PERCENT(number)",
-            example = "PERCENT(SUM({Maths}))",
-            about = "Keeps a value as a percentage of what it is measured against."
+            signature = "PERCENT(part, whole)",
+            example = "PERCENT(SUM({Maths}), SUM({Science}))",
+            about = "Part as a percentage of whole: part / whole * 100."
         )
     )
 

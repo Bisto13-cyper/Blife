@@ -62,6 +62,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -105,6 +107,68 @@ private fun bandColor(color: BandColor): Color = when (color) {
     BandColor.TEAL -> Color(0xFF3FB3A6)
 }
 
+private val PICKER_TYPES = setOf(
+    com.blife_os.bisto.core.CellType.BOOLEAN,
+    com.blife_os.bisto.core.CellType.CHECKBOX,
+    com.blife_os.bisto.core.CellType.SELECT,
+    com.blife_os.bisto.core.CellType.MULTI_SELECT,
+    com.blife_os.bisto.core.CellType.STATUS,
+    com.blife_os.bisto.core.CellType.PERSON,
+    com.blife_os.bisto.core.CellType.RELATION,
+    com.blife_os.bisto.core.CellType.IMAGE,
+    com.blife_os.bisto.core.CellType.DATE,
+    com.blife_os.bisto.core.CellType.TIME,
+    com.blife_os.bisto.core.CellType.DATETIME,
+    com.blife_os.bisto.core.CellType.PROGRESS,
+    com.blife_os.bisto.core.CellType.RATING,
+    com.blife_os.bisto.core.CellType.URL,
+    com.blife_os.bisto.core.CellType.EMAIL,
+    com.blife_os.bisto.core.CellType.PHONE
+)
+
+@Composable
+private fun TypedDisplayCell(
+    text: String,
+    word: String,
+    width: Dp,
+    ink: Color,
+    fill: Color?,
+    bold: Boolean,
+    line: Color,
+    imagePath: String?,
+    onTap: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .width(width)
+            .fillMaxSize()
+            .background(fill ?: Color.Transparent)
+            .border(0.5.dp, line)
+            .clickable { onTap() }
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!imagePath.isNullOrBlank()) {
+                UriImage(
+                    uri = imagePath,
+                    contentDescription = null,
+                    modifier = Modifier.size(30.dp).clip(RoundedCornerShape(6.dp))
+                )
+                Spacer(Modifier.size(6.dp))
+            }
+            Text(
+                text = if (word.isBlank()) text else "$text $word",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+                color = ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
 private fun widthFor(column: SheetColumn): Dp =
     if (column.kind == ColumnKind.TEXT) TEXT_CELL_WIDTH else NUMBER_CELL_WIDTH
 
@@ -117,6 +181,7 @@ private fun widthFor(column: SheetColumn): Dp =
 fun SheetEditorScreen(
     sheetId: Long,
     onBack: () -> Unit,
+    onOpenRelated: ((com.blife_os.bisto.core.EntityRef) -> Unit)? = null,
     viewModel: SheetEditorViewModel = viewModel()
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -129,12 +194,40 @@ fun SheetEditorScreen(
     var renamingColumn by remember { mutableStateOf<Int?>(null) }
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    val sheetViews by viewModel.views.collectAsStateWithLifecycle()
+    val people by viewModel.people.collectAsStateWithLifecycle()
+    val referenceTargets by viewModel.referenceTargets.collectAsStateWithLifecycle()
+    var relatedOpen by remember { mutableStateOf(false) }
+    var rowRelatedStableId by remember { mutableStateOf<String?>(null) }
+    var activeViewId by remember { mutableStateOf<Long?>(null) }
+    var editingView by remember { mutableStateOf<com.blife_os.bisto.core.SheetViewDef?>(null) }
+    var rulesOpen by remember { mutableStateOf(false) }
+    var typedCellTarget by remember { mutableStateOf<Pair<Long, Int>?>(null) }
+    var exportWarning by remember { mutableStateOf<com.blife_os.bisto.core.SheetExchange.Kind?>(null) }
 
     LaunchedEffect(sheetId) { viewModel.load(sheetId) }
 
     val current = sheet
     val columns = remember(current?.columnsJson) { SheetCodec.decodeColumns(current?.columnsJson) }
     val bands = remember(current?.bandsJson) { SheetCodec.decodeBands(current?.bandsJson) }
+    val rules = remember(current?.rulesJson) {
+        com.blife_os.bisto.core.ConditionalRules.decode(current?.rulesJson)
+    }
+    val activeView = sheetViews.firstOrNull { it.id == activeViewId }
+    val activeConfig = remember(activeView?.id, activeView?.configJson) {
+        activeView?.let {
+            com.blife_os.bisto.core.SheetViews.decodeConfig(it.configJson)
+        } ?: com.blife_os.bisto.core.SheetViewConfig()
+    }
+    val activeKind = activeView?.let {
+        com.blife_os.bisto.core.SheetViews.kindFromWire(it.kind)
+    } ?: com.blife_os.bisto.core.ViewKind.GRID
+    val visibleIndices = remember(columns, activeConfig) {
+        val visible = com.blife_os.bisto.core.SheetViews.visibleColumns(columns, activeConfig)
+        columns.mapIndexedNotNull { index, column ->
+            if (column in visible) index else null
+        }.ifEmpty { columns.indices.toList() }
+    }
     val numbers = remember(columns) {
         columns.mapIndexedNotNull { index, column -> if (column.kind == ColumnKind.NUMBER) index else null }
     }
@@ -144,6 +237,10 @@ fun SheetEditorScreen(
         if (shareIndex < 0) 0.0
         else SheetMath.total(rows.map { row -> SheetMath.parseNumber(cellText(row, numbers.firstOrNull() ?: -1)) })
     }
+    // Decode once per row-list change, not once per visible row per
+    // recomposition (Phase 9: the grid was O(visible x all) JSON work).
+    val allTyped = remember(rows) { rows.map { SheetCodec.decodeCells(it.cellsJson) } }
+    val allStrings = remember(rows) { rows.map { SheetCodec.decodeStrings(it.cellsJson) } }
     val groups by viewModel.groups.collectAsStateWithLifecycle()
     val savedThemes by viewModel.savedThemes.collectAsStateWithLifecycle()
     val canUndo by viewModel.canUndo.collectAsStateWithLifecycle()
@@ -161,38 +258,135 @@ fun SheetEditorScreen(
     val sheetTheme = remember(current?.themeJson) {
         com.blife_os.bisto.core.SheetThemes.decode(current?.themeJson)
     }
-    val skin = remember(current?.tint, current?.themeJson, themeGround, themeInk) {
-        com.blife_os.bisto.core.SheetTints.skinFor(sheetTheme, current?.tint, themeGround, themeInk)
+    val defaultTheme by viewModel.defaultTheme.collectAsStateWithLifecycle()
+    val savedModels by viewModel.savedModels.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        viewModel.noteBuiltIns(
+            com.blife_os.bisto.core.SheetModels.builtIns(
+                context.getString(R.string.sheet_subject),
+                context.getString(R.string.sheet_exam),
+                context.getString(R.string.sheet_score),
+                context.getString(R.string.sheet_max),
+                context.getString(R.string.sheet_percent),
+                context.getString(R.string.sheet_weight)
+            )
+        )
+    }
+    // A sheet with no theme of its own follows the Sheets default, as its copy promises.
+    val effectiveTheme = if (sheetTheme.blank) defaultTheme else sheetTheme
+    val skin = remember(current?.tint, effectiveTheme, themeGround, themeInk) {
+        com.blife_os.bisto.core.SheetTints.skinFor(effectiveTheme, current?.tint, themeGround, themeInk)
     }
     val skinInk = Color(skin.ink)
     val exportContext = androidx.compose.ui.platform.LocalContext.current
+    // The whole sheet as an export payload: BCSV v3 embeds image-cell and cover
+    // files (content-hashed, capped by the format), CSV uses the same payload and
+    // warns about everything it cannot carry.
+    fun exportPayload(): com.blife_os.bisto.core.SheetPayload {
+        val sheet = current
+        val typedRows = rows.map { row -> SheetCodec.decodeCells(row.cellsJson) }
+        val imagePaths = (
+            typedRows.flatten()
+                .filter { it.type == com.blife_os.bisto.core.CellType.IMAGE }
+                .map { it.value } + listOfNotNull(sheet?.coverUri)
+            ).filter {
+                com.blife_os.bisto.core.SheetExchange.isSafeAssetPath(it)
+            }.distinct()
+        val assets = imagePaths.mapNotNull { path ->
+            val file = java.io.File(exportContext.filesDir, path)
+            if (!file.exists() ||
+                file.length() > com.blife_os.bisto.core.SheetExchange.MAX_ASSET_BYTES
+            ) {
+                null
+            } else {
+                runCatching {
+                    com.blife_os.bisto.core.BcsvAsset(
+                        path = path,
+                        bytes = file.readBytes(),
+                        mime = when (path.substringAfterLast('.', "").lowercase()) {
+                            "jpg", "jpeg" -> "image/jpeg"
+                            "png" -> "image/png"
+                            "webp" -> "image/webp"
+                            "gif" -> "image/gif"
+                            else -> ""
+                        }
+                    )
+                }.getOrNull()
+            }
+        }
+        return com.blife_os.bisto.core.SheetPayload(
+            title = sheet?.title?.ifBlank { "sheet" } ?: "sheet",
+            type = sheet?.type ?: com.blife_os.bisto.core.SheetType.SIMPLE,
+            columns = com.blife_os.bisto.core.SheetCodec.ensureIds(columns),
+            bands = bands,
+            restrictScores = sheet?.restrictScores ?: false,
+            rows = rows.map { row -> SheetCodec.decodeStrings(row.cellsJson) },
+            typedRows = typedRows,
+            rules = rules,
+            views = sheetViews.map { it.toDef() },
+            note = sheet?.note.orEmpty(),
+            description = sheet?.note.orEmpty(),
+            specialRows = com.blife_os.bisto.core.SpecialRows
+                .decode(sheet?.specialRowsJson),
+            theme = com.blife_os.bisto.core.SheetThemes.decode(sheet?.themeJson),
+            tint = sheet?.tint ?: "auto",
+            groupPath = com.blife_os.bisto.core.SheetGroups.path(
+                groups.map {
+                    com.blife_os.bisto.core.GroupRef(it.id, it.name, it.parentId)
+                },
+                sheet?.groupId ?: 0L
+            ).map { it.name },
+            coverUri = sheet?.coverUri.orEmpty(),
+            rowCreatedAt = rows.map { it.createdAt },
+            rowUpdatedAt = rows.map { it.updatedAt },
+            assets = assets,
+            // Phase 7: real stable identity travels with the file.
+            stableId = sheet?.stableId.orEmpty(),
+            sourceModelStableId = savedModels
+                .firstOrNull { it.id == sheet?.sourceModelId }?.stableId.orEmpty(),
+            rowIds = rows.map { it.stableId }
+        )
+    }
     var exporting by remember { mutableStateOf<com.blife_os.bisto.core.SheetExchange.Kind?>(null) }
+    // Built once, off the main thread (asset bytes + base64 are real I/O);
+    // the warning dialog and the SAF write both reuse this payload.
+    var pendingPayload by remember {
+        mutableStateOf<com.blife_os.bisto.core.SheetPayload?>(null)
+    }
+    var pendingWarnings by remember { mutableStateOf<List<String>>(emptyList()) }
     val saveFile = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/plain")
     ) { uri ->
         val kind = exporting
         val sheet = current
         if (uri != null && kind != null && sheet != null) {
-            val payload = com.blife_os.bisto.core.SheetPayload(
-                title = sheet.title.ifBlank { "sheet" },
-                type = sheet.type,
-                columns = columns,
-                bands = bands,
-                restrictScores = sheet.restrictScores,
-                rows = rows.map { row -> SheetCodec.decodeStrings(row.cellsJson) },
-                note = sheet.note
-            )
-            val text = when (kind) {
-                com.blife_os.bisto.core.SheetExchange.Kind.CSV ->
-                    com.blife_os.bisto.core.SheetExchange.toCsv(payload)
-                com.blife_os.bisto.core.SheetExchange.Kind.BCSV ->
-                    com.blife_os.bisto.core.SheetExchange.toBcsv(payload)
+            val cached = pendingPayload
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val payload = cached ?: exportPayload()
+                val written = runCatching {
+                    val text = when (kind) {
+                        com.blife_os.bisto.core.SheetExchange.Kind.CSV ->
+                            com.blife_os.bisto.core.SheetExchange.toCsv(payload)
+                        com.blife_os.bisto.core.SheetExchange.Kind.BCSV ->
+                            com.blife_os.bisto.core.SheetExchange.toBcsv(payload)
+                    }
+                    exportContext.contentResolver.openOutputStream(uri)?.use {
+                        it.write(text.toByteArray())
+                    } ?: error("no stream")
+                }.isSuccess
+                if (!written) {
+                    snackbarHost.showSnackbar(
+                        exportContext.getString(R.string.sheet_export_failed)
+                    )
+                }
             }
-            exportContext.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
         }
         exporting = null
     }
 
+    val undoLabel = stringResource(R.string.a11y_undo)
+    val redoLabel = stringResource(R.string.a11y_redo)
+    val searchLabel = stringResource(R.string.a11y_search)
     Scaffold(
         snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHost) },
         topBar = {
@@ -202,7 +396,7 @@ fun SheetEditorScreen(
                 subtitle = current?.let { typeLabel(it.type) },
                 onBack = onBack,
                 extraActions = {
-                    IconButton(onClick = { viewModel.undo() }, enabled = canUndo) {
+                    IconButton(onClick = { viewModel.undo() }, enabled = canUndo, modifier = Modifier.semantics { contentDescription = undoLabel }) {
                         Text(
                             text = "\u21B6",
                             style = MaterialTheme.typography.titleMedium,
@@ -210,7 +404,7 @@ fun SheetEditorScreen(
                             else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    IconButton(onClick = { viewModel.redo() }, enabled = canRedo) {
+                    IconButton(onClick = { viewModel.redo() }, enabled = canRedo, modifier = Modifier.semantics { contentDescription = redoLabel }) {
                         Text(
                             text = "\u21B7",
                             style = MaterialTheme.typography.titleMedium,
@@ -218,18 +412,32 @@ fun SheetEditorScreen(
                             else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" }) {
+                    IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" }, modifier = Modifier.semantics { contentDescription = searchLabel }) {
                         Text(
                             text = "\u2315",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    IconButton(onClick = { viewModel.addColumn() }) {
+                    IconButton(onClick = {
+                        if (!viewModel.addColumn()) {
+                            scope.launch {
+                                snackbarHost.showSnackbar(
+                                    exportContext.getString(R.string.sheet_max_columns)
+                                )
+                            }
+                        }
+                    }) {
                         Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.sheet_add_column))
                     }
                     // Named, not a bare gear: this is the settings of the sheet he has open, and he
                     // asked for it to be visible in the sheet itself, not only in the global hub.
+                    androidx.compose.material3.TextButton(onClick = { relatedOpen = true }) {
+                        Text(
+                            text = stringResource(R.string.idea_related),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
                     androidx.compose.material3.TextButton(onClick = { settingsOpen = true }) {
                         Icon(
                             Icons.Filled.Settings,
@@ -258,7 +466,7 @@ fun SheetEditorScreen(
                 .background(Color(skin.ground))
         ) {
             // The header stays put while the rows scroll under it, and scrolls sideways with them.
-            if (current.type != SheetType.SIMPLE) {
+            run {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -267,7 +475,8 @@ fun SheetEditorScreen(
                 ) {
                     Box(modifier = Modifier.width(ROW_NUMBER_WIDTH).fillMaxSize())
                     Row(modifier = Modifier.weight(1f).horizontalScroll(hScroll)) {
-                        columns.forEachIndexed { index, column ->
+                        visibleIndices.forEach { index ->
+                            val column = columns[index]
                             HeaderCell(
                                 column = column,
                                 index = index,
@@ -295,11 +504,31 @@ fun SheetEditorScreen(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
+            SheetViewBar(
+                views = sheetViews,
+                activeViewId = activeViewId,
+                onSelect = { activeViewId = it },
+                onAdd = {
+                    editingView = com.blife_os.bisto.core.SheetViewDef(
+                        id = "",
+                        name = "",
+                        kind = com.blife_os.bisto.core.ViewKind.BOARD,
+                        config = com.blife_os.bisto.core.SheetViewConfig(
+                            groupByColumnId = columns.firstOrNull {
+                                it.effectiveType == com.blife_os.bisto.core.CellType.STATUS ||
+                                    it.effectiveType == com.blife_os.bisto.core.CellType.SELECT
+                            }?.id.orEmpty()
+                        )
+                    )
+                },
+                onEdit = { editingView = it.toDef() },
+                onRules = { rulesOpen = true }
+            )
             if (current.type == SheetType.WEIGHTED) {
                 val weightIndex = columns.indexOfFirst { it.kind == ColumnKind.WEIGHT }
                 val final = SheetMath.weightedFinal(
-                    rows.map { row ->
-                        val cells = SheetCodec.decodeStrings(row.cellsJson)
+                    rows.indices.map { rowIndex ->
+                        val cells = allStrings[rowIndex]
                         val percent = SheetGrid.computed(ColumnKind.PERCENT, cells, numbers, total)
                         val weight = if (weightIndex >= 0) SheetMath.parseNumber(cells.getOrNull(weightIndex)) else null
                         percent to weight
@@ -316,10 +545,10 @@ fun SheetEditorScreen(
                 features[com.blife_os.bisto.core.Feature.SHEET_EXAM_AVERAGE] == true
             ) {
                 val average = SheetMath.average(
-                    rows.map { row ->
+                    rows.indices.map { rowIndex ->
                         SheetGrid.computed(
                             ColumnKind.PERCENT,
-                            SheetCodec.decodeStrings(row.cellsJson),
+                            allStrings[rowIndex],
                             numbers,
                             total
                         )
@@ -332,14 +561,79 @@ fun SheetEditorScreen(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
-            val shown = if (searchQuery.isBlank()) {
-                rows
-            } else {
-                rows.filter { row -> SheetCodec.decodeStrings(row.cellsJson).any { it.contains(searchQuery, ignoreCase = true) } }
+            val searched = remember(rows, allStrings, searchQuery) {
+                if (searchQuery.isBlank()) {
+                    rows
+                } else {
+                    rows.filterIndexed { index, _ ->
+                        allStrings[index].any { it.contains(searchQuery, ignoreCase = true) }
+                    }
+                }
             }
+            val rowData = remember(searched, rows, allTyped) {
+                val indexById = rows.withIndex().associate { (index, row) -> row.id to index }
+                searched.map { row ->
+                    com.blife_os.bisto.core.SheetRowData(
+                        id = row.id,
+                        position = row.position,
+                        cells = allTyped[indexById[row.id] ?: 0],
+                        createdAt = row.createdAt,
+                        updatedAt = row.updatedAt,
+                        stableId = row.stableId
+                    )
+                }
+            }
+            val shown = remember(searched, rowData, columns, activeConfig, activeView) {
+                if (activeView == null) {
+                    searched
+                } else {
+                    val ordered = com.blife_os.bisto.core.SheetViews
+                        .apply(rowData, columns, activeConfig)
+                        .map { it.id }
+                    val byId = searched.associateBy { it.id }
+                    ordered.mapNotNull { byId[it] }
+                }
+            }
+            if (activeKind != com.blife_os.bisto.core.ViewKind.GRID) {
+                when (activeKind) {
+                    com.blife_os.bisto.core.ViewKind.BOARD -> SheetBoardView(
+                        columns = columns,
+                        rows = rowData,
+                        config = activeConfig,
+                        onMoveToGroup = { rowId, group ->
+                            if (activeConfig.groupByColumnId.isNotBlank()) {
+                                viewModel.setCellByColumnId(
+                                    rowId, activeConfig.groupByColumnId, group
+                                )
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        targets = referenceTargets
+                    )
+                    com.blife_os.bisto.core.ViewKind.GALLERY -> SheetGalleryView(
+                        columns = columns,
+                        rows = rowData,
+                        config = activeConfig,
+                        modifier = Modifier.weight(1f),
+                        targets = referenceTargets
+                    )
+                    else -> SheetTimelineView(
+                        columns = columns,
+                        rows = rowData,
+                        config = activeConfig,
+                        modifier = Modifier.weight(1f),
+                        targets = referenceTargets
+                    )
+                }
+            } else {
             LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
                 itemsIndexed(items = shown, key = { _, row -> row.id }) { index, row ->
-                    val cells = SheetCodec.decodeStrings(row.cellsJson)
+                    val fullIndex = rows.indexOfFirst { it.id == row.id }.coerceAtLeast(0)
+                    val cells = allStrings.getOrElse(fullIndex) { emptyList() }
+                    val typedCells = allTyped.getOrElse(fullIndex) { emptyList() }
+                    val ruleStyle = com.blife_os.bisto.core.ConditionalRules.evaluate(
+                        rules, columns, index, typedCells
+                    )
                     val percent = if (percentIndex >= 0) {
                         SheetGrid.computed(ColumnKind.PERCENT, cells, numbers, total)
                     } else null
@@ -356,7 +650,10 @@ fun SheetEditorScreen(
                                 else Color.Transparent
                             )
                             .height(ROW_HEIGHT)
-                            .background(tint ?: Color.Transparent)
+                            .background(
+                                ruleStyle.row.fillColor.let { ruleColor(it) }
+                                    ?.copy(alpha = 0.25f) ?: tint ?: Color.Transparent
+                            )
                             // A sheet is ruled: every row has a line under it, which is half of
                             // what makes it read as a table and not as a box you stuff things in.
                             .drawBehind {
@@ -371,10 +668,18 @@ fun SheetEditorScreen(
                         RowNumberCell(
                             number = index + 1,
                             index = index,
-                            rowCount = rows.size,
+                            rowCount = shown.size,
                             ink = skinInk,
                             ground = Color(skin.headerGround),
-                            onMove = viewModel::moveRow
+                            onMove = { fromShown, toShown ->
+                                // Drag indices are into the shown (maybe filtered) list;
+                                // the move itself works on the full row list by identity.
+                                val fromFull = rows.indexOfFirst { it.id == shown.getOrNull(fromShown)?.id }
+                                val toFull = rows.indexOfFirst {
+                                    it.id == shown.getOrNull(toShown.coerceIn(0, shown.lastIndex))?.id
+                                }
+                                if (fromFull >= 0 && toFull >= 0) viewModel.moveRow(fromFull, toFull)
+                            }
                         )
                         Box(
                             modifier = Modifier
@@ -390,7 +695,8 @@ fun SheetEditorScreen(
                                 // drawn behind them at the columns' own widths.
                                 .drawBehind {
                                     var x = 0f
-                                    columns.forEach { column ->
+                                    visibleIndices.forEach { visibleIndex ->
+                                        val column = columns[visibleIndex]
                                         x += widthFor(column).toPx()
                                         drawLine(
                                             color = skinInk.copy(alpha = 0.14f),
@@ -401,10 +707,56 @@ fun SheetEditorScreen(
                                     }
                                 }
                         ) {
-                            columns.forEachIndexed { columnIndex, column ->
+                            visibleIndices.forEach { columnIndex ->
+                                val column = columns[columnIndex]
                                 val width = widthFor(column)
-                                when (column.kind) {
-                                    ColumnKind.PERCENT -> ComputedCell(
+                                val cellStyle = ruleStyle.cells[columnIndex]
+                                when {
+                                    column.effectiveType in PICKER_TYPES ||
+                                        column.effectiveType == com.blife_os.bisto.core.CellType.FORMULA ||
+                                        column.effectiveType == com.blife_os.bisto.core.CellType.CREATED_TIME ||
+                                        column.effectiveType == com.blife_os.bisto.core.CellType.LAST_MODIFIED ||
+                                        typedCells.getOrNull(columnIndex)?.unknown == true ->
+                                        TypedDisplayCell(
+                                            text = cellDisplayText(
+                                                columns, allTyped, fullIndex, columnIndex,
+                                                row.createdAt, row.updatedAt,
+                                                referenceTargets
+                                            ),
+                                            word = cellStyle?.word.orEmpty(),
+                                            width = width,
+                                            ink = cellStyle?.textColor?.let { ruleColor(it) }
+                                                ?: skinInk,
+                                            fill = cellStyle?.fillColor?.let { ruleColor(it) }
+                                                ?.copy(alpha = 0.25f),
+                                            bold = cellStyle?.bold == true,
+                                            line = Color(skin.line),
+                                            imagePath = typedCells.getOrNull(columnIndex)
+                                                ?.takeIf {
+                                                    column.effectiveType ==
+                                                        com.blife_os.bisto.core.CellType.IMAGE
+                                                }?.value
+                                                ?: referenceImage(
+                                                    typedCells.getOrNull(columnIndex),
+                                                    referenceTargets
+                                                ),
+                                            onTap = {
+                                                if (column.effectiveType ==
+                                                    com.blife_os.bisto.core.CellType.BOOLEAN ||
+                                                    column.effectiveType ==
+                                                        com.blife_os.bisto.core.CellType.CHECKBOX
+                                                ) {
+                                                    val now = typedCells
+                                                        .getOrNull(columnIndex)?.value == "true"
+                                                    viewModel.setCell(
+                                                        row.id, columnIndex, (!now).toString()
+                                                    )
+                                                } else if (!column.computed) {
+                                                    typedCellTarget = row.id to columnIndex
+                                                }
+                                            }
+                                        )
+                                    column.kind == ColumnKind.PERCENT -> ComputedCell(
                                         text = SheetMath.formatPercent(percent),
                                         width = width,
                                         color = SheetMath.band(percent, bands)
@@ -413,7 +765,7 @@ fun SheetEditorScreen(
                                             ?: skinInk,
                                         line = Color(skin.line)
                                     )
-                                    ColumnKind.SHARE -> ComputedCell(
+                                    column.kind == ColumnKind.SHARE -> ComputedCell(
                                         text = SheetMath.formatPercent(share),
                                         width = width,
                                         color = skinInk,
@@ -424,13 +776,22 @@ fun SheetEditorScreen(
                                         width = width,
                                         numeric = column.kind == ColumnKind.NUMBER ||
                                             column.rule == com.blife_os.bisto.core.ColumnRule.NUMBER,
-                                        ink = skinInk,
+                                        ink = cellStyle?.textColor?.let { ruleColor(it) } ?: skinInk,
                                         line = Color(skin.line),
-                                        word = SheetMath.wordFor(
-                                            SheetMath.parseNumber(cells.getOrNull(columnIndex)),
-                                            column.wordRule
-                                        ),
-                                        onValueChange = { value -> viewModel.setCell(row.id, columnIndex, value) }
+                                        word = cellStyle?.word?.ifBlank { null }
+                                            ?: SheetMath.wordFor(
+                                                SheetMath.parseNumber(cells.getOrNull(columnIndex)),
+                                                column.wordRule
+                                            ),
+                                        onValueChange = { value ->
+                                        if (!viewModel.setCell(row.id, columnIndex, value)) {
+                                            scope.launch {
+                                                snackbarHost.showSnackbar(
+                                                    exportContext.getString(R.string.sheet_restrict_refused)
+                                                )
+                                            }
+                                        }
+                                    }
                                     )
                                 }
                             }
@@ -448,7 +809,11 @@ fun SheetEditorScreen(
                                 if (steps != 0) {
                                     val to = (from + steps).coerceIn(0, shown.lastIndex)
                                     if (to != from) {
-                                        viewModel.moveRow(from, to)
+                                        val fromFull = rows.indexOfFirst { it.id == shown[from].id }
+                                        val toFull = rows.indexOfFirst { it.id == shown[to].id }
+                                        if (fromFull >= 0 && toFull >= 0) {
+                                            viewModel.moveRow(fromFull, toFull)
+                                        }
                                         dragRow = to
                                     }
                                     dragAccum = 0f
@@ -462,6 +827,7 @@ fun SheetEditorScreen(
                                 }
                             },
                             onDragEnd = { dragRow = null; dragAccum = 0f },
+                            onRelated = { rowRelatedStableId = row.stableId },
                             onDelete = {
                                 val number = index + 1
                                 viewModel.deleteRow(row.id)
@@ -490,9 +856,15 @@ fun SheetEditorScreen(
                         ) {
                             Spacer(Modifier.width(ROW_NUMBER_WIDTH))
                             Row(modifier = Modifier.weight(1f).horizontalScroll(hScroll)) {
-                                columns.forEachIndexed { columnIndex, column ->
+                                visibleIndices.forEach { columnIndex ->
+                                    val column = columns[columnIndex]
                                     val width = widthFor(column)
-                                    val value = when (column.kind) {
+                                    val value = (com.blife_os.bisto.core.SheetCompute.footer(
+                                        columns,
+                                        rows.map { SheetCodec.decodeCells(it.cellsJson) },
+                                        columnIndex
+                                    ) as? com.blife_os.bisto.core.Formula.Result.Value)?.value
+                                        ?: when (column.kind) {
                                         ColumnKind.FORMULA -> SheetMath.formula(
                                             column.formula.map { index ->
                                                 columns.getOrNull(index)?.let { source ->
@@ -539,6 +911,38 @@ fun SheetEditorScreen(
                         }
                     }
                 }
+                val specials = com.blife_os.bisto.core.SpecialRows.decode(current.specialRowsJson)
+                if (specials.isNotEmpty()) {
+                    item {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(skin.computedGround))
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            val table = rows.map { row -> SheetCodec.decodeStrings(row.cellsJson) }
+                            specials.forEach { special ->
+                                val value = com.blife_os.bisto.core.SpecialRows.value(
+                                    special, table, columns
+                                )
+                                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                                    Text(
+                                        text = com.blife_os.bisto.core.SpecialRows.label(special),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = skinInk,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = value.ifBlank { "–" },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = skinInk
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 item {
                     AddRowBar(onClick = viewModel::addRow)
                 }
@@ -573,6 +977,7 @@ fun SheetEditorScreen(
                     }
                 }
             }
+            }
         }
     }
 
@@ -591,15 +996,166 @@ fun SheetEditorScreen(
             groups = groups,
             onGroup = viewModel::setGroup,
             onDelete = { settingsOpen = false; viewModel.deleteSheet(onDone = onBack) },
-            onSaveAsModel = { name, done -> viewModel.saveAsModel(name, done) },
+            onSaveAsModel = { name, overwriteId, done ->
+                viewModel.saveAsModel(name, overwriteId, done)
+            },
+            savedModels = savedModels,
+            onUpdatePreview = { model -> viewModel.updatePreview(model) },
+            onApplyUpdate = { model -> viewModel.applyUpdateFromModel(model) },
+            onSpecialRows = { specials -> viewModel.setSpecialRows(specials) },
             savedThemes = savedThemes,
             onTheme = { theme -> viewModel.setTheme(theme) },
             onSaveTheme = { theme -> viewModel.saveThemeAs(theme) },
             onDeleteTheme = { name -> viewModel.deleteTheme(name) },
             onExport = { kind ->
-                exporting = kind
-                val name = current?.title?.ifBlank { "sheet" } ?: "sheet"
-                saveFile.launch(if (kind == com.blife_os.bisto.core.SheetExchange.Kind.CSV) "$name.csv" else "$name.bcsv")
+                scope.launch {
+                    val payload = kotlinx.coroutines.withContext(
+                        kotlinx.coroutines.Dispatchers.IO
+                    ) { exportPayload() }
+                    pendingPayload = payload
+                    val warnings = com.blife_os.bisto.core.SheetExchange
+                        .exportWarnings(payload, kind)
+                    pendingWarnings = warnings
+                    if (warnings.isEmpty()) {
+                        exporting = kind
+                        val name = current.title.ifBlank { "sheet" }
+                        saveFile.launch(
+                            if (kind == com.blife_os.bisto.core.SheetExchange.Kind.CSV) {
+                                "$name.csv"
+                            } else {
+                                "$name.bcsv"
+                            }
+                        )
+                    } else {
+                        exportWarning = kind
+                    }
+                }
+            }
+        )
+    }
+
+    editingView?.let { def ->
+        SheetViewConfigDialog(
+            initial = def,
+            columns = columns,
+            onSave = { saved ->
+                viewModel.saveView(saved) { newId ->
+                    activeViewId = newId
+                    editingView = null
+                }
+            },
+            onDelete = def.id.toLongOrNull()?.let { viewId ->
+                {
+                    viewModel.deleteView(viewId)
+                    if (activeViewId == viewId) activeViewId = null
+                    editingView = null
+                }
+            },
+            onDismiss = { editingView = null }
+        )
+    }
+    if (rulesOpen && current != null) {
+        SheetRulesDialog(
+            rules = rules,
+            columns = columns,
+            onChange = { viewModel.setRules(it) },
+            onDismiss = { rulesOpen = false }
+        )
+    }
+    typedCellTarget?.let { (rowId, columnIndex) ->
+        val row = rows.firstOrNull { it.id == rowId }
+        val column = columns.getOrNull(columnIndex)
+        if (row != null && column != null) {
+            TypedCellDialog(
+                column = column,
+                cell = SheetCodec.decodeCells(row.cellsJson)
+                    .getOrNull(columnIndex)
+                    ?: com.blife_os.bisto.core.TypedCell.text(""),
+                people = people,
+                onSave = { value, label, mode, kind, snapshotAt, image ->
+                    val parsed = com.blife_os.bisto.core.SheetTypes
+                        .parse(column, value, label, mode, kind, snapshotAt, image)
+                    when (parsed) {
+                        is com.blife_os.bisto.core.SheetTypes.Parsed.Ok ->
+                            viewModel.setTypedCell(rowId, columnIndex, parsed.cell)
+                        is com.blife_os.bisto.core.SheetTypes.Parsed.Refused -> false
+                    }
+                },
+                onDismiss = { typedCellTarget = null }
+            )
+        } else {
+            typedCellTarget = null
+        }
+    }
+    if (relatedOpen && current != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { relatedOpen = false },
+            title = { Text(stringResource(R.string.idea_related)) },
+            text = {
+                com.blife_os.bisto.ui.components.RelatedItemsSection(
+                    ref = com.blife_os.bisto.core.EntityRef(
+                        com.blife_os.bisto.core.EntityKind.SHEET, current.stableId
+                    ),
+                    onOpen = onOpenRelated?.let { open ->
+                        { ref -> relatedOpen = false; open(ref) }
+                    }
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { relatedOpen = false }
+                ) { Text(stringResource(R.string.common_done)) }
+            }
+        )
+    }
+    rowRelatedStableId?.let { stableId ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { rowRelatedStableId = null },
+            title = { Text(stringResource(R.string.idea_related)) },
+            text = {
+                com.blife_os.bisto.ui.components.RelatedItemsSection(
+                    ref = com.blife_os.bisto.core.EntityRef(
+                        com.blife_os.bisto.core.EntityKind.SHEET_ROW, stableId
+                    ),
+                    onOpen = onOpenRelated?.let { open ->
+                        { ref -> rowRelatedStableId = null; open(ref) }
+                    }
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { rowRelatedStableId = null }
+                ) { Text(stringResource(R.string.common_done)) }
+            }
+        )
+    }
+    exportWarning?.let { kind ->
+        AlertDialog(
+            onDismissRequest = { exportWarning = null },
+            title = { Text(stringResource(R.string.sheet_export_warning_title)) },
+            text = {
+                Column {
+                    pendingWarnings.forEach { warning -> Text("• " + warning) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    exporting = kind
+                    exportWarning = null
+                    val name = current?.title?.ifBlank { "sheet" } ?: "sheet"
+                    saveFile.launch(
+                        if (kind == com.blife_os.bisto.core.SheetExchange.Kind.CSV) {
+                            "$name.csv"
+                        } else {
+                            "$name.bcsv"
+                        }
+                    )
+                }) { Text(stringResource(R.string.sheet_export)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { exportWarning = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
             }
         )
     }
@@ -611,8 +1167,14 @@ fun SheetEditorScreen(
         if (column != null) {
             ColumnSettingsDialog(
                 column = column,
+                columns = columns,
                 columnCount = columns.size,
                 onSave = { updated -> viewModel.setColumn(renaming, updated); renamingColumn = null },
+                onDelete = if (columns.size > 1) {
+                    { viewModel.deleteColumn(renaming); renamingColumn = null }
+                } else {
+                    null
+                },
                 onDismiss = { renamingColumn = null }
             )
         } else {
@@ -628,10 +1190,13 @@ fun SheetEditorScreen(
 @Composable
 private fun ColumnSettingsDialog(
     column: SheetColumn,
+    columns: List<SheetColumn> = emptyList(),
     columnCount: Int,
     onSave: (SheetColumn) -> Unit,
+    onDelete: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
+    var confirmingDelete by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf(column.name) }
     var kind by remember { mutableStateOf(column.kind) }
     var rule by remember { mutableStateOf(column.rule) }
@@ -640,6 +1205,12 @@ private fun ColumnSettingsDialog(
     var op by remember { mutableStateOf(column.formulaOp) }
     var wordMin by remember { mutableStateOf(column.wordRule?.min?.let { SheetMath.formatNumber(it) } ?: "") }
     var word by remember { mutableStateOf(column.wordRule?.word.orEmpty()) }
+    var cellType by remember { mutableStateOf(column.effectiveType) }
+    var formulaExpr by remember {
+        mutableStateOf(
+            com.blife_os.bisto.core.Formula.toDisplay(column.formulaExpr, columns)
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -666,6 +1237,51 @@ private fun ColumnSettingsDialog(
                             label = { Text(stringResource(label)) }
                         )
                     }
+                }
+                Spacer(Modifier.size(10.dp))
+                Text(stringResource(R.string.sheet_column_type), style = MaterialTheme.typography.titleSmall)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    com.blife_os.bisto.core.CellType.entries
+                        .filter { it != com.blife_os.bisto.core.CellType.FILE }
+                        .forEach { option ->
+                            FilterChip(
+                                selected = cellType == option,
+                                onClick = { cellType = option },
+                                label = { Text(cellTypeLabel(option)) }
+                            )
+                        }
+                }
+                if (cellType == com.blife_os.bisto.core.CellType.FORMULA) {
+                    OutlinedTextField(
+                        value = formulaExpr,
+                        onValueChange = { formulaExpr = it },
+                        label = { Text(stringResource(R.string.sheet_column_formula_expr)) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    val issue = com.blife_os.bisto.core.Formula.checkColumns(formulaExpr, columns)
+                    if (issue is com.blife_os.bisto.core.Formula.Check.Problem &&
+                        formulaExpr.isNotBlank()
+                    ) {
+                        Text(
+                            text = issue.reason.name + " " + issue.detail,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+                if (cellType == com.blife_os.bisto.core.CellType.SELECT ||
+                    cellType == com.blife_os.bisto.core.CellType.MULTI_SELECT ||
+                    cellType == com.blife_os.bisto.core.CellType.STATUS
+                ) {
+                    OutlinedTextField(
+                        value = choices,
+                        onValueChange = { choices = it },
+                        label = { Text(stringResource(R.string.sheet_column_choices)) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
                 Spacer(Modifier.size(10.dp))
                 Text(stringResource(R.string.sheet_column_rule), style = MaterialTheme.typography.titleSmall)
@@ -733,6 +1349,28 @@ private fun ColumnSettingsDialog(
                         modifier = Modifier.weight(1f)
                     )
                 }
+                if (onDelete != null) {
+                    Spacer(Modifier.size(12.dp))
+                    if (confirmingDelete) {
+                        Text(
+                            text = stringResource(R.string.sheet_column_delete_body, column.name),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        TextButton(onClick = onDelete) {
+                            Text(
+                                stringResource(R.string.sheet_column_delete),
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    } else {
+                        TextButton(onClick = { confirmingDelete = true }) {
+                            Text(
+                                stringResource(R.string.sheet_column_delete),
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
@@ -746,7 +1384,18 @@ private fun ColumnSettingsDialog(
                         choices = choices.split(",").map { it.trim() }.filter { it.isNotEmpty() },
                         formula = formula,
                         formulaOp = op,
-                        wordRule = if (min != null && word.isNotBlank()) com.blife_os.bisto.core.WordRule(min, word) else null
+                        wordRule = if (min != null && word.isNotBlank()) com.blife_os.bisto.core.WordRule(min, word) else null,
+                        unknownKind = if (kind == column.kind) column.unknownKind else "",
+                        unknownRule = if (rule == column.rule) column.unknownRule else "",
+                        unknownOp = if (op == column.formulaOp) column.unknownOp else "",
+                        type = cellType,
+                        unknownType = if (cellType == column.effectiveType) {
+                            column.unknownType
+                        } else {
+                            ""
+                        },
+                        formulaExpr = com.blife_os.bisto.core.Formula
+                            .toStored(formulaExpr, columns)
                     )
                 )
             }) { Text(stringResource(R.string.common_save)) }
@@ -963,7 +1612,8 @@ private fun RowHandle(
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onRelated: () -> Unit = {}
 ) {
     Row(
         modifier = Modifier.width(ROW_ACTION_WIDTH),
@@ -972,7 +1622,11 @@ private fun RowHandle(
     ) {
         if (revealed) {
             // A double tap is what shows the delete, so a slip while dragging cannot wipe a row.
-            IconButton(onClick = onDelete) {
+            val deleteLabel = stringResource(R.string.a11y_delete_row)
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.semantics { contentDescription = deleteLabel }
+            ) {
                 Text(
                     text = "\u2715",
                     style = MaterialTheme.typography.titleSmall,
@@ -980,12 +1634,18 @@ private fun RowHandle(
                 )
             }
         } else {
+            val handleLabel = stringResource(R.string.a11y_row_handle)
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
                     .width(ROW_ACTION_WIDTH)
+                    .semantics { contentDescription = handleLabel }
                     .pointerInput(Unit) {
-                        detectTapGestures(onDoubleTap = { onReveal() })
+                        detectTapGestures(
+                            onDoubleTap = { onReveal() },
+                            // Long-press the handle: this row's Related Items.
+                            onLongPress = { onRelated() }
+                        )
                     }
                     .pointerInput(Unit) {
                         detectDragGestures(
@@ -1054,7 +1714,11 @@ private fun SheetSettingsDialog(
     groups: List<com.blife_os.bisto.data.entity.SheetGroupEntity>,
     onGroup: (Long) -> Unit,
     onDelete: () -> Unit,
-    onSaveAsModel: (String, (com.blife_os.bisto.core.SheetModels.SaveResult) -> Unit) -> Unit,
+    onSaveAsModel: (String, Long?, (com.blife_os.bisto.core.SheetModels.SaveResult) -> Unit) -> Unit,
+    savedModels: List<com.blife_os.bisto.core.SheetModel> = emptyList(),
+    onUpdatePreview: (com.blife_os.bisto.core.SheetModel) -> List<com.blife_os.bisto.core.SheetConfigChange> = { emptyList() },
+    onApplyUpdate: (com.blife_os.bisto.core.SheetModel) -> Unit = {},
+    onSpecialRows: (List<com.blife_os.bisto.core.SpecialRow>) -> Unit = {},
     onExport: (com.blife_os.bisto.core.SheetExchange.Kind) -> Unit,
     savedThemes: List<com.blife_os.bisto.core.SheetTheme> = emptyList(),
     onTheme: (com.blife_os.bisto.core.SheetTheme) -> Unit = {},
@@ -1066,6 +1730,7 @@ private fun SheetSettingsDialog(
     var naming by remember { mutableStateOf(false) }
     var modelName by remember { mutableStateOf("") }
     var modelAnswer by remember { mutableStateOf<com.blife_os.bisto.core.SheetModels.SaveResult?>(null) }
+    var confirmingUpdate by remember { mutableStateOf<com.blife_os.bisto.core.SheetModel?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1079,7 +1744,11 @@ private fun SheetSettingsDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.size(10.dp))
+                Spacer(Modifier.size(12.dp))
+                Text(
+                    text = stringResource(R.string.sheet_section_appearance),
+                    style = MaterialTheme.typography.titleMedium
+                )
                 Text(
                     text = stringResource(R.string.sheet_theme_title),
                     style = MaterialTheme.typography.labelLarge
@@ -1124,7 +1793,12 @@ private fun SheetSettingsDialog(
                         }
                     }
                 }
-                if (sheet.type == SheetType.EXAMES) {
+                Spacer(Modifier.size(12.dp))
+                Text(
+                    text = stringResource(R.string.sheet_section_data),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                if (sheet.type == SheetType.EXAMES || sheet.type == SheetType.WEIGHTED) {
                     Spacer(Modifier.size(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -1149,7 +1823,24 @@ private fun SheetSettingsDialog(
                         style = MaterialTheme.typography.labelMedium
                     )
                     BandEditor(bands = bands, onBands = onBands)
+                } else if (columns.any { it.kind == ColumnKind.PERCENT }) {
+                    Spacer(Modifier.size(10.dp))
+                    Text(
+                        text = stringResource(R.string.sheet_band_settings),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    BandEditor(bands = bands, onBands = onBands)
                 }
+                Spacer(Modifier.size(12.dp))
+                Text(
+                    text = stringResource(R.string.sheet_special_rows),
+                    style = MaterialTheme.typography.titleSmall
+                )
+                SpecialRowsEditor(
+                    specials = com.blife_os.bisto.core.SpecialRows.decode(sheet.specialRowsJson),
+                    columns = columns,
+                    onChange = onSpecialRows
+                )
                 Spacer(Modifier.size(12.dp))
                 Text(
                     text = stringResource(R.string.sheet_group_move),
@@ -1180,6 +1871,10 @@ private fun SheetSettingsDialog(
                 TintPicker(tint = sheet.tint, onTint = onTint)
                 Spacer(Modifier.size(12.dp))
                 Text(
+                    text = stringResource(R.string.sheet_section_exchange),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
                     text = stringResource(R.string.sheet_export),
                     style = MaterialTheme.typography.titleSmall
                 )
@@ -1198,6 +1893,30 @@ private fun SheetSettingsDialog(
                 }
                 Spacer(Modifier.size(12.dp))
                 Text(
+                    text = stringResource(R.string.sheet_section_model),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                val sourceModel = savedModels.firstOrNull { it.id == sheet.sourceModelId }
+                if (sourceModel != null) {
+                    Text(
+                        text = stringResource(R.string.sheet_source_model, sourceModel.name),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val changes = onUpdatePreview(sourceModel)
+                    if (changes.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.sheet_update_none),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        TextButton(onClick = { confirmingUpdate = sourceModel }) {
+                            Text(stringResource(R.string.sheet_update_from_model))
+                        }
+                    }
+                }
+                Text(
                     text = stringResource(R.string.sheet_make_model),
                     style = MaterialTheme.typography.titleSmall
                 )
@@ -1214,6 +1933,8 @@ private fun SheetSettingsDialog(
                         text = when (answer) {
                             is com.blife_os.bisto.core.SheetModels.SaveResult.Saved ->
                                 stringResource(R.string.sheet_model_saved)
+                            is com.blife_os.bisto.core.SheetModels.SaveResult.NeedsOverwrite ->
+                                stringResource(R.string.sheet_model_overwrite_body)
                             is com.blife_os.bisto.core.SheetModels.SaveResult.Refused -> stringResource(
                                 when (answer.reason) {
                                     com.blife_os.bisto.core.SheetModels.Refusal.EMPTY -> R.string.sheet_model_refused_empty
@@ -1221,6 +1942,8 @@ private fun SheetSettingsDialog(
                                     com.blife_os.bisto.core.SheetModels.Refusal.DUPLICATE -> R.string.sheet_model_refused_duplicate
                                     com.blife_os.bisto.core.SheetModels.Refusal.EMPTY_SHEET -> R.string.sheet_model_refused_empty_sheet
                                     com.blife_os.bisto.core.SheetModels.Refusal.SAME_SHAPE -> R.string.sheet_model_refused_same_shape
+                                    com.blife_os.bisto.core.SheetModels.Refusal.NO_COLUMNS -> R.string.model_no_columns
+                                    com.blife_os.bisto.core.SheetModels.Refusal.TOO_MANY_COLUMNS -> R.string.model_too_many_columns
                                 }
                             )
                         },
@@ -1276,6 +1999,8 @@ private fun SheetSettingsDialog(
                             text = when (answer) {
                                 is com.blife_os.bisto.core.SheetModels.SaveResult.Saved ->
                                     stringResource(R.string.sheet_model_saved)
+                                is com.blife_os.bisto.core.SheetModels.SaveResult.NeedsOverwrite ->
+                                    stringResource(R.string.sheet_model_overwrite_body)
                                 is com.blife_os.bisto.core.SheetModels.SaveResult.Refused -> stringResource(
                                     when (answer.reason) {
                                         com.blife_os.bisto.core.SheetModels.Refusal.EMPTY -> R.string.sheet_model_refused_empty
@@ -1283,6 +2008,8 @@ private fun SheetSettingsDialog(
                                         com.blife_os.bisto.core.SheetModels.Refusal.DUPLICATE -> R.string.sheet_model_refused_duplicate
                                         com.blife_os.bisto.core.SheetModels.Refusal.EMPTY_SHEET -> R.string.sheet_model_refused_empty_sheet
                                         com.blife_os.bisto.core.SheetModels.Refusal.SAME_SHAPE -> R.string.sheet_model_refused_same_shape
+                                    com.blife_os.bisto.core.SheetModels.Refusal.NO_COLUMNS -> R.string.model_no_columns
+                                    com.blife_os.bisto.core.SheetModels.Refusal.TOO_MANY_COLUMNS -> R.string.model_too_many_columns
                                     }
                                 )
                             },
@@ -1294,12 +2021,53 @@ private fun SheetSettingsDialog(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { onSaveAsModel(modelName) { answer -> modelAnswer = answer } }) {
-                    Text(stringResource(R.string.common_save))
+                val pending = modelAnswer as? com.blife_os.bisto.core.SheetModels.SaveResult.NeedsOverwrite
+                TextButton(onClick = {
+                    onSaveAsModel(modelName, pending?.existingId) { answer ->
+                        modelAnswer = answer
+                        if (answer is com.blife_os.bisto.core.SheetModels.SaveResult.Saved) naming = false
+                    }
+                }) {
+                    Text(
+                        stringResource(
+                            if (pending != null) R.string.sheet_model_overwrite
+                            else R.string.common_save
+                        )
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { naming = false }) { Text(stringResource(R.string.common_cancel)) }
+            }
+        )
+    }
+
+    confirmingUpdate?.let { model ->
+        val changes = onUpdatePreview(model)
+        AlertDialog(
+            onDismissRequest = { confirmingUpdate = null },
+            title = { Text(stringResource(R.string.sheet_update_from_model)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.sheet_update_from_model_body, model.name))
+                    changes.forEach { change ->
+                        Text(
+                            text = "• " + change.name.lowercase().replace('_', ' '),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onApplyUpdate(model)
+                    confirmingUpdate = null
+                }) { Text(stringResource(R.string.sheet_update_apply)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingUpdate = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
             }
         )
     }
@@ -1381,7 +2149,7 @@ private fun TintPicker(tint: String, onTint: (String) -> Unit) {
 }
 
 @Composable
-private fun BandEditor(bands: List<ColorBand>, onBands: (List<ColorBand>) -> Unit) {
+internal fun BandEditor(bands: List<ColorBand>, onBands: (List<ColorBand>) -> Unit) {
     Column {
         bands.sortedByDescending { it.minPercent }.forEachIndexed { index, band ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {

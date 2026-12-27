@@ -1,5 +1,6 @@
 package com.blife_os.bisto.data.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -12,7 +13,7 @@ import androidx.room.PrimaryKey
  * touching its neighbours. Every appearance field is nullable, and null means "inherit the
  * document's default", so a page only stores what he actually changed.
  */
-@Entity(tableName = "note_pages", indices = [Index("ownerId"), Index(value = ["ownerId", "position"])])
+@Entity(tableName = "note_pages", indices = [Index("ownerId"), Index(value = ["ownerId", "position"]), Index(value = ["stableId"], unique = true)])
 data class NotePageEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     /** The note or idea this page belongs to. */
@@ -27,7 +28,9 @@ data class NotePageEntity(
     val background: String? = null,
     val ink: String? = null,
     val fontSp: Float? = null,
-    val font: String? = null
+    val font: String? = null,
+    /** Stable UUID identity (Phase 7): survives rename/export/import; Long id stays internal. */
+    @ColumnInfo(defaultValue = "''") val stableId: String = com.blife_os.bisto.core.StableIds.newId()
 ) {
     companion object {
         const val OWNER_NOTE = "note"

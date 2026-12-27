@@ -53,15 +53,22 @@ import com.blife_os.bisto.core.SheetType
 fun ModelEditorScreen(
     start: SheetModel,
     savedThemes: List<SheetTheme> = emptyList(),
-    onSave: (SheetModel) -> Unit,
+    onSave: (SheetModel, (com.blife_os.bisto.core.SheetModels.SaveResult) -> Unit) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var name by remember(start.id) { mutableStateOf(start.name) }
     var description by remember(start.id) { mutableStateOf(start.description) }
-    var columns by remember(start.id) { mutableStateOf(start.columns) }
+    var columns by remember(start.id) {
+        mutableStateOf(com.blife_os.bisto.core.SheetCodec.ensureIds(start.columns))
+    }
+    var rules by remember(start.id) { mutableStateOf(start.rules) }
+    var rulesOpen by remember { mutableStateOf(false) }
     var specials by remember(start.id) { mutableStateOf(start.specialRows) }
     var theme by remember(start.id) { mutableStateOf(start.theme) }
+    var type by remember(start.id) { mutableStateOf(start.type) }
+    var restrict by remember(start.id) { mutableStateOf(start.restrictScores) }
+    var bands by remember(start.id) { mutableStateOf(start.bands) }
     var answer by remember { mutableStateOf<String?>(null) }
     var helpOpen by remember { mutableStateOf(false) }
     // Preview data lives here and nowhere else: it is never saved, and leaving the screen loses it.
@@ -79,19 +86,48 @@ fun ModelEditorScreen(
             onBack = onBack,
             extraActions = {
                 TextButton(onClick = {
-                if (name.isBlank()) {
-                    answer = "the model needs a name"
-                    return@TextButton
-                }
                 onSave(
                     start.copy(
                         name = name.trim(),
                         description = description.trim(),
+                        type = type,
                         columns = columns,
-                        specialRows = specials,
-                        theme = theme
+                        bands = bands,
+                        restrictScores = restrict,
+                        specialRows = specials.map { special ->
+                            special.copy(
+                                expression = com.blife_os.bisto.core.Formula
+                                    .toStored(special.expression, columns),
+                                formula = com.blife_os.bisto.core.Formula
+                                    .toStored(special.formula, columns),
+                                columnIds = special.columns.mapNotNull {
+                                    columns.getOrNull(it)?.id
+                                }
+                            )
+                        },
+                        theme = theme,
+                        rules = rules
                     )
-                )
+                ) { result ->
+                    answer = when (result) {
+                        is com.blife_os.bisto.core.SheetModels.SaveResult.Saved -> null
+                        is com.blife_os.bisto.core.SheetModels.SaveResult.NeedsOverwrite ->
+                            "a saved model already has that name"
+                        is com.blife_os.bisto.core.SheetModels.SaveResult.Refused -> when (result.reason) {
+                            com.blife_os.bisto.core.SheetModels.Refusal.EMPTY -> "the model needs a name"
+                            com.blife_os.bisto.core.SheetModels.Refusal.TOO_LONG -> "that name is too long"
+                            com.blife_os.bisto.core.SheetModels.Refusal.DUPLICATE ->
+                                "another model already has that name"
+                            com.blife_os.bisto.core.SheetModels.Refusal.NO_COLUMNS,
+                            com.blife_os.bisto.core.SheetModels.Refusal.EMPTY_SHEET ->
+                                "a model needs at least one column"
+                            com.blife_os.bisto.core.SheetModels.Refusal.TOO_MANY_COLUMNS ->
+                                "a model can hold at most 20 columns"
+                            com.blife_os.bisto.core.SheetModels.Refusal.SAME_SHAPE ->
+                                "an identical model already exists"
+                        }
+                    }
+                }
                 }) { Text(stringResource(R.string.common_save)) }
             }
         )
@@ -112,6 +148,32 @@ fun ModelEditorScreen(
             label = { Text(stringResource(R.string.model_description)) },
             modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
         )
+
+        HorizontalDivider(Modifier.padding(vertical = 10.dp))
+
+        Text(stringResource(R.string.model_type), style = MaterialTheme.typography.titleSmall)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            SheetType.entries.forEach { option ->
+                FilterChip(
+                    selected = type == option,
+                    onClick = { type = option },
+                    label = { Text(option.name.lowercase()) }
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.sheet_restrict_title),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f)
+            )
+            androidx.compose.material3.Switch(checked = restrict, onCheckedChange = { restrict = it })
+        }
+        Text(stringResource(R.string.sheet_band_settings), style = MaterialTheme.typography.titleSmall)
+        BandEditor(bands = bands, onBands = { bands = it })
 
         HorizontalDivider(Modifier.padding(vertical = 10.dp))
 
@@ -136,11 +198,28 @@ fun ModelEditorScreen(
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
+                    TextButton(
+                        enabled = index > 0,
+                        onClick = {
+                            val (moved, movedSpecials) = com.blife_os.bisto.core.SheetModelOps
+                                .moveColumnRefs(columns, specials, index, index - 1)
+                            columns = moved; specials = movedSpecials
+                        }
+                    ) { Text("↑") }
+                    TextButton(
+                        enabled = index < columns.lastIndex,
+                        onClick = {
+                            val (moved, movedSpecials) = com.blife_os.bisto.core.SheetModelOps
+                                .moveColumnRefs(columns, specials, index, index + 1)
+                            columns = moved; specials = movedSpecials
+                        }
+                    ) { Text("↓") }
                     TextButton(onClick = {
-                        columns = columns.filterIndexed { at, _ -> at != index }
-                        // A special row that pointed at a column that is gone loses that column.
-                        specials = specials.map { row ->
-                            row.copy(columns = row.columns.filter { it != index }.map { if (it > index) it - 1 else it })
+                        val deleted = com.blife_os.bisto.core.SheetModelOps.deleteColumn(
+                            columns, emptyList(), specials, index
+                        )
+                        if (deleted != null) {
+                            columns = deleted.first; specials = deleted.third
                         }
                     }) { Text("\u2715", color = MaterialTheme.colorScheme.error) }
                 }
@@ -152,7 +231,7 @@ fun ModelEditorScreen(
                         FilterChip(
                             selected = column.kind == kind,
                             onClick = {
-                                columns = columns.toMutableList().also { it[index] = column.copy(kind = kind) }
+                                columns = columns.toMutableList().also { it[index] = column.copy(kind = kind, unknownKind = "") }
                             },
                             label = { Text(kind.name.lowercase()) }
                         )
@@ -166,11 +245,107 @@ fun ModelEditorScreen(
                         FilterChip(
                             selected = column.rule == rule,
                             onClick = {
-                                columns = columns.toMutableList().also { it[index] = column.copy(rule = rule) }
+                                columns = columns.toMutableList().also {
+                                    it[index] = column.copy(rule = rule, unknownRule = "")
+                                }
                             },
                             label = { Text(rule.name.lowercase()) }
                         )
                     }
+                }
+                if (column.rule == ColumnRule.CHOICES) {
+                    OutlinedTextField(
+                        value = column.choices.joinToString(", "),
+                        onValueChange = { typed ->
+                            columns = columns.toMutableList().also {
+                                it[index] = column.copy(
+                                    choices = typed.split(",").map { part -> part.trim() }
+                                        .filter { part -> part.isNotEmpty() }
+                                )
+                            }
+                        },
+                        label = { Text(stringResource(R.string.sheet_column_choices)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (column.kind == ColumnKind.FORMULA) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        com.blife_os.bisto.core.FormulaOp.entries.forEach { op ->
+                            FilterChip(
+                                selected = column.formulaOp == op,
+                                onClick = {
+                                    columns = columns.toMutableList().also {
+                                        it[index] = column.copy(formulaOp = op, unknownOp = "")
+                                    }
+                                },
+                                label = { Text(op.name.lowercase()) }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        columns.forEachIndexed { sourceIndex, source ->
+                            if (sourceIndex != index) {
+                                FilterChip(
+                                    selected = sourceIndex in column.formula,
+                                    onClick = {
+                                        val next = if (sourceIndex in column.formula) {
+                                            column.formula - sourceIndex
+                                        } else {
+                                            column.formula + sourceIndex
+                                        }
+                                        columns = columns.toMutableList().also {
+                                            it[index] = column.copy(formula = next.sorted())
+                                        }
+                                    },
+                                    label = { Text(source.name.ifBlank { "#" + (sourceIndex + 1) }) }
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = column.wordRule?.min?.toString().orEmpty(),
+                        onValueChange = { typed ->
+                            val min = typed.toDoubleOrNull()
+                            columns = columns.toMutableList().also {
+                                it[index] = column.copy(
+                                    wordRule = if (min != null && column.wordRule?.word.orEmpty().isNotBlank()) {
+                                        com.blife_os.bisto.core.WordRule(min, column.wordRule!!.word)
+                                    } else if (min != null) {
+                                        com.blife_os.bisto.core.WordRule(min, "")
+                                    } else {
+                                        null
+                                    }
+                                )
+                            }
+                        },
+                        label = { Text(stringResource(R.string.model_word_rule)) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = column.wordRule?.word.orEmpty(),
+                        onValueChange = { typed ->
+                            columns = columns.toMutableList().also {
+                                it[index] = column.copy(
+                                    wordRule = if (typed.isBlank()) null else com.blife_os.bisto.core.WordRule(
+                                        column.wordRule?.min ?: 0.0, typed
+                                    )
+                                )
+                            }
+                        },
+                        label = { Text(stringResource(R.string.model_label)) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -196,158 +371,18 @@ fun ModelEditorScreen(
 
         // ---------- special rows ----------
         Text(stringResource(R.string.model_special_rows), style = MaterialTheme.typography.titleSmall)
-        specials.forEachIndexed { index, row ->
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(10.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = SpecialRows.label(row),
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = {
-                        specials = specials.filterIndexed { at, _ -> at != index }
-                    }) { Text("\u2715", color = MaterialTheme.colorScheme.error) }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    SpecialKind.entries.forEach { kind ->
-                        FilterChip(
-                            selected = row.kind == kind,
-                            onClick = {
-                                // A shortcut fills the expression in; it never locks the row. If he
-                                // has already written his own expression it is left alone.
-                                val wasTemplate = row.expression.isBlank() ||
-                                    row.expression == SpecialRows.template(row.kind, row.columns.firstOrNull()?.plus(1) ?: 1)
-                                specials = specials.toMutableList().also {
-                                    it[index] = row.copy(
-                                        kind = kind,
-                                        expression = if (wasTemplate) {
-                                            SpecialRows.template(kind, row.columns.firstOrNull()?.plus(1) ?: 1)
-                                        } else {
-                                            row.expression
-                                        }
-                                    )
-                                }
-                            },
-                            label = { Text(kind.name.lowercase()) }
-                        )
-                    }
-                }
-                Text(
-                    text = stringResource(R.string.model_columns_it_reads),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp)
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    columns.forEachIndexed { columnIndex, column ->
-                        FilterChip(
-                            selected = columnIndex in row.columns,
-                            onClick = {
-                                val next = if (columnIndex in row.columns) row.columns - columnIndex
-                                else row.columns + columnIndex
-                                specials = specials.toMutableList().also {
-                                    it[index] = row.copy(columns = next.sorted())
-                                }
-                            },
-                            label = { Text(column.name.ifBlank { "#" + (columnIndex + 1) }) }
-                        )
-                    }
-                }
-                run {
-                    // Every row shows its expression, whatever shortcut made it: a Sum row is a
-                    // SUM(...) he can open, read and edit, not a hidden operation.
-                    // The caret matters: he writes a formula and then jumps back into the middle of
-                    // it, so the menu has to follow the slash nearest the cursor, not the last one.
-                    var field by remember(index, row.formula, row.expression) {
-                        mutableStateOf(
-                            androidx.compose.ui.text.input.TextFieldValue(
-                                if (row.formula.isNotBlank()) row.formula else row.expression,
-                                androidx.compose.ui.text.TextRange(row.formula.length)
-                            )
-                        )
-                    }
-                    val check = Formula.check(row.formula, columns.map { it.name })
-                    OutlinedTextField(
-                        value = field,
-                        onValueChange = { typed ->
-                            field = typed
-                            specials = specials.toMutableList().also {
-                                it[index] = row.copy(formula = typed.text)
-                            }
-                        },
-                        label = { Text(stringResource(R.string.model_formula)) },
-                        placeholder = { Text("{Column} + 2") },
-                        singleLine = true,
-                        isError = check !is Formula.Check.Ok,
-                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
-                    )
-                    // A slash offers the columns and the functions, narrowed by what is typed
-                    // between it and the caret.
-                    val caret = field.selection.start.coerceIn(0, field.text.length)
-                    val slash = field.text.lastIndexOf('/', (caret - 1).coerceAtLeast(0))
-                    val typed = if (slash >= 0) field.text.substring(slash + 1, caret) else ""
-                    if (slash >= 0 && !typed.contains(' ')) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            com.blife_os.bisto.core.FormulaHelp
-                                .suggestions(typed, columns.map { it.name })
-                                .take(8)
-                                .forEach { suggestion ->
-                                    TextButton(onClick = {
-                                        val edit = com.blife_os.bisto.core.FormulaHelp.replaceSlash(
-                                            field.text,
-                                            caret,
-                                            suggestion
-                                        )
-                                        field = androidx.compose.ui.text.input.TextFieldValue(
-                                            edit.text,
-                                            androidx.compose.ui.text.TextRange(edit.selectionStart)
-                                        )
-                                        specials = specials.toMutableList().also {
-                                            it[index] = row.copy(formula = edit.text, expression = edit.text)
-                                        }
-                                    }) { Text(suggestion) }
-                                }
-                        }
-                    }
-                    if (check is Formula.Check.Problem) {
-                        Text(
-                            text = when (check.reason) {
-                                Formula.Issue.UNKNOWN_COLUMN -> "column " + check.detail + " does not exist"
-                                Formula.Issue.MISSING_BRACKET -> "a bracket is missing"
-                                Formula.Issue.UNKNOWN_FUNCTION -> "there is no function called " + check.detail
-                                Formula.Issue.EMPTY -> "write a formula first"
-                                else -> "this formula cannot be worked out"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            }
+        SpecialRowsEditor(specials = specials, columns = columns, onChange = { specials = it })
+        TextButton(onClick = { rulesOpen = true }) {
+            Text(stringResource(R.string.sheet_rules))
         }
-        TextButton(onClick = {
-            specials = specials + SpecialRow(
-                kind = SpecialKind.SUM,
-                columns = emptyList(),
-                expression = SpecialRows.template(SpecialKind.SUM, 1)
+        if (rulesOpen) {
+            SheetRulesDialog(
+                rules = rules,
+                columns = columns,
+                onChange = { rules = it },
+                onDismiss = { rulesOpen = false }
             )
-        }) { Text(stringResource(R.string.model_add_special)) }
+        }
 
         HorizontalDivider(Modifier.padding(vertical = 10.dp))
 
@@ -406,7 +441,7 @@ fun ModelEditorScreen(
                     }
                 }
                 specials.forEach { row ->
-                    val value = SpecialRows.value(row, table)
+                    val value = SpecialRows.value(row, table, columns)
                     if (value.isNotBlank()) {
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                             Text(

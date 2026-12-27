@@ -1,135 +1,73 @@
 # Blife roadmap
 
-His plan, mapped to what is actually in this package. Phase 0 and Phase 1 are here; everything
-else is listed with what already exists underneath it.
+Where Blife actually stands, and what is deliberately next or not.
+Current: debug **0.47.0** (versionCode 49), release line 0.1/1, Room
+schema **v34** (48 tables, migrations 1→34, no destructive fallback),
+no INTERNET permission. The build-by-build history is in `README.md`;
+the Notes/Ideas/Sheets upgrade record is in
+`docs/notes-ideas-sheets/PLAN.md`.
 
-## Phase 0 — Foundation (done)
+## Done
 
-| Item | State |
+### Foundation and daily life (0.1–0.21)
+
+Kotlin + Compose + Room + Material 3, English/Arabic strings, search,
+themes/accents/gradients. Today/tasks/habits with recurrence, cycles,
+auto-rollover, reminders and daily/weekly review; sleep, expenses with
+budget pots, time tracking, achievements, pomodoro, insights; projects
+and people; roadmap maps; memorization, ranking, debts, important
+cards; encrypted password vault; Connect Bluetooth transfer.
+
+### Notes, Ideas, Sheets upgrade (0.39–0.47, Phases 0–9)
+
+| Phase | State |
 |---|---|
-| Kotlin + Compose + Room + Material 3, Gradle version catalog | in place |
-| minSdk 26, compileSdk 35, targetSdk 35, package `com.blife_os.bisto` | in place |
-| Complete schema for every block, not only the ones in use | 18 tables, `app/schemas/` |
-| Migrations wired, no destructive fallback | `data/Migrations.kt` |
-| Navigation: Today + Blocks, one Activity | `ui/BlifeApp.kt` |
-| Dark theme in one file | `ui/theme/Theme.kt` |
-| Search entry point on the main screens | `ui/search/` |
-| BL logo: vector drawable + adaptive icon | `res/drawable/ic_bl_logo.xml`, `res/mipmap-anydpi-v26/` |
-| All UI text in `strings.xml` | English default, Arabic in `values-ar/` |
+| 0 Audit + baseline | done, `docs/notes-ideas-sheets/AUDIT.md` |
+| 1 Notes editor stabilization | done (0.39.0) |
+| 2 Notes pages/groups/settings/export | done (0.40.0, schema v29) |
+| 3 Ideas on the shared document engine | done (0.41.0, schema v30) |
+| 4 Sheets global vs local models | done (0.42.0, schema v31) |
+| 5 Typed cells, views, conditional rules | done (0.43.0, schema v32) |
+| 6 Native `.bcsv` v3 + hardened CSV | done (0.44.0) |
+| 7 Stable ids, relations, live vs snapshot | done (0.45.0, schema v33) |
+| 8 Bounded local version history | done (0.46.0, schema v34) |
+| 9 Integration + release hardening | done locally (0.47.0); owner's device pass next |
 
-## Phase 1 — Daily planner (done)
+Acceptance per spec item, with evidence and honest partials, is the
+matrix in `docs/notes-ideas-sheets/PLAN.md`. Nothing in this upgrade
+has been device-tested yet; `docs/notes-ideas-sheets/PHONE-TEST.md` is
+the ordered checklist, starting with a backup before installing.
 
-| Item | State |
-|---|---|
-| Tasks: add, complete, edit, delete | done |
-| Title, date, priority, status, notes, checklist | done |
-| Today view: tasks, habits, rolled over | done |
-| Recurrence: daily, weekly | done |
-| Cycle steps and rotating template | model + engine done, editor exposes cycle steps |
-| Auto-rollover with a per-kind decision | `core/RolloverEngine.kt`, tested |
-| "Why not today?" at three rollovers | cancel / pin / split |
-| Reminders with WorkManager and the permission flow | done |
-| Logic separated from Compose and Room | `core/`, 30 unit tests |
+## Next, in sensible order
 
-## Phase 2 — Smart habits (done, 0.3.0)
+1. **Owner device pass** on 0.47.0 (backup first; migration v28→34),
+   then push and watch CI. First CI run regenerates the Room schema
+   identity hashes for 29–34 (placeholders until KSP runs there).
+2. Fix whatever the device pass finds, in small verified slices.
+3. **Sheets version history**, once document history is proven on a
+   device (the storage design in `docs/notes-ideas-sheets/HISTORY.md`
+   extends; do not promise branching/merging).
+4. **Sheet file-attachment cells** (type already reserved in the codec),
+   copied into app storage like image cells.
+5. Tasks/Roadmap deeper integration with the shared relations system
+   (kinds already reserved) when those modules are revisited.
 
-| Item | State |
-|---|---|
-| Habits as their own row, created from the Habits screen | done |
-| Streaks and adherence computed from real history | `core/HabitStreak.kt`, tested |
-| Cycle steps with their own task lists | `cycle_step_tasks` table, schema v2 with a migration |
-| Rotating templates driven by CycleState | done |
-| "Why not today?" for habits = missed, not rolled | `MissedPolicy`, tested |
-| Daily review: done, missed, open, rolled, tomorrow | `core/DailyReview.kt`, tested |
+## Deliberately not built
 
-## Phase 2b — Weekly review
-
-- The same review aggregated over seven days, once the daily one has been used.
-
-## Phase 3 — Capture and notes (done, 0.5.0)
-
-| Item | State |
-|---|---|
-| Capture in the inbox screen: type, send, done | done |
-| Inbox in time order | done |
-| Convert a note into a task or a project | done, the note records what it became |
-| Projects with status and description | done |
-| Markdown notes inside a project | done, with a small renderer (`core/MarkdownLite.kt`, tested) |
-| Search across notes, quick notes, projects | already in the global search from 0.2.0 |
-
-Still missing from this block: the home-screen widget, and converting a note into an idea (the ideas
-screen arrives with Phase 5).
-
-## Phase 4 — Sleep and expenses (done, 0.7.0)
-
-| Item | State |
-|---|---|
-| One tap to sleep, one tap to wake | done |
-| Manual correction of either time | done, with a note field |
-| Seven and thirty day chart | done, drawn with Compose Canvas, no chart library |
-| Average and recent nights | done, `core/SleepStats.kt`, tested |
-| Monthly budget | done |
-| Pots by percentage with allocated / spent / left and a progress bar | done, `core/BudgetMath.kt`, tested to the piastre |
-| Planned versus actual by category | done |
-| Expense entry with amount, category, pot, date | done |
-
-Not done: subscriptions and renewal reminders (still backlog), and a month-over-month comparison.
-
-## Phase 5 — Future and insights (done, 0.8.0)
-
-| Item | State |
-|---|---|
-| Ideas with a status you cycle by tapping | done |
-| Goals cut into milestones with a done count | done |
-| Pomodoro tied to a project, recorded as real time | done, it writes a time entry so it survives a kill |
-| Twelve week heatmap of finished tasks | done, Compose Canvas |
-| Weekly review: done, rolled, tracked, sleep, spend, achievements | done, `core/WeeklyReview.kt`, tested |
-| Export JSON and Markdown | done |
-| Import the JSON back | done, adds rows, never overwrites |
-
-Not done: the home-screen widgets, cross-device sync (both still backlog), and editing an existing
-goal's title.
-
-## Vault (0.4.0, done)
-
-| Item | State |
-|---|---|
-| AES-GCM encryption under an Android Keystore key | done, `core/vault/` + `data/vault/` |
-| Biometric unlock with device credential fallback | done, `ui/vault/VaultUnlock.kt` |
-| Auto-lock: 3 idle minutes, and on leaving the app | done |
-| Clipboard cleared 30 seconds after a copy | done |
-| Password generator with entropy estimate | done, tested |
-| Folders and search inside the vault | done |
-| Encrypted export under its own passphrase | done, PBKDF2 210k + AES-GCM, tested |
-| Screenshot blocking on vault screens | done, `FLAG_SECURE` |
-
-Threat model, stated plainly: this protects the ciphertext in the database and the person holding an
-unlocked phone. It does not defend against a rooted device with the app running, because the Keystore
-will decrypt for that process too.
-
-## Time tracking and achievements (0.6.0, done)
-
-| Item | State |
-|---|---|
-| Start and stop a session | done |
-| The open session lives in the database, so it survives the app being killed | done |
-| Time today, per project for the week, and the last seven days | done, `core/TimeAggregator`, tested |
-| Sessions that cross midnight split between the days | done, tested |
-| The cycle-aware view: which step today is, and whether it repeats | done, `core/CycleToday`, tested |
-| Achievements with title, note, date and an optional project link | done, shown as a timeline |
-
-## His additions, and where they stand
-
-| Addition | State |
-|---|---|
-| Time tracking | done in 0.6.0 |
-| Cycles with a day and repetition | done in Phase 1 (cycle rules, rest steps) |
-| Achievements with notes | done in 0.6.0, with an optional link to the project that earned it |
-| Password vault | done in 0.4.0, see the vault table above |
-
-## Deliberately not built yet
-
-- Widgets (Today and quick capture).
-- Cross-device sync.
+- Online sync, cloud accounts, collaboration; any INTERNET permission.
+- A code editor / code blocks as a Notes feature.
+- Home-screen widgets (Today and quick capture) — still backlog.
 - Subscriptions and renewal reminders, shopping lists.
 - Energy-based planning, which the plan rules out for good.
+- Git-style branching/merging in version history.
+- Rust native components without benchmark evidence (evaluated and
+  rejected for history storage; see HISTORY.md).
+
+## Historical phases (pre-0.22 summary)
+
+The original plan shipped in order: Phase 0 foundation, Phase 1 daily
+planner, Phase 2 smart habits, Phase 3 capture and notes, Phase 4 sleep
+and expenses, Phase 5 ideas/goals/insights, plus vault (0.4.0) and time
+tracking/achievements (0.6.0). Weekly review, note→idea conversion and
+device-to-device transfer, once listed as missing here, have since
+shipped. Details per build are in the README changelog.

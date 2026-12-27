@@ -82,6 +82,13 @@ class InboxViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toIdea(note: QuickNoteEntity) {
+        viewModelScope.launch {
+            repository.quickNoteToIdea(note)
+            _message.value = R.string.note_to_idea_done
+        }
+    }
+
     fun toProject(note: QuickNoteEntity) {
         viewModelScope.launch {
             repository.quickNoteToProject(note)
@@ -173,6 +180,7 @@ fun InboxScreen(
                     items(items = notes, key = { it.id }) { note ->
                         NoteRow(
                             note = note,
+                            onToIdea = { viewModel.toIdea(note) },
                             onToTask = { viewModel.toTask(note) },
                             onToProject = { viewModel.toProject(note) },
                             onDelete = { viewModel.delete(note) }
@@ -188,6 +196,7 @@ fun InboxScreen(
 @Composable
 private fun NoteRow(
     note: QuickNoteEntity,
+    onToIdea: () -> Unit,
     onToTask: () -> Unit,
     onToProject: () -> Unit,
     onDelete: () -> Unit
@@ -220,6 +229,7 @@ private fun NoteRow(
                 )
             }
             Spacer(Modifier.weight(1f))
+            TextButton(onClick = onToIdea) { Text(stringResource(R.string.note_to_idea)) }
             TextButton(onClick = onToTask) { Text(stringResource(R.string.note_to_task)) }
             TextButton(onClick = onToProject) { Text(stringResource(R.string.note_to_project)) }
             IconButton(onClick = onDelete) {

@@ -54,6 +54,7 @@ fun SheetSettingsScreen(
     onSaveTheme: (SheetTheme) -> Unit,
     onDeleteTheme: (String) -> Unit,
     onExportModel: (SheetModel) -> Unit,
+    onDuplicateModel: (SheetModel) -> Unit = {},
     onDeleteModel: (SheetModel) -> Unit,
     onEditModel: (SheetModel) -> Unit = {},
     onNewModel: () -> Unit = {},
@@ -100,7 +101,7 @@ fun SheetSettingsScreen(
                 .padding(top = 12.dp, bottom = 32.dp)
         ) {
             when (tab) {
-                0 -> ModelsTab(models, onEditModel, onNewModel, onExportModel, onDeleteModel, onImport)
+                0 -> ModelsTab(models, onEditModel, onNewModel, onExportModel, onDuplicateModel, onDeleteModel, onImport)
                 1 -> ThemesTab(defaultTheme, savedThemes, onTheme, onSaveTheme, onDeleteTheme)
                 2 -> ExchangeTab(onImport)
                 else -> GroupsTab(groups, onRenameGroup, onDeleteGroup, onCreateGroup)
@@ -115,9 +116,11 @@ private fun ModelsTab(
     onEditModel: (SheetModel) -> Unit,
     onNewModel: () -> Unit,
     onExportModel: (SheetModel) -> Unit,
+    onDuplicateModel: (SheetModel) -> Unit,
     onDeleteModel: (SheetModel) -> Unit,
     onImport: () -> Unit
 ) {
+    var confirmingDelete by remember { mutableStateOf<SheetModel?>(null) }
     // The way in to the model screen, at the top of its own tab, so it cannot be missed.
     Button(
         onClick = onNewModel,
@@ -139,17 +142,32 @@ private fun ModelsTab(
             Column(Modifier.weight(1f)) {
                 Text(text = model.name, style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    text = if (model.builtIn) stringResource(R.string.sheet_model_builtin)
-                    else stringResource(R.string.sheet_model_mine),
+                    text = when {
+                        model.columns.isEmpty() -> stringResource(R.string.sheet_model_orphan)
+                        model.builtIn -> stringResource(R.string.sheet_model_builtin)
+                        else -> stringResource(R.string.sheet_model_mine) + " · " +
+                            stringResource(R.string.sheet_model_columns_count, model.columns.size)
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (model.columns.isEmpty()) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (model.description.isNotBlank()) {
+                    Text(
+                        text = model.description,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            TextButton(onClick = { onDuplicateModel(model) }) {
+                Text(stringResource(R.string.model_duplicate))
             }
             TextButton(onClick = { onExportModel(model) }) {
                 Text(stringResource(R.string.sheet_export))
             }
             if (!model.builtIn) {
-                TextButton(onClick = { onDeleteModel(model) }) {
+                TextButton(onClick = { confirmingDelete = model }) {
                     Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
                 }
             }
@@ -157,6 +175,26 @@ private fun ModelsTab(
     }
     HorizontalDivider(Modifier.padding(vertical = 8.dp))
     TextButton(onClick = onImport) { Text(stringResource(R.string.sheet_import)) }
+    confirmingDelete?.let { model ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmingDelete = null },
+            title = { Text(stringResource(R.string.model_delete_confirm_title)) },
+            text = { Text(stringResource(R.string.sheet_model_delete_body, model.name)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteModel(model)
+                    confirmingDelete = null
+                }) {
+                    Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingDelete = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
+    }
 }
 
 @Composable

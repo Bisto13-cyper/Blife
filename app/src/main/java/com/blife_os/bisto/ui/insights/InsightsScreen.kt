@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -40,6 +43,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.blife_os.bisto.BlifeApplication
 import com.blife_os.bisto.R
+import com.blife_os.bisto.core.BackupPreview
 import com.blife_os.bisto.core.BudgetMath
 import com.blife_os.bisto.core.DayCount
 import com.blife_os.bisto.core.SleepStats
@@ -67,6 +71,13 @@ class InsightsViewModel(application: Application) : AndroidViewModel(application
 
     private val _message = MutableStateFlow<Int?>(null)
     val message: StateFlow<Int?> = _message.asStateFlow()
+
+    private val _messageText = MutableStateFlow<String?>(null)
+    val messageText: StateFlow<String?> = _messageText.asStateFlow()
+
+    /** A backup file read and previewed, waiting for the writer to confirm. */
+    private val _pendingImport = MutableStateFlow<Pair<String, BackupPreview>?>(null)
+    val pendingImport: StateFlow<Pair<String, BackupPreview>?> = _pendingImport.asStateFlow()
 
     init {
         refresh()
@@ -114,13 +125,58 @@ class InsightsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun importJson(text: String) {
+    /** Reads the file and shows what importing it would do; nothing is written yet. */
+    fun previewImport(text: String) {
         viewModelScope.launch {
-            val count = runCatching { app.backupRepository.importJson(text) }.getOrDefault(0)
-            _message.value = R.string.insights_import_done
-            refresh()
-            if (count == 0) _message.value = R.string.insights_import_empty
+            runCatching { app.backupRepository.previewImport(text) }
+                .onSuccess { preview -> _pendingImport.value = text to preview }
+                .onFailure { failure ->
+                    _messageText.value = app.getString(
+                        R.string.backup_preview_failed,
+                        failure.message ?: failure.javaClass.simpleName
+                    )
+                }
         }
+    }
+
+    fun cancelImport() {
+        _pendingImport.value = null
+    }
+
+    /** The confirmed import: result and failure are both said out loud, never a silent 0. */
+    fun confirmImport() {
+        val pending = _pendingImport.value ?: return
+        _pendingImport.value = null
+        viewModelScope.launch {
+            runCatching { app.backupRepository.importJsonDetailed(pending.first) }
+                .onSuccess { result ->
+                    _messageText.value = buildString {
+                        append(
+                            app.getString(
+                                R.string.backup_import_result, result.importedRows
+                            )
+                        )
+                        if (result.skippedTables.isNotEmpty()) {
+                            append("\n")
+                            append(result.skippedTables.joinToString(", "))
+                        }
+                        result.warnings.forEach { warning ->
+                            append("\n").append(warning)
+                        }
+                    }
+                    refresh()
+                }
+                .onFailure { failure ->
+                    _messageText.value = app.getString(
+                        R.string.backup_import_failed,
+                        failure.message ?: failure.javaClass.simpleName
+                    )
+                }
+        }
+    }
+
+    fun consumeMessageText() {
+        _messageText.value = null
     }
 
     fun consumeMessage() {
@@ -132,6 +188,8 @@ class InsightsViewModel(application: Application) : AndroidViewModel(application
 fun InsightsScreen(onBack: () -> Unit, viewModel: InsightsViewModel = viewModel()) {
     val summary by viewModel.summary.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val messageText by viewModel.messageText.collectAsStateWithLifecycle()
+    val pendingImport by viewModel.pendingImport.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var pendingExport by remember { mutableStateOf<String?>(null) }
@@ -140,6 +198,11 @@ fun InsightsScreen(onBack: () -> Unit, viewModel: InsightsViewModel = viewModel(
         val resId = message ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(context.getString(resId))
         viewModel.consumeMessage()
+    }
+    LaunchedEffect(messageText) {
+        val text = messageText ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(text)
+        viewModel.consumeMessageText()
     }
 
     val saveFile = rememberLauncherForActivityResult(
@@ -156,7 +219,7 @@ fun InsightsScreen(onBack: () -> Unit, viewModel: InsightsViewModel = viewModel(
     ) { uri ->
         if (uri != null) {
             val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
-            if (text != null) viewModel.importJson(text)
+            if (text != null) viewModel.previewImport(text)
         }
     }
 
@@ -225,6 +288,78 @@ fun InsightsScreen(onBack: () -> Unit, viewModel: InsightsViewModel = viewModel(
                 }
             }
         }
+    }
+
+    pendingImport?.let { (_, preview) ->
+        AlertDialog(
+            onDismissRequest = { viewModel.cancelImport() },
+            title = { Text(stringResource(R.string.backup_preview_title)) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(stringResource(R.string.backup_preview_version, preview.version))
+                    Spacer(Modifier.size(6.dp))
+                    Text(
+                        text = stringResource(
+                            if (preview.legacy) R.string.backup_append_note
+                            else R.string.backup_replace_warning
+                        ),
+                        color = if (preview.legacy) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        }
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    preview.tableCounts.entries
+                        .filter { it.value > 0 }
+                        .sortedByDescending { it.value }
+                        .forEach { (table, count) ->
+                            RowLine(table, count.toString())
+                        }
+                    if (preview.assetCount > 0) {
+                        RowLine("files", preview.assetCount.toString())
+                    }
+                    if (preview.preferenceCount > 0) {
+                        RowLine("settings", preview.preferenceCount.toString())
+                    }
+                    if (preview.unknownTables.isNotEmpty() || preview.warnings.isNotEmpty()) {
+                        Spacer(Modifier.size(8.dp))
+                        Text(
+                            text = stringResource(R.string.backup_preview_warnings),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        preview.unknownTables.forEach { table ->
+                            Text(
+                                text = "• " + table,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        preview.warnings.forEach { warning ->
+                            Text(
+                                text = "• " + warning,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.confirmImport() }) {
+                    Text(stringResource(R.string.backup_import_confirm))
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { viewModel.cancelImport() }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
     }
 }
 

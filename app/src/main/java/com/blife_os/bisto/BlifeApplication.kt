@@ -6,6 +6,7 @@ import com.blife_os.bisto.core.ThemeResolution
 import com.blife_os.bisto.data.prefs.Preferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.blife_os.bisto.data.repository.HabitRepository
+import com.blife_os.bisto.data.repository.IdeaRepository
 import com.blife_os.bisto.data.repository.AchievementsRepository
 import com.blife_os.bisto.data.repository.NotesRepository
 import com.blife_os.bisto.data.repository.BackupRepository
@@ -36,13 +37,17 @@ class BlifeApplication : Application() {
     val habitRepository: HabitRepository by lazy { HabitRepository(database) }
     val vaultRepository: VaultRepository by lazy { VaultRepository(database) }
     val notesRepository: NotesRepository by lazy { NotesRepository(database) }
+    val ideaRepository: IdeaRepository by lazy { IdeaRepository(database) }
     val timeRepository: TimeRepository by lazy { TimeRepository(database) }
     val achievementsRepository: AchievementsRepository by lazy { AchievementsRepository(database) }
     val sleepRepository: SleepRepository by lazy { SleepRepository(database) }
     val moneyRepository: MoneyRepository by lazy { MoneyRepository(database) }
-    val backupRepository: BackupRepository by lazy { BackupRepository(database) }
+    val backupRepository: BackupRepository by lazy { BackupRepository(database, preferences, this) }
     val sideRepository: SideRepository by lazy { SideRepository(database) }
     val roadmapRepository: RoadmapRepository by lazy { RoadmapRepository(database) }
+    val historyRepository: com.blife_os.bisto.data.history.HistoryRepository by lazy {
+        com.blife_os.bisto.data.history.HistoryRepository(database, filesDir)
+    }
 
     override fun onCreate() {
         super.onCreate()

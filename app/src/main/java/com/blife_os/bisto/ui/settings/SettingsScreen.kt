@@ -1,5 +1,6 @@
 package com.blife_os.bisto.ui.settings
 
+import kotlinx.coroutines.launch
 import android.app.Application
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.blife_os.bisto.BlifeApplication
@@ -74,12 +76,64 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun preview(resolution: ThemeResolution) { app.themePreview.value = resolution }
 
     fun clearPreview() { app.themePreview.value = null }
+
+    // Version history (Phase 8)
+    val historySettings = prefs.historySettings
+
+    private val _historyUsage =
+        kotlinx.coroutines.flow.MutableStateFlow<com.blife_os.bisto.data.history.HistoryRepository.Usage?>(null)
+    val historyUsage: kotlinx.coroutines.flow.StateFlow<com.blife_os.bisto.data.history.HistoryRepository.Usage?> =
+        _historyUsage
+
+    fun updateHistorySettings(
+        block: (com.blife_os.bisto.core.HistoryCore.Policy) ->
+        com.blife_os.bisto.core.HistoryCore.Policy
+    ) = prefs.updateHistorySettings(block)
+
+    fun refreshHistoryUsage() {
+        viewModelScope.launch {
+            _historyUsage.value = runCatching { app.historyRepository.usage() }.getOrNull()
+        }
+    }
+
+    fun previewHistoryCleanup(
+        onPlan: (com.blife_os.bisto.core.HistoryCore.CleanupPlan) -> Unit
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                app.historyRepository.cleanupPreview(prefs.historySettings.value)
+            }.getOrNull()?.let(onPlan)
+        }
+    }
+
+    fun runHistoryCleanup(onDone: (String?) -> Unit) {
+        viewModelScope.launch {
+            val plan = runCatching {
+                app.historyRepository.cleanup(prefs.historySettings.value)
+            }.getOrNull()
+            refreshHistoryUsage()
+            onDone(
+                plan?.let {
+                    val freed = when {
+                        it.freedBytes >= 1024 * 1024 ->
+                            app.getString(R.string.history_mb, (it.freedBytes / (1024 * 1024)).toInt().coerceAtLeast(1))
+                        it.freedBytes >= 1024 ->
+                            app.getString(R.string.history_kb, (it.freedBytes / 1024).toInt().coerceAtLeast(1))
+                        else -> app.getString(R.string.history_bytes, it.freedBytes.toInt())
+                    }
+                    app.getString(
+                        R.string.history_cleanup_done, it.deleteVersionIds.size, freed
+                    )
+                }
+            )
+        }
+    }
 }
 
 private data class FeatureCopy(val feature: Feature, val title: Int, val body: Int)
 
 /** Where the settings are, one page at a time instead of everything stacked on one screen. */
-private enum class SettingsRoute { HUB, APPEARANCE, THEMES, PEOPLE, FEATURES, SHORTCUTS, CRASH }
+private enum class SettingsRoute { HUB, APPEARANCE, THEMES, PEOPLE, FEATURES, HISTORY, SHORTCUTS, CRASH }
 
 /**
  * Settings is a list of sections, and each section opens on its own page. Nothing here is a pile
@@ -102,6 +156,7 @@ fun SettingsScreen(
             onThemes = { route = SettingsRoute.THEMES },
             onPeople = { route = SettingsRoute.PEOPLE },
             onFeatures = { route = SettingsRoute.FEATURES },
+            onHistory = { route = SettingsRoute.HISTORY },
             onShortcuts = { route = SettingsRoute.SHORTCUTS },
             onCrash = { route = SettingsRoute.CRASH }
         )
@@ -120,6 +175,13 @@ fun SettingsScreen(
         }
         SettingsRoute.THEMES -> ThemesScreen(viewModel = viewModel, onBack = backToHub)
         SettingsRoute.FEATURES -> FeaturesScreen(viewModel = viewModel, onBack = backToHub)
+        SettingsRoute.HISTORY -> SectionScreen(
+            title = R.string.history_settings_title,
+            body = R.string.history_settings_sub,
+            onBack = backToHub
+        ) {
+            VersionHistorySection(viewModel = viewModel)
+        }
         SettingsRoute.SHORTCUTS -> ShortcutsScreen(onBack = backToHub)
         SettingsRoute.CRASH -> CrashScreen(onBack = backToHub)
     }
@@ -132,6 +194,7 @@ private fun SettingsHub(
     onThemes: () -> Unit,
     onPeople: () -> Unit,
     onFeatures: () -> Unit,
+    onHistory: () -> Unit,
     onShortcuts: () -> Unit,
     onCrash: () -> Unit
 ) {
@@ -180,6 +243,13 @@ private fun SettingsHub(
                     title = stringResource(R.string.settings_hub_features_title),
                     body = stringResource(R.string.settings_hub_features_body),
                     onClick = onFeatures
+                )
+            }
+            item {
+                HubRow(
+                    title = stringResource(R.string.history_settings_title),
+                    body = stringResource(R.string.history_settings_sub),
+                    onClick = onHistory
                 )
             }
             item {

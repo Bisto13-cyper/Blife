@@ -10,14 +10,16 @@ package com.blife_os.bisto.core
  */
 enum class LineKind { HEADING1, HEADING2, HEADING3, BULLET, NUMBERED, CHECK_OPEN, CHECK_DONE, QUOTE, CODE, DIVIDER, TABLE, TEXT }
 
-enum class SpanKind { BOLD, ITALIC, STRIKE, CODE, HIGHLIGHT, LINK, INK }
+enum class SpanKind { BOLD, ITALIC, UNDERLINE, STRIKE, CODE, HIGHLIGHT, LINK, INK }
 
 /** One styled stretch, in the coordinates of the text as stored. */
 data class TextSpan(
     val start: Int,
     val end: Int,
     val kind: SpanKind,
-    val ink: NoteInk? = null
+    val ink: NoteInk? = null,
+    /** Where a [SpanKind.LINK] span points; null for every other kind. */
+    val linkTarget: String? = null
 )
 
 /** One line as the editor sees it, in visible coordinates. */
@@ -177,11 +179,13 @@ object RichText {
             var italicStart = -1
             var codeStart = -1
             var highlightStart = -1
+            var underlineStart = -1
+            // Single pass: every check looks at the characters at [index] in place. Taking
+            // line.substring(index) here made rendering O(n^2) on long lines.
             while (index < line.length) {
                 val at = lineStart + index
-                val rest = line.substring(index)
                 when {
-                    rest.startsWith("[[/]]") -> {
+                    line.startsWith("[[/]]", index) -> {
                         if (ink != null && inkStart >= 0) {
                             spans += TextSpan(inkStart, visible.length, SpanKind.INK, ink)
                         }
@@ -190,9 +194,9 @@ object RichText {
                         for (k in 0 until 5) origToVisible[at + k] = visible.length
                         index += 5
                     }
-                    rest.startsWith("[[") && rest.length > 4 && rest[2] != '[' -> {
-                        val close = rest.indexOf("]]")
-                        val key = if (close == 3) rest.substring(2, 3) else null
+                    line.startsWith("[[", index) && line.length - index > 4 && line[index + 2] != '[' -> {
+                        val close = line.indexOf("]]", index) - index
+                        val key = if (close == 3) line.substring(index + 2, index + 3) else null
                         val chosen = key?.let { NoteInk.fromKey(it) }
                         if (chosen != null) {
                             ink = chosen
@@ -203,7 +207,20 @@ object RichText {
                             put(line[index], at); origToVisible[at] = visible.length - 1; index++
                         }
                     }
-                    rest.startsWith("**") -> {
+                    line.startsWith("</u>", index) -> {
+                        if (underlineStart >= 0) {
+                            spans += TextSpan(underlineStart, visible.length, SpanKind.UNDERLINE)
+                            underlineStart = -1
+                        }
+                        for (k in 0 until 4) origToVisible[at + k] = visible.length
+                        index += 4
+                    }
+                    line.startsWith("<u>", index) -> {
+                        if (underlineStart < 0) underlineStart = visible.length
+                        for (k in 0 until 3) origToVisible[at + k] = visible.length
+                        index += 3
+                    }
+                    line.startsWith("**", index) -> {
                         if (boldStart >= 0) {
                             spans += TextSpan(boldStart, visible.length, SpanKind.BOLD)
                             boldStart = -1
@@ -214,7 +231,7 @@ object RichText {
                         origToVisible[at + 1] = visible.length
                         index += 2
                     }
-                    rest.startsWith("~~") -> {
+                    line.startsWith("~~", index) -> {
                         // Strikethrough: the tildes are hidden, the words are struck through.
                         if (strikeStart >= 0) {
                             spans += TextSpan(strikeStart, visible.length, SpanKind.STRIKE)
@@ -226,7 +243,7 @@ object RichText {
                         origToVisible[at + 1] = visible.length
                         index += 2
                     }
-                    rest.startsWith("==") -> {
+                    line.startsWith("==", index) -> {
                         if (highlightStart >= 0) {
                             spans += TextSpan(highlightStart, visible.length, SpanKind.HIGHLIGHT)
                             highlightStart = -1
@@ -257,7 +274,7 @@ object RichText {
                         origToVisible[at] = visible.length
                         index++
                     }
-                    linkPattern.matchAt(line, index) != null -> {
+                    line[index] == '[' && linkPattern.matchAt(line, index) != null -> {
                         val link = linkPattern.matchAt(line, index)!!
                         val label = link.groupValues[1]
                         origToVisible[at] = visible.length
@@ -266,12 +283,12 @@ object RichText {
                             put(label[k], at + 1 + k)
                             origToVisible[at + 1 + k] = visible.length - 1
                         }
-                        spans += TextSpan(labelStart, visible.length, SpanKind.LINK)
+                        spans += TextSpan(labelStart, visible.length, SpanKind.LINK, linkTarget = link.groupValues[2])
                         // Everything from the end of the label to the closing bracket is hidden.
                         val hideFrom = at + 1 + label.length
                         val hideTo = at + link.value.length
                         for (k in hideFrom until hideTo) origToVisible[k] = visible.length
-                        index = link.range.last + 1 - lineStart
+                        index = link.range.last + 1
                     }
                     else -> {
                         put(line[index], at)
@@ -287,6 +304,7 @@ object RichText {
             if (italicStart >= 0) spans += TextSpan(italicStart, visible.length, SpanKind.ITALIC)
             if (codeStart >= 0) spans += TextSpan(codeStart, visible.length, SpanKind.CODE)
             if (highlightStart >= 0) spans += TextSpan(highlightStart, visible.length, SpanKind.HIGHLIGHT)
+            if (underlineStart >= 0) spans += TextSpan(underlineStart, visible.length, SpanKind.UNDERLINE)
 
             val kind = prefix?.kind ?: LineKind.TEXT
             lines += LineInfo(lineVisibleStart, visible.length, kind)
@@ -415,6 +433,41 @@ object RichText {
             val wrapped = marker + chosen + marker
             TextEdit(before + wrapped + after, from + marker.length, from + marker.length + chosen.length)
         }
+    }
+
+    /**
+     * The address of the link at [offset] in the stored [source] text, or null when the offset is
+     * not inside a link. The whole `[words](address)` counts, markers included, so a tap or caret
+     * anywhere on the link finds it; an image line is not a link.
+     */
+    fun linkAt(source: String, offset: Int): String? {
+        if (offset < 0 || offset > source.length) return null
+        for (match in linkPattern.findAll(source)) {
+            if (match.range.first > 0 && source[match.range.first - 1] == '!') continue
+            if (offset in match.range.first..match.range.last) return match.groupValues[2]
+        }
+        return null
+    }
+
+    /** Wraps the selection in `<u>...</u>`, or takes the tags off when they are already there. */
+    fun wrapUnderline(text: String, selectionStart: Int, selectionEnd: Int): TextEdit? {
+        val from = minOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+        val to = maxOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+        if (from == to) return null
+        val chosen = text.substring(from, to)
+        val surrounded = from >= 3 && to + 4 <= text.length &&
+            text.substring(from - 3, from) == "<u>" &&
+            text.substring(to, to + 4) == "</u>"
+        if (surrounded) {
+            val next = text.substring(0, from - 3) + chosen + text.substring(to + 4)
+            return TextEdit(next, from - 3, to - 3)
+        }
+        if (chosen.startsWith("<u>") && chosen.endsWith("</u>") && chosen.length > 7) {
+            val inner = chosen.removePrefix("<u>").removeSuffix("</u>")
+            return TextEdit(text.substring(0, from) + inner + text.substring(to), from, from + inner.length)
+        }
+        val wrapped = "<u>" + chosen + "</u>"
+        return TextEdit(text.substring(0, from) + wrapped + text.substring(to), from + 3, from + 3 + chosen.length)
     }
 
     /** Inserts a link around the selected words, or a whole link when nothing is selected. */

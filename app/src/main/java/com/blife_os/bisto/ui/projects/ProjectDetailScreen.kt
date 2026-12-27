@@ -74,6 +74,9 @@ import com.blife_os.bisto.data.entity.ProjectMemberEntity
 import com.blife_os.bisto.data.entity.ProjectStepEntity
 import com.blife_os.bisto.data.entity.TaskEntity
 import com.blife_os.bisto.ui.components.BlifeTopBar
+import com.blife_os.bisto.core.EntityKind
+import com.blife_os.bisto.core.EntityRef
+import com.blife_os.bisto.ui.components.RelatedItemsSection
 import com.blife_os.bisto.ui.components.SectionHeader
 import com.blife_os.bisto.ui.components.UriImage
 import com.blife_os.bisto.ui.components.rememberImagePicker
@@ -132,7 +135,19 @@ class ProjectDetailViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun deleteNote(note: NoteEntity) {
-        viewModelScope.launch { repository.deleteNote(note) }
+        viewModelScope.launch {
+            val orphaned = repository.deleteNote(note)
+            val context = getApplication<android.app.Application>()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                orphaned.forEach { target ->
+                    if (target.startsWith("images/")) {
+                        runCatching {
+                            com.blife_os.bisto.ui.notes.NoteImages.resolve(context, target)?.delete()
+                        }
+                    }
+                }
+            }
+        }
     }
 
     val members: StateFlow<List<ProjectMemberEntity>> = projectIdState
@@ -191,6 +206,7 @@ class ProjectDetailViewModel(application: Application) : AndroidViewModel(applic
 fun ProjectDetailScreen(
     projectId: Long,
     onBack: () -> Unit,
+    onOpenRelated: ((com.blife_os.bisto.core.EntityRef) -> Unit)? = null,
     viewModel: ProjectDetailViewModel = viewModel()
 ) {
     LaunchedEffect(projectId) { viewModel.load(projectId) }
@@ -330,6 +346,16 @@ fun ProjectDetailScreen(
             }
             items(items = work, key = { "task-${it.id}" }) { task ->
                 WorkRow(task = task, onPhoto = { uri -> viewModel.setTaskPhoto(task, uri) })
+            }
+            item {
+                // Linked ideas/people/notes/sheets from the shared relations
+                // table (Phase 7): the same links the other side sees.
+                project?.let { current ->
+                    RelatedItemsSection(
+                        ref = EntityRef(EntityKind.PROJECT, current.stableId),
+                        onOpen = onOpenRelated
+                    )
+                }
             }
             item { SectionHeader(text = stringResource(R.string.project_notes)) }
             if (notes.isEmpty()) {

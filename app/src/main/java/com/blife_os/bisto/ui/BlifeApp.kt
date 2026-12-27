@@ -1,6 +1,7 @@
 package com.blife_os.bisto.ui
 
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.launch
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -31,7 +32,8 @@ import com.blife_os.bisto.ui.task.TaskEditorScreen
 import com.blife_os.bisto.ui.today.TodayScreen
 import com.blife_os.bisto.ui.achievements.AchievementsScreen
 import com.blife_os.bisto.ui.expenses.ExpensesScreen
-import com.blife_os.bisto.ui.ideas.IdeasScreen
+import com.blife_os.bisto.ui.ideas.GoalsScreen
+import com.blife_os.bisto.ui.ideas.IdeasTabScreen
 import com.blife_os.bisto.ui.insights.InsightsScreen
 import com.blife_os.bisto.ui.pomodoro.PomodoroScreen
 import com.blife_os.bisto.ui.sleep.SleepScreen
@@ -57,6 +59,7 @@ object Routes {
     const val SLEEP = "sleep"
     const val EXPENSES = "expenses"
     const val IDEAS = "ideas"
+    const val GOALS = "goals"
     const val POMODORO = "pomodoro"
     const val INSIGHTS = "insights"
     const val TASK_EDITOR = "task/{taskId}"
@@ -102,6 +105,37 @@ object Routes {
 @Composable
 fun BlifeApp() {
     val navController = rememberNavController()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // Related Items tap-to-open (Phase 9): relations carry stable ids, routes
+    // carry Long ids, so resolve kind + stable id to the row, then navigate.
+    // Unknown/reserved kinds and missing rows are a no-op, never a crash.
+    val openRelated: (com.blife_os.bisto.core.EntityRef) -> Unit = { ref ->
+        scope.launch {
+            val db = com.blife_os.bisto.data.BlifeDatabase.get(context)
+            val route = when (ref.kind) {
+                com.blife_os.bisto.core.EntityKind.NOTE ->
+                    db.noteDao().byStableId(ref.stableId)?.let { Routes.note(it.id) }
+                com.blife_os.bisto.core.EntityKind.IDEA ->
+                    db.ideaDao().byStableId(ref.stableId)?.let { Routes.idea(it.id) }
+                com.blife_os.bisto.core.EntityKind.SHEET ->
+                    db.sheetDao().byStableId(ref.stableId)?.let { Routes.sheet(it.id) }
+                com.blife_os.bisto.core.EntityKind.PERSON ->
+                    db.personDao().byStableId(ref.stableId)?.let { Routes.person(it.id) }
+                com.blife_os.bisto.core.EntityKind.PROJECT ->
+                    db.projectDao().byStableId(ref.stableId)?.let { Routes.project(it.id) }
+                com.blife_os.bisto.core.EntityKind.SHEET_ROW ->
+                    db.sheetRowDao().byStableId(ref.stableId)?.let { Routes.sheet(it.sheetId) }
+                com.blife_os.bisto.core.EntityKind.NOTE_PAGE ->
+                    db.notePageDao().byStableId(ref.stableId)?.let { page ->
+                        if (page.ownerKind == "idea") Routes.idea(page.ownerId)
+                        else Routes.note(page.ownerId)
+                    }
+                else -> null
+            }
+            if (route != null) navController.navigate(route)
+        }
+    }
 
     NavHost(navController = navController, startDestination = Routes.HOME) {
         composable(Routes.HOME) {
@@ -123,7 +157,8 @@ fun BlifeApp() {
                 onOpenImportant = { navController.navigate(Routes.IMPORTANT) },
                 onOpenDebts = { navController.navigate(Routes.DEBTS) },
                 onOpenRoadmap = { navController.navigate(Routes.ROADMAP) },
-                onOpenConnect = { navController.navigate(Routes.CONNECT) }
+                onOpenConnect = { navController.navigate(Routes.CONNECT) },
+                onOpenRelated = openRelated
             )
         }
         composable(
@@ -132,7 +167,8 @@ fun BlifeApp() {
         ) { entry ->
             SheetEditorScreen(
                 sheetId = entry.arguments?.getLong("sheetId") ?: 0L,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onOpenRelated = openRelated
             )
         }
         composable(
@@ -141,7 +177,8 @@ fun BlifeApp() {
         ) { entry ->
             NoteEditorScreen(
                 noteId = entry.arguments?.getLong("noteId") ?: 0L,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onOpenRelated = openRelated
             )
         }
         composable(
@@ -150,7 +187,8 @@ fun BlifeApp() {
         ) { entry ->
             IdeaEditorScreen(
                 ideaId = entry.arguments?.getLong("ideaId") ?: 0L,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onOpenRelated = openRelated
             )
         }
         composable(Routes.TODAY) {
@@ -196,7 +234,39 @@ fun BlifeApp() {
             VaultScreen(onBack = { navController.popBackStack() })
         }
         composable(Routes.IDEAS) {
-            IdeasScreen(
+            // The legacy ideas list retired into the Ideas tab (Phase 3): same rows,
+            // shared document engine. Goals, which shared that screen, keep their
+            // own route below so they stay reachable.
+            androidx.compose.foundation.layout.Column {
+                com.blife_os.bisto.ui.components.BlifeTopBar(
+                    title = androidx.compose.ui.res.stringResource(
+                        com.blife_os.bisto.R.string.ideas_title
+                    ),
+                    subtitle = androidx.compose.ui.res.stringResource(
+                        com.blife_os.bisto.R.string.ideas_subtitle
+                    ),
+                    onBack = { navController.popBackStack() },
+                    onSearch = { navController.navigate(Routes.SEARCH) },
+                    extraActions = {
+                        androidx.compose.material3.TextButton(
+                            onClick = { navController.navigate(Routes.GOALS) }
+                        ) {
+                            androidx.compose.material3.Text(
+                                androidx.compose.ui.res.stringResource(
+                                    com.blife_os.bisto.R.string.ideas_goals
+                                )
+                            )
+                        }
+                    }
+                )
+                IdeasTabScreen(
+                    onOpenIdea = { id -> navController.navigate(Routes.idea(id)) },
+                    onOpenRelated = openRelated
+                )
+            }
+        }
+        composable(Routes.GOALS) {
+            GoalsScreen(
                 onBack = { navController.popBackStack() },
                 onOpenSearch = { navController.navigate(Routes.SEARCH) }
             )
@@ -252,7 +322,8 @@ fun BlifeApp() {
         ) { entry ->
             ProjectDetailScreen(
                 projectId = entry.arguments?.getLong("projectId") ?: 0L,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onOpenRelated = openRelated
             )
         }
         composable(Routes.MEMORIZATION) {
@@ -337,7 +408,8 @@ fun BlifeApp() {
         ) { entry ->
             PersonScreen(
                 personId = entry.arguments?.getLong("personId") ?: 0L,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onOpenRelated = openRelated
             )
         }
         composable(Routes.SEARCH) {

@@ -87,4 +87,47 @@ class PageDefaultsTest {
         assertEquals(PaperStyle.WIDE_RULED, PaperStyle.fromKey("wide_ruled"))
         assertEquals(PaperStyle.BLANK, PaperStyle.fromKey("nonsense"))
     }
+
+    @Test
+    fun threeLayersResolveFieldByFieldPageThenDocumentThenDefault() {
+        val document = PageOverrides(paper = "grid", ink = "b", fontSp = 18f)
+        val page = PageOverrides(ink = "r")
+        val look = PageDefaults.resolvePageLook(defaults, document, page)
+        assertEquals("r", look.ink) // the page's own choice
+        assertEquals("grid", look.paper) // the document's, the page never chose
+        assertEquals(18f, look.fontSp, 0.001f) // the document's
+        assertEquals("sans", look.font) // nobody chose: the module default
+    }
+
+    @Test
+    fun onePagesOverrideNeverLeaksIntoAnotherPage() {
+        val document = PageOverrides(paper = "grid")
+        val customised = PageDefaults.resolvePageLook(defaults, document, PageOverrides(paper = "dots", fontSp = 22f))
+        val plain = PageDefaults.resolvePageLook(defaults, document, PageOverrides())
+        assertEquals("dots", customised.paper)
+        assertEquals("grid", plain.paper)
+        assertEquals(16f, plain.fontSp, 0.001f)
+    }
+
+    @Test
+    fun theTwoLayerResolveIsTheThreeLayerOneWithNoDocumentChoices() {
+        val page = PageOverrides(paper = "grid", ink = "r")
+        assertEquals(
+            PageDefaults.resolvePageLook(defaults, PageOverrides(), page),
+            PageDefaults.resolve(defaults, page)
+        )
+    }
+
+    @Test
+    fun legacyDocumentInkAndSizeBecomeOverridesOnlyWhenChosen() {
+        assertEquals(PageOverrides(), PageOverrides.fromDocument("", 0f))
+        assertEquals(PageOverrides(), PageOverrides.fromDocument("  ", -1f))
+        val chosen = PageOverrides.fromDocument("b", 19f)
+        assertEquals("b", chosen.ink)
+        assertEquals(19f, chosen.fontSp!!, 0.001f)
+        // And they slot into the middle layer.
+        val look = PageDefaults.resolvePageLook(defaults, chosen, PageOverrides())
+        assertEquals("b", look.ink)
+        assertEquals(19f, look.fontSp, 0.001f)
+    }
 }

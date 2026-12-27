@@ -1,0 +1,725 @@
+package com.blife_os.bisto.ui.notes
+
+import android.app.Application
+import androidx.compose.ui.text.TextRange
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.blife_os.bisto.BlifeApplication
+import com.blife_os.bisto.core.AutosaveQueue
+import com.blife_os.bisto.core.EditorAction
+import com.blife_os.bisto.core.PageDefaults
+import com.blife_os.bisto.core.PageField
+import com.blife_os.bisto.core.PageOverrides
+import com.blife_os.bisto.data.entity.DocumentGroupEntity
+import com.blife_os.bisto.data.entity.NoteBlockEntity
+import com.blife_os.bisto.data.entity.NotePageEntity
+import com.blife_os.bisto.data.prefs.Preferences
+import com.blife_os.bisto.data.repository.DocumentGroupRepository
+import com.blife_os.bisto.data.repository.NoteBlockRepository
+import com.blife_os.bisto.ui.components.TextHistory
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** What the editor shows about the last write: never silent, failure carries a retry. */
+enum class SaveState { SAVED, SAVING, FAILED }
+
+/** Where the caret was on a page, so returning to it lands where the writer left. */
+data class CaretState(val blockId: String, val selection: TextRange)
+
+/**
+ * The shared document engine's ViewModel: Notes and Ideas are the same pages/blocks editor
+ * parameterised by [ownerKind], differing only in document-row metadata and preferences.
+ * One implementation means an editor fix lands in both modules at once.
+ *
+ * Autosave contract: typing updates state immediately and queues the block write in an
+ * [AutosaveQueue] keyed per block (a keystroke in one block can never drop another block's
+ * pending write). Writes flush after 500 ms of quiet, and immediately on back, page switch,
+ * editor dispose and [onCleared] — the final flush runs in a non-cancellable scope so
+ * leaving the screen cannot cancel it. Failures re-queue the writes and surface as
+ * [SaveState.FAILED] with [retrySave].
+ */
+abstract class DocumentTabViewModel(
+    application: Application,
+    val ownerKind: String
+) : AndroidViewModel(application) {
+
+    protected val db = (application as BlifeApplication).database
+    protected val prefs = (application as BlifeApplication).preferences
+    protected val blockRepo = NoteBlockRepository(db)
+    protected val groupRepo = DocumentGroupRepository(db)
+    protected val historyRepo = com.blife_os.bisto.data.history.HistoryRepository(
+        db, (application as BlifeApplication).filesDir
+    )
+
+    // ---------- per-kind configuration ----------
+
+    abstract val pageStyle: StateFlow<Preferences.PageStyle>
+    abstract val bar: StateFlow<List<EditorAction>>
+    abstract fun setBar(actions: List<EditorAction>)
+    abstract fun updatePage(block: (Preferences.PageStyle) -> Preferences.PageStyle)
+    abstract fun setPagePaper(key: String)
+    abstract fun setPageFont(key: String)
+
+    /** The document's derived body, for first-open page splitting. */
+    protected abstract suspend fun documentBody(documentId: Long): String
+
+    /** Column-scoped tag write for bulk tagging. */
+    protected abstract suspend fun writeTags(documentId: Long, tags: String)
+    protected abstract suspend fun readTags(documentId: Long): String?
+
+    /** Column-scoped cover/icon write for the document row. */
+    abstract suspend fun writeCoverIcon(documentId: Long, coverUri: String?, icon: String)
+
+    /** Creates a document row (in [groupId]) and returns its id, for Markdown import. */
+    abstract suspend fun insertDocument(title: String, groupId: Long): Long
+
+    // ---------- pages & blocks ----------
+
+    private val _pages = MutableStateFlow<List<NotePageEntity>>(emptyList())
+    val pages: StateFlow<List<NotePageEntity>> = _pages.asStateFlow()
+
+    private val _pageIndex = MutableStateFlow(0)
+    val pageIndex: StateFlow<Int> = _pageIndex.asStateFlow()
+
+    private val _blocks = MutableStateFlow<List<NoteBlockEntity>>(emptyList())
+    val blocks: StateFlow<List<NoteBlockEntity>> = _blocks.asStateFlow()
+
+    val pageDefaults = prefs.pageDefaults
+
+    /** Pages whose passive sync was refused to protect stored text; surfaced in the editor. */
+    val heldBack: StateFlow<Set<Long>> = blockRepo.heldBack
+
+    private var openDocumentId: Long = 0L
+
+    // ---------- autosave ----------
+
+    private val queue = AutosaveQueue()
+    private val flushMutex = Mutex()
+    private var debounceJob: Job? = null
+
+    private val _saveState = MutableStateFlow(SaveState.SAVED)
+    val saveState: StateFlow<SaveState> = _saveState.asStateFlow()
+
+    private val _saveError = MutableStateFlow<String?>(null)
+    val saveError: StateFlow<String?> = _saveError.asStateFlow()
+
+    /** Per-page scroll + caret + history, restored when the writer returns to a page. */
+    val scrollByPage = mutableMapOf<Long, Int>()
+    val caretByPage = mutableMapOf<Long, CaretState>()
+    private val histories = mutableMapOf<Long, TextHistory>()
+    private val startedHistories = mutableSetOf<Long>()
+
+    /** One undo history per page, started once from the page's loaded text. */
+    fun historyFor(pageId: Long, initialText: String): TextHistory {
+        val history = histories.getOrPut(pageId) { TextHistory() }
+        if (startedHistories.add(pageId)) history.start(initialText)
+        return history
+    }
+
+    /** Returning to a stacked editor: the next real close must capture again. */
+    fun reopenDocument() {
+        closedForId = 0L
+    }
+
+    fun loadDocument(documentId: Long) {
+        openDocumentId = documentId
+        closedForId = 0L
+        startHistoryInterval()
+        refreshVersions()
+        viewModelScope.launch {
+            runSave {
+                val body = documentBody(documentId)
+                _pages.value = blockRepo.ensureDocument(ownerKind, documentId, body)
+                if (_pageIndex.value !in _pages.value.indices) _pageIndex.value = 0
+                loadBlocksLocked()
+            }
+        }
+    }
+
+    private suspend fun loadBlocksLocked() {
+        val page = _pages.value.getOrNull(_pageIndex.value) ?: run {
+            _blocks.value = emptyList()
+            return
+        }
+        _blocks.value = blockRepo.ensureBlocks(page.id, page.text)
+    }
+
+    private suspend fun refreshPagesLocked() {
+        if (openDocumentId == 0L) return
+        _pages.value = blockRepo.pagesFor(ownerKind, openDocumentId)
+        if (_pageIndex.value !in _pages.value.indices) {
+            _pageIndex.value = _pages.value.lastIndex.coerceAtLeast(0)
+        }
+    }
+
+    /** A block's text changed: show it now, queue the write, flush after a quiet half second. */
+    fun setBlockContent(pageId: Long, blockId: String, content: String) {
+        _blocks.value = _blocks.value.map {
+            if (it.id == blockId) {
+                it.copy(content = content, kind = com.blife_os.bisto.core.BlockSplit.kindOf(content).name)
+            } else it
+        }
+        queue.put(pageId, blockId, content)
+        _saveState.value = SaveState.SAVING
+        debounceJob?.cancel()
+        debounceJob = viewModelScope.launch {
+            delay(500)
+            flushLocked()
+        }
+    }
+
+    /** Flush every pending block write now. Safe to call on back/page-switch/dispose. */
+    fun flushNow() {
+        debounceJob?.cancel()
+        viewModelScope.launch { flushLocked() }
+    }
+
+    fun retrySave() = flushNow()
+
+    private suspend fun flushLocked() {
+        flushMutex.withLock {
+            val pending = queue.drain()
+            if (pending.isEmpty()) {
+                if (_saveState.value == SaveState.SAVING) _saveState.value = SaveState.SAVED
+                return
+            }
+            _saveState.value = SaveState.SAVING
+            try {
+                blockRepo.setContents(pending.map { Triple(it.pageId, it.blockId, it.content) })
+                // Derived copies changed in the DB; keep the in-memory page text honest too.
+                refreshPagesLocked()
+                _saveError.value = null
+                _saveState.value = if (queue.isEmpty) SaveState.SAVED else SaveState.SAVING
+            } catch (cancelled: CancellationException) {
+                pending.forEach { queue.put(it.pageId, it.blockId, it.content) }
+                throw cancelled
+            } catch (failure: Exception) {
+                // Nothing is dropped: the writes go back in the queue and the failure shows.
+                pending.forEach { queue.put(it.pageId, it.blockId, it.content) }
+                _saveError.value = failure.message ?: failure.javaClass.simpleName
+                _saveState.value = SaveState.FAILED
+            }
+        }
+    }
+
+    override fun onCleared() {
+        // The last flush must survive the ViewModel: run it non-cancellably off the main scope.
+        if (!queue.isEmpty) {
+            val pending = queue.drain()
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                withContext(NonCancellable) {
+                    runCatching {
+                        blockRepo.setContents(pending.map { Triple(it.pageId, it.blockId, it.content) })
+                    }
+                }
+            }
+        }
+        super.onCleared()
+    }
+
+    /** Runs a write, surfacing failure as save state instead of swallowing it. */
+    protected fun runSave(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            _saveState.value = SaveState.SAVING
+            try {
+                flushLocked()
+                block()
+                _saveError.value = null
+                if (queue.isEmpty) _saveState.value = SaveState.SAVED
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                _saveError.value = failure.message ?: failure.javaClass.simpleName
+                _saveState.value = SaveState.FAILED
+            }
+        }
+    }
+
+    // ---------- block operations ----------
+
+    fun insertBlock(pageId: Long, index: Int, content: String, onCreated: ((String) -> Unit)? = null) {
+        runSave {
+            val made = blockRepo.insert(pageId, index, content)
+            _blocks.value = blockRepo.forPage(pageId)
+            refreshPagesLocked()
+            onCreated?.invoke(made.id)
+        }
+    }
+
+    fun deleteBlock(pageId: Long, blockId: String) {
+        runSave {
+            val orphanedImages = blockRepo.remove(pageId, blockId)
+            _blocks.value = blockRepo.forPage(pageId)
+            refreshPagesLocked()
+            deleteImageFiles(orphanedImages)
+        }
+    }
+
+    fun setBlockData(pageId: Long, blockId: String, data: String) {
+        _blocks.value = _blocks.value.map { if (it.id == blockId) it.copy(data = data) else it }
+        runSave {
+            blockRepo.setData(pageId, blockId, data)
+            refreshPagesLocked()
+        }
+    }
+
+    /** Undo/redo/whole-page transform: identity-preserving rewrite through the repository. */
+    fun rewriteBlocks(pageId: Long, text: String, onDone: ((List<NoteBlockEntity>) -> Unit)? = null) {
+        runSave {
+            val made = blockRepo.rewrite(pageId, text)
+            _blocks.value = made
+            refreshPagesLocked()
+            onDone?.invoke(made)
+        }
+    }
+
+    fun moveBlock(pageId: Long, from: Int, to: Int) {
+        runSave {
+            blockRepo.move(pageId, from, to)
+            _blocks.value = blockRepo.forPage(pageId)
+            refreshPagesLocked()
+        }
+    }
+
+    // ---------- page operations ----------
+
+    fun goToPage(index: Int) {
+        if (_pages.value.isEmpty()) return
+        val target = index.coerceIn(0, _pages.value.lastIndex)
+        if (target == _pageIndex.value) return
+        flushNow()
+        _pageIndex.value = target
+        viewModelScope.launch { loadBlocksLocked() }
+    }
+
+    fun addPage(documentId: Long, afterIndex: Int = _pageIndex.value) {
+        runSave {
+            val at = blockRepo.addPage(ownerKind, documentId, afterIndex)
+            refreshPagesLocked()
+            _pageIndex.value = at
+            loadBlocksLocked()
+        }
+    }
+
+    fun duplicatePage(documentId: Long, index: Int) {
+        runSave {
+            val at = blockRepo.duplicatePage(ownerKind, documentId, index)
+            refreshPagesLocked()
+            _pageIndex.value = at
+            loadBlocksLocked()
+        }
+    }
+
+    fun deletePage(documentId: Long, index: Int) {
+        runSave {
+            val orphanedImages = blockRepo.deletePage(ownerKind, documentId, index)
+            refreshPagesLocked()
+            _pageIndex.value = index.coerceAtMost(_pages.value.lastIndex).coerceAtLeast(0)
+            loadBlocksLocked()
+            deleteImageFiles(orphanedImages)
+        }
+    }
+
+    fun movePage(documentId: Long, from: Int, to: Int) {
+        runSave {
+            blockRepo.movePage(ownerKind, documentId, from, to)
+            refreshPagesLocked()
+            _pageIndex.value = to.coerceIn(0, _pages.value.lastIndex.coerceAtLeast(0))
+            loadBlocksLocked()
+        }
+    }
+
+    fun importPages(documentId: Long, texts: List<String>) {
+        if (texts.isEmpty()) return
+        runSave {
+            val firstImported = blockRepo.importPages(ownerKind, documentId, texts)
+            refreshPagesLocked()
+            if (firstImported >= 0) {
+                _pageIndex.value = firstImported.coerceAtMost(_pages.value.lastIndex)
+                loadBlocksLocked()
+            }
+        }
+    }
+
+    fun setPageOverride(documentId: Long, pageId: Long, field: PageField, value: String?) {
+        _pages.value = _pages.value.map { page ->
+            if (page.id != pageId) page else when (field) {
+                PageField.PAPER -> page.copy(paper = value)
+                PageField.BACKGROUND -> page.copy(background = value)
+                PageField.INK -> page.copy(ink = value)
+                PageField.SIZE -> page.copy(fontSp = value?.toFloatOrNull())
+                PageField.FONT -> page.copy(font = value)
+            }
+        }
+        viewModelScope.launch {
+            runCatching {
+                val dao = db.notePageDao()
+                when (field) {
+                    PageField.PAPER -> dao.setPaper(pageId, value)
+                    PageField.BACKGROUND -> dao.setBackground(pageId, value)
+                    PageField.INK -> dao.setInk(pageId, value)
+                    PageField.SIZE -> dao.setFontSp(pageId, value?.toFloatOrNull())
+                    PageField.FONT -> dao.setFont(pageId, value)
+                }
+            }.onFailure { failure ->
+                _saveError.value = failure.message
+                _saveState.value = SaveState.FAILED
+            }
+        }
+    }
+
+    fun applyBulk(
+        documentId: Long,
+        pageIds: List<Long>,
+        field: PageField,
+        value: String?,
+        mode: PageDefaults.BulkMode
+    ) {
+        val chosen = _pages.value.filter { it.id in pageIds }
+        val targets = PageDefaults.targets(chosen.map { it.id to overridesOf(it) }, field, mode).toSet()
+        runSave {
+            val dao = db.notePageDao()
+            chosen.filter { it.id in targets }.forEach { page ->
+                when (field) {
+                    PageField.PAPER -> dao.setPaper(page.id, value)
+                    PageField.BACKGROUND -> dao.setBackground(page.id, value)
+                    PageField.INK -> dao.setInk(page.id, value)
+                    PageField.SIZE -> dao.setFontSp(page.id, value?.toFloatOrNull())
+                    PageField.FONT -> dao.setFont(page.id, value)
+                }
+            }
+            refreshPagesLocked()
+        }
+    }
+
+    fun hasCustomisation(pageIds: List<Long>, field: PageField): Boolean =
+        _pages.value.filter { it.id in pageIds }
+            .any { field in PageDefaults.overridden(overridesOf(it)) }
+
+    private fun overridesOf(page: NotePageEntity) = PageOverrides(
+        paper = page.paper, background = page.background, ink = page.ink,
+        fontSp = page.fontSp, font = page.font
+    )
+
+    fun updatePageDefaults(block: (PageDefaults.Document) -> PageDefaults.Document) =
+        prefs.updatePageDefaults(block)
+
+    // ---------- swipe + groups ----------
+
+    /** Whether swiping on the page itself turns pages (the strip and buttons always work). */
+    val swipeEnabled: StateFlow<Boolean> = prefs.pageSwipeEnabled
+
+    fun setSwipeEnabled(enabled: Boolean) = prefs.setPageSwipeEnabled(enabled)
+
+    /** This module's groups, flat; the tree shape is core's [com.blife_os.bisto.core.DocumentGroups]. */
+    val groups: StateFlow<List<DocumentGroupEntity>> = groupRepo.observeGroups(ownerKind)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _groupError = MutableStateFlow<String?>(null)
+    val groupError: StateFlow<String?> = _groupError.asStateFlow()
+
+    fun consumeGroupError() {
+        _groupError.value = null
+    }
+
+    private fun groupWrite(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            runCatching { block() }
+                .onFailure { _groupError.value = it.message ?: it.javaClass.simpleName }
+        }
+    }
+
+    fun createGroup(parentId: Long, name: String, icon: String, colour: String) = groupWrite {
+        groupRepo.create(ownerKind, name.trim(), parentId, icon.trim(), colour)
+    }
+
+    fun renameGroup(id: Long, name: String) = groupWrite {
+        groupRepo.rename(id, name.trim())
+    }
+
+    fun editGroup(id: Long, name: String, icon: String, colour: String) = groupWrite {
+        groupRepo.rename(id, name.trim())
+        groupRepo.setAppearance(id, icon.trim(), colour)
+    }
+
+    fun moveGroup(id: Long, newParentId: Long) = groupWrite {
+        if (!groupRepo.reparent(id, newParentId)) {
+            _groupError.value = "move refused"
+        }
+    }
+
+    /** [orderedIds] are the siblings under [parentId] in their new order, top first. */
+    fun reorderGroups(parentId: Long, orderedIds: List<Long>) = groupWrite {
+        groupRepo.reorder(ownerKind, parentId, orderedIds)
+    }
+
+    /** Deleting a group never deletes documents: children and documents move up. */
+    fun deleteGroup(id: Long) = groupWrite {
+        groupRepo.delete(id)
+    }
+
+    fun moveDocumentToGroup(documentId: Long, groupId: Long) = groupWrite {
+        groupRepo.moveDocument(ownerKind, documentId, groupId)
+    }
+
+    /** [orderedIds] are the documents in [groupId] in their new order, top first. */
+    fun reorderDocuments(groupId: Long, orderedIds: List<Long>) = groupWrite {
+        groupRepo.reorderDocuments(ownerKind, groupId, orderedIds)
+    }
+
+    fun setCoverIcon(documentId: Long, coverUri: String?, icon: String) = groupWrite {
+        writeCoverIcon(documentId, coverUri, icon)
+    }
+
+    // ---------- import / export helpers ----------
+
+    /** Every page's text for a document that may not be open (group export). */
+    suspend fun pagesTexts(documentId: Long): List<String> {
+        val pages = blockRepo.pagesFor(ownerKind, documentId)
+        if (pages.isNotEmpty()) return pages.map { it.text }
+        val body = documentBody(documentId)
+        return if (body.isBlank()) listOf("") else listOf(body)
+    }
+
+    /** Markdown import as a brand new document in [groupId]; [onCreated] gets its id. */
+    fun importAsNewDocument(
+        title: String,
+        groupId: Long,
+        texts: List<String>,
+        onCreated: (Long) -> Unit = {}
+    ) {
+        runSave {
+            val id = insertDocument(title, groupId)
+            if (texts.isNotEmpty()) blockRepo.importPages(ownerKind, id, texts)
+            onCreated(id)
+        }
+    }
+
+    // ---------- version history (Phase 8) ----------
+
+    private val _versions = MutableStateFlow<List<com.blife_os.bisto.data.entity.HistoryVersionEntity>>(emptyList())
+    val versions: StateFlow<List<com.blife_os.bisto.data.entity.HistoryVersionEntity>> =
+        _versions.asStateFlow()
+
+    private var historyIntervalJob: Job? = null
+    private var closedForId: Long = 0L
+
+    private suspend fun openStableId(): String? {
+        if (openDocumentId == 0L) return null
+        return if (ownerKind == NotePageEntity.OWNER_IDEA) {
+            db.ideaDao().byId(openDocumentId)?.stableId
+        } else {
+            db.noteDao().byId(openDocumentId)?.stableId
+        }
+    }
+
+    fun refreshVersions() {
+        viewModelScope.launch {
+            val stableId = openStableId() ?: return@launch
+            _versions.value = historyRepo.versions(ownerKind, stableId)
+        }
+    }
+
+    /**
+     * Capture a version of the open document. Flushes pending autosave
+     * first, so a version never snapshots stale blocks; identical states
+     * dedupe in the repository, so this is safe to call on every close.
+     */
+    suspend fun captureVersion(
+        trigger: com.blife_os.bisto.core.HistoryCore.Trigger,
+        label: String = ""
+    ): com.blife_os.bisto.data.history.HistoryRepository.CaptureResult {
+        if (openDocumentId == 0L) {
+            return com.blife_os.bisto.data.history.HistoryRepository.CaptureResult.DocumentMissing
+        }
+        flushLocked()
+        // Hashing/compression off the main thread: a large document must
+        // never jank the editor for a background version.
+        val result = withContext(Dispatchers.Default) {
+            historyRepo.capture(
+                ownerKind, openDocumentId, prefs.historySettings.value, trigger, label
+            )
+        }
+        if (result is com.blife_os.bisto.data.history.HistoryRepository.CaptureResult.Saved) {
+            // Retention runs after a capture, never on a timer of its own:
+            // bounded work, only when history actually grew.
+            runCatching { historyRepo.cleanup(prefs.historySettings.value) }
+            refreshVersions()
+        }
+        return result
+    }
+
+    fun saveVersionNow(label: String, onResult: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val result = runCatching {
+                captureVersion(com.blife_os.bisto.core.HistoryCore.Trigger.MANUAL, label)
+            }.getOrNull()
+            onResult(
+                result is com.blife_os.bisto.data.history.HistoryRepository.CaptureResult.Saved
+            )
+        }
+    }
+
+    private fun startHistoryInterval() {
+        historyIntervalJob?.cancel()
+        historyIntervalJob = viewModelScope.launch {
+            while (true) {
+                val minutes = prefs.historySettings.value.intervalMinutes
+                delay((if (minutes > 0) minutes else 10) * 60_000L)
+                if (openDocumentId != 0L) {
+                    runCatching {
+                        captureVersion(com.blife_os.bisto.core.HistoryCore.Trigger.INTERVAL)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Editor is leaving (top-bar back or dispose; both may fire, the guard
+     * dedupes). Capture-on-close runs non-cancellably like the final
+     * autosave flush, because the nav pop can cancel viewModelScope.
+     */
+    fun closeDocument() {
+        val documentId = openDocumentId
+        if (documentId == 0L || closedForId == documentId) return
+        closedForId = documentId
+        historyIntervalJob?.cancel()
+        val pending = queue.drain()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            withContext(NonCancellable) {
+                runCatching {
+                    if (pending.isNotEmpty()) {
+                        blockRepo.setContents(
+                            pending.map { Triple(it.pageId, it.blockId, it.content) }
+                        )
+                    }
+                    val result = historyRepo.capture(
+                        ownerKind, documentId, prefs.historySettings.value,
+                        com.blife_os.bisto.core.HistoryCore.Trigger.CLOSE
+                    )
+                    if (result is com.blife_os.bisto.data.history.HistoryRepository.CaptureResult.Saved) {
+                        historyRepo.cleanup(prefs.historySettings.value)
+                    }
+                }
+            }
+        }
+    }
+
+    fun setVersionPinned(versionId: Long, pinned: Boolean) {
+        viewModelScope.launch {
+            historyRepo.setPinned(versionId, pinned)
+            refreshVersions()
+        }
+    }
+
+    fun deleteVersion(versionId: Long) {
+        viewModelScope.launch {
+            historyRepo.deleteVersion(versionId)
+            refreshVersions()
+        }
+    }
+
+    suspend fun compareVersionWithCurrent(
+        versionId: Long
+    ): com.blife_os.bisto.core.HistoryCore.Comparison? {
+        flushLocked()
+        return historyRepo.compareWithCurrent(versionId)
+    }
+
+    /**
+     * Restore a version into the open document. The repository captures a
+     * safety version of the current state first; undo/caret/scroll state
+     * is cleared so nothing resurrects pre-restore text.
+     */
+    fun restoreVersion(
+        versionId: Long,
+        onDone: (com.blife_os.bisto.data.history.HistoryRepository.RestoreResult?) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            flushLocked()
+            val result = runCatching {
+                historyRepo.restore(versionId, prefs.historySettings.value)
+            }.getOrNull()
+            if (result != null) {
+                histories.clear()
+                startedHistories.clear()
+                caretByPage.clear()
+                scrollByPage.clear()
+                _pageIndex.value = 0
+                refreshPagesLocked()
+                loadBlocksLocked()
+                refreshVersions()
+            }
+            onDone(result)
+        }
+    }
+
+    /** Saved-version count for delete warnings; 0 when history is empty. */
+    suspend fun historyCountFor(ids: List<Long>): Int {
+        var total = 0
+        ids.forEach { id ->
+            val stableId = if (ownerKind == NotePageEntity.OWNER_IDEA) {
+                db.ideaDao().byId(id)?.stableId
+            } else {
+                db.noteDao().byId(id)?.stableId
+            }
+            if (!stableId.isNullOrBlank()) total += historyRepo.versionCount(ownerKind, stableId)
+        }
+        return total
+    }
+
+    // ---------- document operations ----------
+
+    /** Hook for per-kind cleanup when documents are deleted (idea reminders cancel here). */
+    protected open fun onDocumentsDeleted(ids: List<Long>) = Unit
+
+    /** Deletes documents with their pages, blocks and now-unreferenced image files. */
+    fun deleteMany(ids: List<Long>) {
+        onDocumentsDeleted(ids)
+        runSave {
+            val orphaned = mutableSetOf<String>()
+            ids.forEach { id -> orphaned += blockRepo.deleteDocument(ownerKind, id) }
+            deleteImageFiles(orphaned)
+        }
+    }
+
+    fun tagMany(ids: List<Long>, tag: String) {
+        runSave {
+            ids.forEach { id ->
+                val current = readTags(id) ?: return@forEach
+                writeTags(id, com.blife_os.bisto.core.Tags.add(current, tag))
+            }
+        }
+    }
+
+    /** Only app-relative image copies are ever deleted, and only once unreferenced. */
+    protected suspend fun deleteImageFiles(targets: Set<String>) {
+        if (targets.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            targets.forEach { target ->
+                if ((target.startsWith("images/") || target.startsWith("attachments/")) &&
+                    ".." !in target
+                ) {
+                    runCatching {
+                        java.io.File(getApplication<android.app.Application>().filesDir, target).delete()
+                    }
+                }
+            }
+        }
+    }
+}

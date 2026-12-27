@@ -94,8 +94,8 @@ class SpecialRowsTest {
 
     @Test
     fun a_formula_can_never_do_anything_but_arithmetic() {
-        // Anything that is not a number, an operator, a bracket or a known function works out to 0
-        // rather than being run.
-        assertEquals("0", Formula.value("System.exit(0)", emptyMap()))
+        // Anything that is not a number, an operator, a bracket or a known function is a visible
+        // #VALUE error rather than being run (or silently becoming 0).
+        assertEquals("#VALUE", Formula.value("System.exit(0)", emptyMap()))
     }
 }

@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Auto Backup (Android 11 and older): the database, the settings, and the files the
+     database points at. Without the last two a restore brought back notes whose images
+     were gone and settings that had reverted. -->
 <full-backup-content>
     <include domain="database" path="blife.db" />
+    <include domain="sharedpref" path="blife_settings.xml" />
+    <include domain="file" path="images/" />
+    <include domain="file" path="attachments/" />
 </full-backup-content>

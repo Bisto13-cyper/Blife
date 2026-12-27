@@ -1,9 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: cloud backup and device-to-device transfer carry the same set: the
+     database, the settings, and the image/attachment files the database points at. -->
 <data-extraction-rules>
     <cloud-backup>
         <include domain="database" path="blife.db" />
+        <include domain="sharedpref" path="blife_settings.xml" />
+        <include domain="file" path="images/" />
+        <include domain="file" path="attachments/" />
     </cloud-backup>
     <device-transfer>
         <include domain="database" path="blife.db" />
+        <include domain="sharedpref" path="blife_settings.xml" />
+        <include domain="file" path="images/" />
+        <include domain="file" path="attachments/" />
     </device-transfer>
 </data-extraction-rules>

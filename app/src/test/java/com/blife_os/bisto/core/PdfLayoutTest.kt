@@ -53,4 +53,73 @@ class PdfLayoutTest {
     fun an_empty_note_makes_no_pages() {
         assertTrue(PdfLayout.paginate(emptyList(), 100f).isEmpty())
     }
+
+    @Test
+    fun assemble_covers_every_page_with_a_break_between() {
+        val rows = PdfLayout.assemble("My note", listOf("first page", "second page", "third"))
+        assertEquals(PdfRowKind.TITLE, rows.first().kind)
+        assertEquals("My note", rows.first().text)
+        assertEquals(2, rows.count { it.kind == PdfRowKind.PAGE_BREAK })
+        assertEquals(
+            listOf("first page", "second page", "third"),
+            rows.filter { it.kind == PdfRowKind.TEXT }.map { it.text }
+        )
+    }
+
+    @Test
+    fun assemble_classifies_the_lines_a_page_is_made_of() {
+        val page = listOf(
+            "# Big", "## Mid", "### Small", "> quoted", "- [ ] open", "- [x] done",
+            "• bullet", "- dash bullet", "1. numbered", "────",
+            "| a | b |", "| --- | --- |", "| 1 | 2 |",
+            "![a cat](images/1.png)", "[report.pdf](attachments/report.pdf)", "plain"
+        ).joinToString("\n")
+        val rows = PdfLayout.assemble("", listOf(page))
+        val kinds = rows.map { it.kind }
+        assertEquals(
+            listOf(
+                PdfRowKind.HEADING, PdfRowKind.HEADING, PdfRowKind.HEADING, PdfRowKind.QUOTE,
+                PdfRowKind.CHECK, PdfRowKind.CHECK, PdfRowKind.BULLET, PdfRowKind.BULLET,
+                PdfRowKind.NUMBERED, PdfRowKind.DIVIDER, PdfRowKind.TABLE, PdfRowKind.TABLE,
+                PdfRowKind.IMAGE, PdfRowKind.ATTACHMENT, PdfRowKind.TEXT
+            ),
+            kinds
+        )
+        assertEquals(listOf(1, 2, 3), rows.take(3).map { it.level })
+        assertEquals(false, rows[4].checked)
+        assertEquals(true, rows[5].checked)
+        assertEquals("open", rows[4].text)
+        assertEquals("a  |  b", rows[10].text)
+        assertEquals("a cat", rows[12].text)
+        assertEquals("images/1.png", rows[12].target)
+        assertEquals("report.pdf", rows[13].text)
+        assertEquals("attachments/report.pdf", rows[13].target)
+    }
+
+    @Test
+    fun assemble_strips_inline_markers_but_keeps_the_words() {
+        val page = "**bold** *italic* <u>under</u> ~~gone~~ ==lit== `code` " +
+            "[[r]]red[[/]] [label](https://example.com)"
+        val row = PdfLayout.assemble("", listOf(page)).single()
+        assertEquals("bold italic under gone lit code red label", row.text)
+    }
+
+    @Test
+    fun assemble_expands_a_toggle_and_honours_an_inner_page_break() {
+        val page = "> [!toggle]- Physics\n> speed\n\n--- page ---\n\nafter"
+        val rows = PdfLayout.assemble("", listOf(page))
+        assertEquals(PdfRowKind.HEADING, rows[0].kind)
+        assertEquals("Physics", rows[0].text)
+        assertEquals("speed", rows[1].text)
+        assertEquals(1, rows.count { it.kind == PdfRowKind.PAGE_BREAK })
+        assertEquals("after", rows.last().text)
+    }
+
+    @Test
+    fun assembled_rows_still_paginate_without_loss() {
+        val pages = (1..5).map { "page $it\n\n" + (1..40).joinToString("\n") { "line $it" } }
+        val rows = PdfLayout.assemble("T", pages)
+        val sheets = PdfLayout.paginate(rows, pageHeight = 700f)
+        assertEquals(rows, sheets.flatten())
+    }
 }

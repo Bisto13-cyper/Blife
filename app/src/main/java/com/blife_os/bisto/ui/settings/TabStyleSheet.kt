@@ -38,7 +38,13 @@ fun TabStyleSheetContent(
     bar: List<EditorAction>,
     onUpdateStyle: ((Preferences.PageStyle) -> Preferences.PageStyle) -> Unit,
     onToggleAction: (EditorAction) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Global default page look + swipe behaviour, when the tab provides them. */
+    defaults: com.blife_os.bisto.core.PageDefaults.Document? = null,
+    onDefaults: (((com.blife_os.bisto.core.PageDefaults.Document) ->
+        com.blife_os.bisto.core.PageDefaults.Document) -> Unit)? = null,
+    swipeEnabled: Boolean? = null,
+    onSwipeEnabled: ((Boolean) -> Unit)? = null
 ) {
     Column(
         modifier = modifier
@@ -53,6 +59,22 @@ fun TabStyleSheetContent(
             ground = ground,
             onUpdate = onUpdateStyle
         )
+        if (defaults != null && onDefaults != null) {
+            Spacer(Modifier.size(14.dp))
+            com.blife_os.bisto.ui.notes.DefaultsLookContent(
+                defaults = defaults,
+                onDefaults = onDefaults
+            )
+            if (swipeEnabled != null && onSwipeEnabled != null) {
+                Spacer(Modifier.size(14.dp))
+                com.blife_os.bisto.ui.notes.SwipeSettingsContent(
+                    defaults = defaults,
+                    onDefaults = onDefaults,
+                    swipeEnabled = swipeEnabled,
+                    onSwipeEnabled = onSwipeEnabled
+                )
+            }
+        }
         Spacer(Modifier.size(10.dp))
         Text(
             text = stringResource(R.string.tab_bar_title),
@@ -112,6 +134,7 @@ internal fun actionLabel(action: EditorAction): Int = when (action) {
     EditorAction.HIGHLIGHT -> R.string.action_highlight
     EditorAction.BOLD -> R.string.action_bold
     EditorAction.ITALIC -> R.string.action_italic
+    EditorAction.UNDERLINE -> R.string.action_underline
     EditorAction.STRIKE -> R.string.action_strike
     EditorAction.LINK -> R.string.action_link
     EditorAction.DIVIDER -> R.string.action_divider

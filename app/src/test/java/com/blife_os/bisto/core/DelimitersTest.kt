@@ -16,10 +16,51 @@ class DelimitersTest {
     private val paren = Delimiters.Pair("(", ")")
 
     @Test
-    fun a_selection_is_wrapped_and_the_caret_lands_after_it() {
+    fun a_selection_is_wrapped_and_stays_selected() {
         val edit = Delimiters.wrap("say hello now", 4, 9, quote)
         assertEquals("say \"hello\" now", edit.text)
-        assertEquals("say \"hello\"".length, edit.selectionStart)
+        // The wrapped words stay selected, so the toolbar can toggle the pair back off.
+        assertEquals(5, edit.selectionStart)
+        assertEquals(10, edit.selectionEnd)
+        assertEquals("hello", edit.text.substring(edit.selectionStart, edit.selectionEnd))
+    }
+
+    @Test
+    fun typing_a_quote_over_a_selected_word_wraps_it_and_keeps_it_selected() {
+        val edit = Delimiters.wrapSelectionWithTyped("say hello now", 4, 9, "\"")!!
+        assertEquals("say \"hello\" now", edit.text)
+        assertEquals(5, edit.selectionStart)
+        assertEquals(10, edit.selectionEnd)
+    }
+
+    @Test
+    fun typing_an_opening_bracket_over_a_selection_wraps_it() {
+        for ((typed, wrapped) in listOf("(" to "(hello)", "[" to "[hello]", "{" to "{hello}", "'" to "'hello'", "`" to "`hello`")) {
+            val edit = Delimiters.wrapSelectionWithTyped("say hello now", 4, 9, typed)!!
+            assertEquals("say $wrapped now", edit.text)
+            assertEquals("hello", edit.text.substring(edit.selectionStart, edit.selectionEnd))
+        }
+    }
+
+    @Test
+    fun typing_over_nothing_selected_does_not_wrap() {
+        // Empty selection: normal typing (autoClose) owns it, not the wrap.
+        assertNull(Delimiters.wrapSelectionWithTyped("ab", 1, 1, "("))
+        assertNull(Delimiters.wrapSelectionWithTyped("ab", 1, 1, "\""))
+        // And the empty-selection pair insertion itself is unchanged.
+        val edit = Delimiters.wrap("ab", 1, 1, paren)
+        assertEquals("a()b", edit.text)
+        assertEquals(2, edit.selectionStart)
+        assertEquals(2, edit.selectionEnd)
+    }
+
+    @Test
+    fun typing_a_character_that_opens_no_pair_never_wraps() {
+        assertNull(Delimiters.wrapSelectionWithTyped("say hello now", 4, 9, "x"))
+        assertNull(Delimiters.wrapSelectionWithTyped("say hello now", 4, 9, ")"))
+        assertNull(Delimiters.wrapSelectionWithTyped("say hello now", 4, 9, ""))
+        // Markdown markers are toolbar wraps, not typed wraps.
+        assertNull(Delimiters.wrapSelectionWithTyped("say hello now", 4, 9, "*"))
     }
 
     @Test

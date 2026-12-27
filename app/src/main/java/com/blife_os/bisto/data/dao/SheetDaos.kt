@@ -10,6 +10,7 @@ import com.blife_os.bisto.data.entity.SheetEntity
 import com.blife_os.bisto.data.entity.SheetGroupEntity
 import com.blife_os.bisto.data.entity.SheetModelEntity
 import com.blife_os.bisto.data.entity.SheetRowEntity
+import com.blife_os.bisto.data.entity.SheetViewEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -23,6 +24,12 @@ interface SheetDao {
 
     @Query("SELECT * FROM sheets WHERE id = :id")
     suspend fun byId(id: Long): SheetEntity?
+
+    @Query("SELECT * FROM sheets WHERE stableId = :stableId")
+    suspend fun byStableId(stableId: String): SheetEntity?
+
+    @Query("SELECT * FROM sheets WHERE stableId = :stableId")
+    fun observeByStableId(stableId: String): Flow<SheetEntity?>
 
     @Query("SELECT * FROM sheets ORDER BY id ASC")
     suspend fun listAll(): List<SheetEntity>
@@ -64,8 +71,23 @@ interface SheetRowDao {
     @Query("SELECT * FROM sheet_rows ORDER BY id ASC")
     suspend fun listAll(): List<SheetRowEntity>
 
+    @Query("SELECT * FROM sheet_rows WHERE stableId = :stableId")
+    suspend fun byStableId(stableId: String): SheetRowEntity?
+
+    @Query("SELECT * FROM sheet_rows WHERE stableId = :stableId")
+    fun observeByStableId(stableId: String): Flow<SheetRowEntity?>
+
     @Insert
     suspend fun insert(row: SheetRowEntity): Long
+
+    @Insert
+    suspend fun insertAll(rows: List<SheetRowEntity>)
+
+    @Update
+    suspend fun updateAll(rows: List<SheetRowEntity>)
+
+    @Query("DELETE FROM sheet_rows WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
 
     /** Puts rows back as they were, whether they still exist or were deleted. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -92,6 +114,15 @@ interface SheetModelDao {
 
     @Query("SELECT * FROM sheet_models WHERE name = :name LIMIT 1")
     suspend fun byName(name: String): SheetModelEntity?
+
+    @Query("SELECT * FROM sheet_models WHERE id = :id")
+    suspend fun byId(id: Long): SheetModelEntity?
+
+    @Query("SELECT * FROM sheet_models WHERE stableId = :stableId")
+    suspend fun byStableId(stableId: String): SheetModelEntity?
+
+    @Query("SELECT * FROM sheet_models WHERE stableId = :stableId")
+    fun observeByStableId(stableId: String): Flow<SheetModelEntity?>
 
     @Insert
     suspend fun insert(model: SheetModelEntity): Long
@@ -131,4 +162,33 @@ interface SheetGroupDao {
     /** Moves the groups that sit inside one group up to another, so no branch is lost. */
     @Query("UPDATE sheet_groups SET parentId = :to WHERE parentId = :from")
     suspend fun moveChildren(from: Long, to: Long)
+}
+
+
+@Dao
+interface SheetViewDao {
+
+    @Query("SELECT * FROM sheet_views WHERE sheetId = :sheetId ORDER BY position ASC, id ASC")
+    fun observeForSheet(sheetId: Long): Flow<List<SheetViewEntity>>
+
+    @Query("SELECT * FROM sheet_views WHERE sheetId = :sheetId ORDER BY position ASC, id ASC")
+    suspend fun forSheet(sheetId: Long): List<SheetViewEntity>
+
+    @Query("SELECT * FROM sheet_views ORDER BY id ASC")
+    suspend fun listAll(): List<SheetViewEntity>
+
+    @Insert
+    suspend fun insert(view: SheetViewEntity): Long
+
+    @Insert
+    suspend fun insertAll(views: List<SheetViewEntity>)
+
+    @Update
+    suspend fun update(view: SheetViewEntity)
+
+    @Delete
+    suspend fun delete(view: SheetViewEntity)
+
+    @Query("DELETE FROM sheet_views WHERE sheetId = :sheetId")
+    suspend fun deleteForSheet(sheetId: Long)
 }

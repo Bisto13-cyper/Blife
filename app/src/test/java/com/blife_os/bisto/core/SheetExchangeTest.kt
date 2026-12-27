@@ -38,7 +38,8 @@ class SheetExchangeTest {
         val read = (back as SheetExchange.Result.Ok).payload
         assertEquals(payload.title, read.title)
         assertEquals(payload.type, read.type)
-        assertEquals(payload.columns, read.columns)
+        assertEquals(payload.columns, read.columns.map { it.copy(id = "") })
+        assertTrue(read.columns.all { it.id.isNotBlank() })
         assertEquals(payload.restrictScores, read.restrictScores)
         assertEquals(payload.note, read.note)
         assertEquals(payload.rows, read.rows)
@@ -107,7 +108,7 @@ class SheetExchangeTest {
         val model = payload.copy(kind = SheetExchange.KIND_MODEL, rows = emptyList())
         val back = SheetExchange.fromBcsv(SheetExchange.toBcsv(model)) as SheetExchange.Result.Ok
         assertEquals(SheetExchange.KIND_MODEL, back.payload.kind)
-        assertEquals(payload.columns, back.payload.columns)
+        assertEquals(payload.columns, back.payload.columns.map { it.copy(id = "") })
     }
 
     @Test

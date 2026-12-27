@@ -15,7 +15,14 @@ enum class BlockId {
 
 enum class ProjectStatus { ACTIVE, PAUSED, DONE }
 
-enum class IdeaStatus { IDEA, PLANNED, STARTED, PARKED }
+enum class IdeaStatus { IDEA, PLANNED, STARTED, DONE, PARKED }
+
+/**
+ * One-line ideas are captured in a breath and live as a title; full ideas open into the
+ * shared document page. Promoting one to the other changes only this field — the row, its
+ * id, group, tags and (from Phase 7) its relationships are the same idea throughout.
+ */
+enum class IdeaKind { ONE_LINE, FULL }
 
 enum class GoalStatus { OPEN, DONE, DROPPED }
 

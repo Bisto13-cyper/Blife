@@ -33,6 +33,12 @@ object ListFormat {
 
     private val bulletGlyphs = listOf('•', '°', '٭')
 
+    /** A checklist line: indent, then "- [ ]"/"- [x]" and whatever words follow (maybe none). */
+    private val checkLine = Regex("^(\\s*)- \\[[ xX]](?: (.*))?$")
+
+    /** A dash-bullet line: indent, then "- " and whatever words follow (maybe none). */
+    private val dashLine = Regex("^(\\s*)- (.*)$")
+
     private val markerLine = Regex("^([•°٭]|\\d{1,3}\\.|[IVXLCDM]{1,10}\\.)\\s*$")
     private val existingMarker = Regex("^\\s*(?:[•°٭▪◦]|\\d{1,4}[.)]|[IVXLCDM]{1,12}[.)])\\s+")
 
@@ -159,6 +165,24 @@ object ListFormat {
         val finished = text.substring(finishedStart, finishedEnd)
         val trimmed = finished.trim()
         if (trimmed.isEmpty()) return null
+
+        // Checklist and dash-bullet lines carry their marker on, always as an open box.
+        // Return on an empty one takes the marker away, leaving a plain line.
+        val check = checkLine.matchEntire(finished)
+        val dash = if (check == null) dashLine.matchEntire(finished) else null
+        if (check != null || dash != null) {
+            val indent = (check ?: dash)!!.groupValues[1]
+            val body = (check ?: dash)!!.groupValues[2]
+            if (body.isBlank()) {
+                val newText = text.substring(0, finishedStart) + text.substring(finishedEnd)
+                val newCaret = (caret - finished.length).coerceAtLeast(finishedStart)
+                return TextEdit(newText, newCaret, newCaret)
+            }
+            val insertion = indent + if (check != null) "- [ ] " else "- "
+            val newText = text.substring(0, caret) + insertion + text.substring(caret)
+            val newCaret = caret + insertion.length
+            return TextEdit(newText, newCaret, newCaret)
+        }
 
         val markerMatch = existingMarker.find(finished) ?: return null
         val body = stripMarker(finished)

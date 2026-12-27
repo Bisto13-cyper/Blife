@@ -13,6 +13,9 @@ import com.blife_os.bisto.data.entity.ProjectEntity
 import com.blife_os.bisto.data.entity.PersonEntity
 import com.blife_os.bisto.data.entity.ProjectMemberEntity
 import com.blife_os.bisto.data.entity.ProjectStepEntity
+import com.blife_os.bisto.core.model.IdeaKind
+import com.blife_os.bisto.core.model.IdeaStatus
+import com.blife_os.bisto.core.model.Priority
 import com.blife_os.bisto.data.entity.QuickNoteEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -24,6 +27,12 @@ interface ProjectDao {
 
     @Query("SELECT * FROM projects WHERE id = :id")
     suspend fun byId(id: Long): ProjectEntity?
+
+    @Query("SELECT * FROM projects WHERE stableId = :stableId")
+    suspend fun byStableId(stableId: String): ProjectEntity?
+
+    @Query("SELECT * FROM projects WHERE stableId = :stableId")
+    fun observeByStableId(stableId: String): Flow<ProjectEntity?>
 
     @Query("SELECT * FROM projects ORDER BY id ASC")
     suspend fun listAll(): List<ProjectEntity>
@@ -75,6 +84,12 @@ interface PersonDao {
     @Query("SELECT * FROM people WHERE id = :id")
     suspend fun find(id: Long): PersonEntity?
 
+    @Query("SELECT * FROM people WHERE stableId = :stableId")
+    suspend fun byStableId(stableId: String): PersonEntity?
+
+    @Query("SELECT * FROM people WHERE stableId = :stableId")
+    fun observeByStableId(stableId: String): Flow<PersonEntity?>
+
     @Query("SELECT * FROM people ORDER BY id ASC")
     suspend fun listAll(): List<PersonEntity>
 
@@ -122,6 +137,12 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE id = :id")
     suspend fun byId(id: Long): NoteEntity?
 
+    @Query("SELECT * FROM notes WHERE stableId = :stableId")
+    suspend fun byStableId(stableId: String): NoteEntity?
+
+    @Query("SELECT * FROM notes WHERE stableId = :stableId")
+    fun observeByStableId(stableId: String): Flow<NoteEntity?>
+
     @Query("SELECT * FROM notes ORDER BY id ASC")
     suspend fun listAll(): List<NoteEntity>
 
@@ -136,6 +157,66 @@ interface NoteDao {
 
     @Delete
     suspend fun delete(note: NoteEntity)
+
+    // Column-scoped writes: a title/tag/pin edit must never revert the body an autosave just
+    // wrote, and a body sync must never revert a title typed at the same moment.
+    @Query("UPDATE notes SET bodyMarkdown = :body, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setBody(id: Long, body: String, updatedAt: Long)
+
+    @Query("UPDATE notes SET title = :title, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setTitle(id: Long, title: String, updatedAt: Long)
+
+    @Query("UPDATE notes SET tags = :tags, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setTags(id: Long, tags: String, updatedAt: Long)
+
+    @Query("UPDATE notes SET pinned = :pinned, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setPinned(id: Long, pinned: Boolean, updatedAt: Long)
+
+    @Query("UPDATE notes SET ink = :ink, fontSp = :fontSp, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setInkFont(id: Long, ink: String, fontSp: Float, updatedAt: Long)
+
+    // Groups, cover and icon (Phase 2). Moving/reordering is organisation, not an edit, so
+    // setGroup/setPosition deliberately leave updatedAt alone: recency-ordered lists must not
+    // jump because a note was filed away. Cover/icon are visible edits and do bump it.
+    @Query("SELECT * FROM notes WHERE groupId = :groupId ORDER BY position ASC, id ASC")
+    fun observeInGroup(groupId: Long): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM notes WHERE groupId = :groupId ORDER BY position ASC, id ASC")
+    suspend fun listInGroup(groupId: Long): List<NoteEntity>
+
+    @Query("SELECT * FROM notes WHERE groupId IN (:groupIds) ORDER BY position ASC, id ASC")
+    suspend fun listInGroups(groupIds: List<Long>): List<NoteEntity>
+
+    @Query(
+        "SELECT * FROM notes WHERE groupId IN (:groupIds) AND " +
+            "(title LIKE '%' || :query || '%' OR bodyMarkdown LIKE '%' || :query || '%') LIMIT 20"
+    )
+    suspend fun searchInGroups(query: String, groupIds: List<Long>): List<NoteEntity>
+
+    @Query("SELECT MAX(position) FROM notes WHERE groupId = :groupId")
+    suspend fun maxPositionInGroup(groupId: Long): Int?
+
+    @Query("UPDATE notes SET groupId = :groupId, position = :position WHERE id = :id")
+    suspend fun setGroup(id: Long, groupId: Long, position: Int)
+
+    @Query("UPDATE notes SET position = :position WHERE id = :id")
+    suspend fun setPosition(id: Long, position: Int)
+
+    @Query("UPDATE notes SET coverUri = :coverUri, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setCover(id: Long, coverUri: String?, updatedAt: Long)
+
+    @Query("UPDATE notes SET icon = :icon, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setIcon(id: Long, icon: String, updatedAt: Long)
+
+    /** Moves every note of one group to another, used when a group is removed. */
+    @Query("UPDATE notes SET groupId = :to WHERE groupId = :from")
+    suspend fun moveAllFromGroup(from: Long, to: Long)
+
+    @Query("SELECT coverUri FROM notes WHERE coverUri IS NOT NULL")
+    suspend fun allCoverUris(): List<String>
+
+    @Query("DELETE FROM notes WHERE id = :id")
+    suspend fun deleteById(id: Long)
 }
 
 @Dao
@@ -169,6 +250,12 @@ interface IdeaDao {
     @Query("SELECT * FROM ideas WHERE id = :id")
     suspend fun byId(id: Long): IdeaEntity?
 
+    @Query("SELECT * FROM ideas WHERE stableId = :stableId")
+    suspend fun byStableId(stableId: String): IdeaEntity?
+
+    @Query("SELECT * FROM ideas WHERE stableId = :stableId")
+    fun observeByStableId(stableId: String): Flow<IdeaEntity?>
+
     @Query("SELECT * FROM ideas ORDER BY id ASC")
     suspend fun listAll(): List<IdeaEntity>
 
@@ -183,6 +270,94 @@ interface IdeaDao {
 
     @Delete
     suspend fun delete(idea: IdeaEntity)
+
+    @Query("UPDATE ideas SET notes = :body, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setBody(id: Long, body: String, updatedAt: Long)
+
+    @Query("UPDATE ideas SET title = :title, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setTitle(id: Long, title: String, updatedAt: Long)
+
+    @Query("UPDATE ideas SET tags = :tags, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setTags(id: Long, tags: String, updatedAt: Long)
+
+    @Query("UPDATE ideas SET ink = :ink, fontSp = :fontSp, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setInkFont(id: Long, ink: String, fontSp: Float, updatedAt: Long)
+
+    // Groups, cover and icon (Phase 2); same updatedAt rules as the note side.
+    @Query("SELECT * FROM ideas WHERE groupId = :groupId ORDER BY position ASC, id ASC")
+    fun observeInGroup(groupId: Long): Flow<List<IdeaEntity>>
+
+    @Query("SELECT * FROM ideas WHERE groupId = :groupId ORDER BY position ASC, id ASC")
+    suspend fun listInGroup(groupId: Long): List<IdeaEntity>
+
+    @Query("SELECT * FROM ideas WHERE groupId IN (:groupIds) ORDER BY position ASC, id ASC")
+    suspend fun listInGroups(groupIds: List<Long>): List<IdeaEntity>
+
+    @Query(
+        "SELECT * FROM ideas WHERE groupId IN (:groupIds) AND " +
+            "(title LIKE '%' || :query || '%' OR notes LIKE '%' || :query || '%') LIMIT 20"
+    )
+    suspend fun searchInGroups(query: String, groupIds: List<Long>): List<IdeaEntity>
+
+    @Query("SELECT MAX(position) FROM ideas WHERE groupId = :groupId")
+    suspend fun maxPositionInGroup(groupId: Long): Int?
+
+    @Query("UPDATE ideas SET groupId = :groupId, position = :position WHERE id = :id")
+    suspend fun setGroup(id: Long, groupId: Long, position: Int)
+
+    @Query("UPDATE ideas SET position = :position WHERE id = :id")
+    suspend fun setPosition(id: Long, position: Int)
+
+    @Query("UPDATE ideas SET coverUri = :coverUri, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setCover(id: Long, coverUri: String?, updatedAt: Long)
+
+    @Query("UPDATE ideas SET icon = :icon, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setIcon(id: Long, icon: String, updatedAt: Long)
+
+    /** Moves every idea of one group to another, used when a group is removed. */
+    @Query("UPDATE ideas SET groupId = :to WHERE groupId = :from")
+    suspend fun moveAllFromGroup(from: Long, to: Long)
+
+    @Query("SELECT coverUri FROM ideas WHERE coverUri IS NOT NULL")
+    suspend fun allCoverUris(): List<String>
+
+    @Query("DELETE FROM ideas WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    // Idea workflow metadata (Phase 3): column-scoped, so a status tap can never revert
+    // body text an autosave just wrote, and vice versa.
+    @Query("UPDATE ideas SET status = :status, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setStatus(id: Long, status: IdeaStatus, updatedAt: Long)
+
+    @Query("UPDATE ideas SET priority = :priority, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setPriority(id: Long, priority: Priority, updatedAt: Long)
+
+    /** Promotion: kind only. Id, group, tags, dates and reminder are untouched. */
+    @Query("UPDATE ideas SET kind = :kind, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setKind(id: Long, kind: IdeaKind, updatedAt: Long)
+
+    @Query(
+        "UPDATE ideas SET reminderAt = :reminderAt, reminderFired = :reminderFired, " +
+            "updatedAt = :updatedAt WHERE id = :id"
+    )
+    suspend fun setReminder(id: Long, reminderAt: Long?, reminderFired: Boolean, updatedAt: Long)
+
+    /** The sweep's candidates: set, unfired, not done, due by [toMillis]. */
+    @Query(
+        "SELECT * FROM ideas WHERE reminderAt IS NOT NULL AND reminderFired = 0 " +
+            "AND status != 'DONE' AND reminderAt <= :toMillis ORDER BY reminderAt ASC"
+    )
+    suspend fun dueReminders(toMillis: Long): List<IdeaEntity>
+
+    /** Every reminder that should have work scheduled; used after a backup restore. */
+    @Query(
+        "SELECT * FROM ideas WHERE reminderAt IS NOT NULL AND reminderFired = 0 " +
+            "AND status != 'DONE' ORDER BY reminderAt ASC"
+    )
+    suspend fun pendingReminders(): List<IdeaEntity>
+
+    @Query("UPDATE ideas SET reminderFired = 1 WHERE id = :id")
+    suspend fun markReminderFired(id: Long)
 }
 
 @Dao

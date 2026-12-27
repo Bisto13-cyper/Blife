@@ -1,11 +1,19 @@
 package com.blife_os.bisto.ui.ideas
 
 import android.app.Application
-import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.blife_os.bisto.BlifeApplication
+import com.blife_os.bisto.core.EditorAction
+import com.blife_os.bisto.core.IdeaWorkflows
+import com.blife_os.bisto.core.RelatedItemsSource
+import com.blife_os.bisto.core.model.IdeaStatus
+import com.blife_os.bisto.core.model.Priority
+import com.blife_os.bisto.data.prefs.Preferences
+import com.blife_os.bisto.data.repository.IdeaRepository
+import com.blife_os.bisto.data.relation.RelationRepository
+import com.blife_os.bisto.work.ReminderScheduler
 import com.blife_os.bisto.data.entity.IdeaEntity
 import com.blife_os.bisto.data.entity.NotePageEntity
+import com.blife_os.bisto.ui.notes.DocumentTabViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -13,387 +21,210 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class IdeasTabViewModel(application: Application) : AndroidViewModel(application) {
+/**
+ * Ideas on the shared document engine ([DocumentTabViewModel] with ownerKind "idea").
+ * Only idea-row metadata lives here; pages, blocks, autosave and history are shared with Notes.
+ */
+class IdeasTabViewModel(application: Application) :
+    DocumentTabViewModel(application, NotePageEntity.OWNER_IDEA) {
 
-    private val db = (application as BlifeApplication).database
-    private val prefs = (application as BlifeApplication).preferences
-
-    // ---------- real pages ----------
-
-    private val _pages = MutableStateFlow<List<NotePageEntity>>(emptyList())
-
-    /** The note's pages, in order. Empty until [loadPages] has run for the open note. */
-    val pages: StateFlow<List<NotePageEntity>> = _pages.asStateFlow()
-
-    private val _pageIndex = MutableStateFlow(0)
-    val pageIndex: StateFlow<Int> = _pageIndex.asStateFlow()
-
-    /** The document's defaults: paper, ink, size, lettering, and which way the pages turn. */
-    val pageDefaults = prefs.pageDefaults
-
-    private suspend fun refreshPages(noteId: Long) {
-        _pages.value = db.notePageDao().forOwner(noteId, NotePageEntity.OWNER_IDEA)
-        if (_pageIndex.value !in _pages.value.indices) {
-            _pageIndex.value = _pages.value.lastIndex.coerceAtLeast(0)
-        }
-    }
-
-    /**
-     * Makes sure a note always has at least one page to write on, then reads them. A note written
-     * before pages existed is split on its old page marker, so nothing he wrote is left behind.
-     */
-    fun loadPages(noteId: Long) {
-        viewModelScope.launch {
-            val existing = db.notePageDao().forOwner(noteId, NotePageEntity.OWNER_IDEA)
-            if (existing.isEmpty()) {
-                val idea = db.ideaDao().byId(noteId)
-                val texts = com.blife_os.bisto.core.NotePages.split(idea?.notes.orEmpty())
-                texts.forEachIndexed { index, text ->
-                    db.notePageDao().insert(
-                        NotePageEntity(
-                            ownerId = noteId,
-                            ownerKind = NotePageEntity.OWNER_IDEA,
-                            position = index,
-                            text = text
-                        )
-                    )
-                }
-                _pageIndex.value = 0
-            }
-            refreshPages(noteId)
-        }
-    }
-
-    /** Keeps the note's one-string body in step with its pages, so search and the list still work. */
-    private suspend fun syncBody(noteId: Long) {
-        val pages = db.notePageDao().forOwner(noteId, NotePageEntity.OWNER_IDEA)
-        val idea = db.ideaDao().byId(noteId) ?: return
-        val joined = com.blife_os.bisto.core.NotePages.join(pages.map { it.text })
-        if (joined != idea.notes) {
-            db.ideaDao().update(idea.copy(notes = joined, updatedAt = System.currentTimeMillis()))
-        }
-    }
-
-
-    // ---------- blocks ----------
-    //
-    // A page is a list of blocks with identities of their own. The page's text column is rebuilt
-    // from them on every write, so search, export and the lists keep reading one string while the
-    // editor works on the structure.
-
-    private val blockRepo = com.blife_os.bisto.data.repository.NoteBlockRepository(
-        db.noteBlockDao(),
-        db.notePageDao()
-    )
-
-    private var blockWriteJob: kotlinx.coroutines.Job? = null
-    private var pendingBlockWrite: Triple<Long, String, String>? = null
-
-    private val _blocks = MutableStateFlow<List<com.blife_os.bisto.data.entity.NoteBlockEntity>>(emptyList())
-
-    /** The open page's blocks, in flow order. */
-    val blocks: StateFlow<List<com.blife_os.bisto.data.entity.NoteBlockEntity>> = _blocks.asStateFlow()
-
-    /** Reads a page's blocks, cutting them out of its text first if it has none yet. */
-    fun loadBlocks(pageId: Long, text: String) {
-        viewModelScope.launch {
-            blockRepo.ensureBlocks(pageId, text)
-            _blocks.value = blockRepo.forPage(pageId)
-        }
-    }
-
-    /**
-     * A block's text changed. The screen shows it at once; the row is written half a second after
-     * the last keystroke, the same way the page's own text is, so long typing stays light. A write
-     * that is still waiting when the next keystroke arrives is flushed first, never dropped.
-     */
-    fun setBlockContent(pageId: Long, blockId: String, content: String) {
-        _blocks.value = _blocks.value.map {
-            if (it.id == blockId) it.copy(content = content) else it
-        }
-        val previous = pendingBlockWrite
-        pendingBlockWrite = Triple(pageId, blockId, content)
-        blockWriteJob?.cancel()
-        blockWriteJob = viewModelScope.launch {
-            previous?.let { (page, id, text) -> blockRepo.setContent(page, id, text) }
-            kotlinx.coroutines.delay(500)
-            val waiting = pendingBlockWrite
-            if (waiting != null) {
-                blockRepo.setContent(waiting.first, waiting.second, waiting.third)
-                pendingBlockWrite = null
-            }
-        }
-    }
-
-    /** A new block at [index], between the blocks that are already there. */
-    fun insertBlock(pageId: Long, index: Int, content: String, onCreated: ((String) -> Unit)? = null) {
-        viewModelScope.launch {
-            val made = blockRepo.insert(pageId, index, content)
-            _blocks.value = blockRepo.forPage(pageId)
-            onCreated?.invoke(made.id)
-        }
-    }
-
-    fun deleteBlock(pageId: Long, blockId: String) {
-        viewModelScope.launch {
-            blockRepo.remove(pageId, blockId)
-            _blocks.value = blockRepo.forPage(pageId)
-        }
-    }
-
-    /** A block's own data changed: a picture's width, a toggle's state. */
-    fun setBlockData(pageId: Long, blockId: String, data: String) {
-        _blocks.value = _blocks.value.map { if (it.id == blockId) it.copy(data = data) else it }
-        viewModelScope.launch { blockRepo.setData(pageId, blockId, data) }
-    }
-
-    /** After an undo or redo: the page's text changed, so its blocks are cut again from it. */
-    fun rewriteBlocks(pageId: Long, text: String) {
-        viewModelScope.launch {
-            blockRepo.rewrite(pageId, text)
-            _blocks.value = blockRepo.forPage(pageId)
-        }
-    }
-
-    fun moveBlock(pageId: Long, from: Int, to: Int) {
-        viewModelScope.launch {
-            blockRepo.move(pageId, from, to)
-            _blocks.value = blockRepo.forPage(pageId)
-        }
-    }
-
-    /** Changes the document's defaults, which every page that never overrode them follows. */
-    fun updatePageDefaults(block: (com.blife_os.bisto.core.PageDefaults.Document) -> com.blife_os.bisto.core.PageDefaults.Document) =
-        prefs.updatePageDefaults(block)
-
-    fun goToPage(index: Int) {
-        if (_pages.value.isEmpty()) return
-        _pageIndex.value = index.coerceIn(0, _pages.value.lastIndex)
-    }
-
-    /** Saves one page's words. The rest of the note is rebuilt from the pages, not patched by hand. */
-    fun setPageText(noteId: Long, pageId: Long, text: String) {
-        val page = _pages.value.firstOrNull { it.id == pageId } ?: return
-        if (page.text == text) return
-        val updated = page.copy(text = text)
-        _pages.value = _pages.value.map { if (it.id == pageId) updated else it }
-        viewModelScope.launch {
-            db.notePageDao().update(updated)
-            syncBody(noteId)
-        }
-    }
-
-    /** Adds a page after the current one and goes to it. */
-    fun addPage(noteId: Long, afterIndex: Int = _pageIndex.value) {
-        viewModelScope.launch {
-            val pages = db.notePageDao().forOwner(noteId, NotePageEntity.OWNER_IDEA).toMutableList()
-            val at = (afterIndex + 1).coerceIn(0, pages.size)
-            val id = db.notePageDao().insert(
-                NotePageEntity(
-                    ownerId = noteId,
-                    ownerKind = NotePageEntity.OWNER_IDEA,
-                    position = at,
-                    text = ""
-                )
-            )
-            val ordered = pages.toMutableList().apply {
-                add(at, NotePageEntity(id = id, ownerId = noteId, ownerKind = NotePageEntity.OWNER_IDEA, position = at))
-            }
-            renumber(ordered)
-            refreshPages(noteId)
-            _pageIndex.value = at
-            syncBody(noteId)
-        }
-    }
-
-    /** Copies a page, with everything it chose for itself, right after itself. */
-    fun duplicatePage(noteId: Long, index: Int) {
-        viewModelScope.launch {
-            val pages = db.notePageDao().forOwner(noteId, NotePageEntity.OWNER_IDEA)
-            val source = pages.getOrNull(index) ?: return@launch
-            val at = index + 1
-            val id = db.notePageDao().insert(
-                source.copy(id = 0, position = at)
-            )
-            val ordered = pages.toMutableList().apply { add(at, source.copy(id = id, position = at)) }
-            renumber(ordered)
-            refreshPages(noteId)
-            _pageIndex.value = at
-            syncBody(noteId)
-        }
-    }
-
-    /** Removes a page, never the last one, and leaves the note on a page that still exists. */
-    fun deletePage(noteId: Long, index: Int) {
-        viewModelScope.launch {
-            val pages = db.notePageDao().forOwner(noteId, NotePageEntity.OWNER_IDEA)
-            if (pages.size <= 1) return@launch
-            val page = pages.getOrNull(index) ?: return@launch
-            db.notePageDao().delete(page)
-            renumber(pages.filterNot { it.id == page.id })
-            refreshPages(noteId)
-            _pageIndex.value = index.coerceAtMost(_pages.value.lastIndex)
-            syncBody(noteId)
-        }
-    }
-
-    fun movePage(noteId: Long, from: Int, to: Int) {
-        viewModelScope.launch {
-            val pages = db.notePageDao().forOwner(noteId, NotePageEntity.OWNER_IDEA)
-            val reordered = com.blife_os.bisto.core.PageOrder.moved(pages, from, to)
-            if (reordered == pages) return@launch
-            renumber(reordered)
-            refreshPages(noteId)
-            _pageIndex.value = to.coerceIn(0, _pages.value.lastIndex)
-        }
-    }
-
-    /** Sets one appearance field on one page, or clears it back to inherited. */
-    fun setPageOverride(
-        noteId: Long,
-        pageId: Long,
-        field: com.blife_os.bisto.core.PageField,
-        value: String?
-    ) {
-        val page = _pages.value.firstOrNull { it.id == pageId } ?: return
-        val updated = when (field) {
-            com.blife_os.bisto.core.PageField.PAPER -> page.copy(paper = value)
-            com.blife_os.bisto.core.PageField.BACKGROUND -> page.copy(background = value)
-            com.blife_os.bisto.core.PageField.INK -> page.copy(ink = value)
-            com.blife_os.bisto.core.PageField.SIZE -> page.copy(fontSp = value?.toFloatOrNull())
-            com.blife_os.bisto.core.PageField.FONT -> page.copy(font = value)
-        }
-        _pages.value = _pages.value.map { if (it.id == pageId) updated else it }
-        viewModelScope.launch { db.notePageDao().update(updated) }
-    }
-
-    /**
-     * Applies one appearance field to several pages at once. [mode] decides whether the pages that
-     * chose their own value are rewritten or spared, which is the whole point of asking first.
-     */
-    fun applyBulk(
-        noteId: Long,
-        pageIds: List<Long>,
-        field: com.blife_os.bisto.core.PageField,
-        value: String?,
-        mode: com.blife_os.bisto.core.PageDefaults.BulkMode
-    ) {
-        val chosen = _pages.value.filter { it.id in pageIds }
-        val pairs = chosen.map { it.id to overridesOf(it) }
-        val targets = com.blife_os.bisto.core.PageDefaults.targets(pairs, field, mode).toSet()
-        viewModelScope.launch {
-            chosen.filter { it.id in targets }.forEach { page ->
-                db.notePageDao().update(
-                    when (field) {
-                        com.blife_os.bisto.core.PageField.PAPER -> page.copy(paper = value)
-                        com.blife_os.bisto.core.PageField.BACKGROUND -> page.copy(background = value)
-                        com.blife_os.bisto.core.PageField.INK -> page.copy(ink = value)
-                        com.blife_os.bisto.core.PageField.SIZE -> page.copy(fontSp = value?.toFloatOrNull())
-                        com.blife_os.bisto.core.PageField.FONT -> page.copy(font = value)
-                    }
-                )
-            }
-            refreshPages(noteId)
-        }
-    }
-
-    /** True when any of these pages chose its own value for this field. */
-    fun hasCustomisation(pageIds: List<Long>, field: com.blife_os.bisto.core.PageField): Boolean =
-        _pages.value.filter { it.id in pageIds }
-            .any { field in com.blife_os.bisto.core.PageDefaults.overridden(overridesOf(it)) }
-
-    private fun overridesOf(page: NotePageEntity) = com.blife_os.bisto.core.PageOverrides(
-        paper = page.paper,
-        background = page.background,
-        ink = page.ink,
-        fontSp = page.fontSp,
-        font = page.font
-    )
-
-    private suspend fun renumber(pages: List<NotePageEntity>) {
-        pages.forEachIndexed { index, page ->
-            if (page.position != index) db.notePageDao().update(page.copy(position = index))
-        }
-    }
-
-    /** How a new page of this tab opens; every page can still override it for itself. */
-    val pageStyle = prefs.ideasPage
-
-    /** Which buttons the strip under the page shows in this tab; he chooses them himself. */
-    val bar = prefs.ideasBar
-
-    fun setBar(actions: List<com.blife_os.bisto.core.EditorAction>) = prefs.setIdeasBar(actions)
-
-    fun updatePage(block: (com.blife_os.bisto.data.prefs.Preferences.PageStyle) -> com.blife_os.bisto.data.prefs.Preferences.PageStyle) =
+    override val pageStyle: StateFlow<Preferences.PageStyle> = prefs.ideasPage
+    override val bar: StateFlow<List<EditorAction>> = prefs.ideasBar
+    override fun setBar(actions: List<EditorAction>) = prefs.setIdeasBar(actions)
+    override fun updatePage(block: (Preferences.PageStyle) -> Preferences.PageStyle) =
         prefs.updateIdeasPage(block)
+    override fun setPagePaper(key: String) = prefs.updateIdeasPage { it.copy(paper = key) }
+    override fun setPageFont(key: String) = prefs.updateIdeasPage { it.copy(font = key) }
 
-    /** The paper every new page of this tab opens on; a single page can change it for itself. */
-    fun setPagePaper(key: String) = prefs.updateIdeasPage { it.copy(paper = key) }
+    override suspend fun documentBody(documentId: Long): String =
+        db.ideaDao().byId(documentId)?.notes.orEmpty()
 
-    /** The lettering every new page of this tab opens with. */
-    fun setPageFont(key: String) = prefs.updateIdeasPage { it.copy(font = key) }
+    override suspend fun writeTags(documentId: Long, tags: String) =
+        db.ideaDao().setTags(documentId, tags, System.currentTimeMillis())
+
+    override suspend fun readTags(documentId: Long): String? = db.ideaDao().byId(documentId)?.tags
+
+    override suspend fun writeCoverIcon(documentId: Long, coverUri: String?, icon: String) {
+        val now = System.currentTimeMillis()
+        db.ideaDao().setCover(documentId, coverUri, now)
+        db.ideaDao().setIcon(documentId, icon, now)
+        _editing.value?.takeIf { it.id == documentId }?.let {
+            _editing.value = it.copy(coverUri = coverUri, icon = icon, updatedAt = now)
+        }
+    }
+
+    override suspend fun insertDocument(title: String, groupId: Long): Long {
+        val position = (ideas.value.filter { it.groupId == groupId }
+            .maxOfOrNull { it.position } ?: -1) + 1
+        return db.ideaDao().insert(IdeaEntity(title = title, groupId = groupId, position = position))
+    }
+
+    private val ideaRepo = IdeaRepository(db)
+
+    /** Related items read through the shared source; Phase 7 backs it with relations. */
+    val relatedSource: RelatedItemsSource = RelationRepository(db)
+
+    /** Shelf layout (list/grid/board), remembered across visits. */
+    val viewMode: StateFlow<Preferences.IdeasView> = prefs.ideasView
+
+    fun setViewMode(mode: Preferences.IdeasView) = prefs.setIdeasView(mode)
+
+    override fun onDocumentsDeleted(ids: List<Long>) {
+        ids.forEach { ReminderScheduler.cancelIdeaReminder(getApplication(), it) }
+    }
+
+    private fun applyReminder(ideaId: Long, decision: IdeaWorkflows.ReminderDecision) {
+        ReminderScheduler.applyIdeaDecision(getApplication(), ideaId, decision)
+    }
 
     val ideas: StateFlow<List<IdeaEntity>> = db.ideaDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _loaded = MutableStateFlow(false)
+    /** False until the first list arrives, so the tab can say loading instead of empty. */
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+
+    init {
+        viewModelScope.launch { ideas.collect { _loaded.value = true } }
+    }
 
     private val _editing = MutableStateFlow<IdeaEntity?>(null)
     val editing: StateFlow<IdeaEntity?> = _editing.asStateFlow()
 
     private var loadedId: Long = 0L
 
-    fun create(onCreated: (Long) -> Unit) {
+    fun create(groupId: Long = 0L, onCreated: (Long) -> Unit) {
         viewModelScope.launch {
-            val id = db.ideaDao().insert(IdeaEntity(title = ""))
-            onCreated(id)
+            onCreated(ideaRepo.createFull(groupId = groupId))
         }
     }
 
-    fun load(ideaId: Long) {
-        if (loadedId == ideaId) return
-        loadedId = ideaId
+    /**
+     * One-line quick capture: one insert and done — no editor opens, no pages are made.
+     * [onCaptured] gets the new id, or 0 when the text was blank.
+     */
+    fun captureOneLine(text: String, groupId: Long = 0L, onCaptured: (Long) -> Unit = {}) {
         viewModelScope.launch {
-            _editing.value = db.ideaDao().listAll().firstOrNull { it.id == ideaId }
+            onCaptured(ideaRepo.captureOneLine(text, groupId))
         }
     }
 
-    fun edit(block: (IdeaEntity) -> IdeaEntity) {
-        val idea = _editing.value ?: return
-        val next = block(idea).copy(updatedAt = System.currentTimeMillis())
-        _editing.value = next
-        viewModelScope.launch { db.ideaDao().update(next) }
-    }
-
-    /** Deletes everything that was selected, one row at a time so a single failure cannot stop it. */
-    fun deleteMany(ids: List<Long>) {
+    /** Promote a one-line idea in place, then open it: same id, same everything. */
+    fun promote(ideaId: Long, onPromoted: (Long) -> Unit) {
         viewModelScope.launch {
-            val all = db.ideaDao().listAll()
-            ids.forEach { id -> all.firstOrNull { it.id == id }?.let { db.ideaDao().delete(it) } }
+            ideaRepo.promote(ideaId)
+            onPromoted(ideaId)
         }
     }
 
-    /** Gives one tag to every selected row, without dropping the tags they already carry. */
-    fun tagMany(ids: List<Long>, tag: String) {
+    fun setStatus(ideaId: Long, status: IdeaStatus) {
+        _editing.value?.takeIf { it.id == ideaId }?.let {
+            _editing.value = it.copy(status = status, updatedAt = System.currentTimeMillis())
+        }
         viewModelScope.launch {
-            val all = db.ideaDao().listAll()
-            ids.forEach { id ->
-                all.firstOrNull { it.id == id }?.let { row ->
-                    db.ideaDao().update(
-                        row.copy(
-                            tags = com.blife_os.bisto.core.Tags.add(row.tags, tag),
-                            updatedAt = System.currentTimeMillis()
-                        )
-                    )
-                }
+            applyReminder(ideaId, ideaRepo.setStatus(ideaId, status))
+        }
+    }
+
+    fun cycleStatus(ideaId: Long) {
+        viewModelScope.launch {
+            val decision = ideaRepo.cycleStatus(ideaId)
+            applyReminder(ideaId, decision)
+            _editing.value?.takeIf { it.id == ideaId }?.let {
+                _editing.value = db.ideaDao().byId(ideaId)
             }
         }
     }
 
+    fun setPriority(ideaId: Long, priority: Priority) {
+        _editing.value?.takeIf { it.id == ideaId }?.let {
+            _editing.value = it.copy(priority = priority, updatedAt = System.currentTimeMillis())
+        }
+        viewModelScope.launch { ideaRepo.setPriority(ideaId, priority) }
+    }
+
+    /** Setting re-arms the reminder; null clears and cancels its work. */
+    fun setReminder(ideaId: Long, atMillis: Long?) {
+        _editing.value?.takeIf { it.id == ideaId }?.let {
+            _editing.value = it.copy(
+                reminderAt = atMillis,
+                reminderFired = false,
+                updatedAt = System.currentTimeMillis()
+            )
+        }
+        viewModelScope.launch {
+            applyReminder(ideaId, ideaRepo.setReminder(ideaId, atMillis))
+        }
+    }
+
+    /**
+     * Copy or move this idea into Notes. [onDone] gets the new note id; for a move the
+     * idea is gone and its reminder work is cancelled.
+     */
+    fun convertToNote(
+        ideaId: Long,
+        mode: IdeaWorkflows.ConvertMode,
+        onDone: (Long?) -> Unit
+    ) {
+        flushNow()
+        runSave {
+            val result = ideaRepo.convertToNote(ideaId, mode)
+            if (result == null) {
+                onDone(null)
+            } else {
+                val (noteId, decision) = result
+                applyReminder(ideaId, decision)
+                deleteImageFiles(ideaRepo.lastMoveOrphans)
+                if (mode == IdeaWorkflows.ConvertMode.MOVE && _editing.value?.id == ideaId) {
+                    _editing.value = null
+                    loadedId = 0L
+                }
+                onDone(noteId)
+            }
+        }
+    }
+
+    fun load(ideaId: Long) {
+        if (loadedId == ideaId && _editing.value?.id == ideaId) { reopenDocument(); return }
+        loadedId = ideaId
+        viewModelScope.launch { _editing.value = db.ideaDao().byId(ideaId) }
+        loadDocument(ideaId)
+    }
+
+    fun setTitle(title: String) {
+        val idea = _editing.value ?: return
+        _editing.value = idea.copy(title = title, updatedAt = System.currentTimeMillis())
+        viewModelScope.launch {
+            db.ideaDao().setTitle(idea.id, title, System.currentTimeMillis())
+        }
+    }
+
+    fun setTags(tags: String) {
+        val idea = _editing.value ?: return
+        _editing.value = idea.copy(tags = tags, updatedAt = System.currentTimeMillis())
+        viewModelScope.launch { writeTags(idea.id, tags) }
+    }
+
+    fun setInkFont(ink: String, fontSp: Float) {
+        val idea = _editing.value ?: return
+        _editing.value = idea.copy(ink = ink, fontSp = fontSp, updatedAt = System.currentTimeMillis())
+        viewModelScope.launch {
+            db.ideaDao().setInkFont(idea.id, ink, fontSp, System.currentTimeMillis())
+        }
+    }
+
+    /** Deletes the idea with its pages, blocks and unreferenced image files. */
     fun delete(onDone: () -> Unit) {
         val idea = _editing.value ?: return
-        viewModelScope.launch {
-            db.ideaDao().delete(idea)
+        flushNow()
+        ReminderScheduler.cancelIdeaReminder(getApplication(), idea.id)
+        runSave {
+            val orphaned = blockRepo.deleteDocument(ownerKind, idea.id)
+            deleteImageFiles(orphaned)
             _editing.value = null
+            loadedId = 0L
             onDone()
         }
     }
 }
+

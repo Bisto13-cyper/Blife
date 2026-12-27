@@ -45,7 +45,10 @@ import com.blife_os.bisto.core.TagProblem
 import com.blife_os.bisto.data.entity.PersonEntity
 import com.blife_os.bisto.data.entity.PersonTagRow
 import com.blife_os.bisto.data.entity.RelationTagEntity
+import com.blife_os.bisto.core.EntityKind
+import com.blife_os.bisto.core.EntityRef
 import com.blife_os.bisto.ui.components.BlifeTopBar
+import com.blife_os.bisto.ui.components.RelatedItemsSection
 import com.blife_os.bisto.ui.components.DeviceHijri
 import com.blife_os.bisto.ui.components.Dot
 import com.blife_os.bisto.ui.components.EmojiPickDialog
@@ -65,6 +68,7 @@ import java.util.Locale
 fun PersonScreen(
     personId: Long,
     onBack: () -> Unit,
+    onOpenRelated: ((com.blife_os.bisto.core.EntityRef) -> Unit)? = null,
     viewModel: PeopleViewModel = viewModel()
 ) {
     val person by viewModel.person(personId).collectAsStateWithLifecycle(initialValue = null)
@@ -193,6 +197,15 @@ fun PersonScreen(
                             onRemove = { tag -> viewModel.setTags(personId, onThisPerson.map { it.tagId } - tag.tagId) }
                         )
                     }
+                }
+                // Linked ideas/notes/projects/sheets, from the shared relations
+                // table: the same links the other side sees (Phase 7).
+                if (person != null) {
+                    RelatedItemsSection(
+                        ref = EntityRef(EntityKind.PERSON, person!!.stableId),
+                        modifier = Modifier.padding(top = 16.dp),
+                        onOpen = onOpenRelated
+                    )
                 }
             }
         }

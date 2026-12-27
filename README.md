@@ -2,35 +2,548 @@
 
 A personal life OS for Android — tasks, habits, notes, ideas, sheets, works, people and roadmaps in one quiet app.
 
-## What is in this build (0.21.0: tags, selecting many, and a full person)
+Blife brings the pieces of a productive life into one local-first Android
+app: what today holds, what you are writing, what you are tracking, who it
+involves, and how far along it is. Every module works on its own; modules
+can optionally link to each other (an idea to a person, a sheet row to a
+project) without depending on each other. Core features work fully
+offline — the app declares **no INTERNET permission**. The only egress is
+what you explicitly export/share, Android Auto Backup if you enable it,
+and device-to-device Bluetooth transfer in Connect.
+
+**Current build:** debug `0.47.0` (versionCode 49, package
+`com.blife_os.bisto.debug`) · release line `0.1` (versionCode 1, package
+`com.blife_os.bisto`) · Room schema **v34** (48 tables, migrations 1→34,
+no destructive fallback) · minSdk 26, targetSdk 35 · Kotlin, Jetpack
+Compose, Room, Material 3, WorkManager · English/Arabic (RTL) strings.
+
+> Installing the 0.47.0 debug build over an older one migrates the
+> database (v28→34 if you are coming from the last pushed build). Export a
+> backup first (Settings → Backup), then follow
+> [`docs/notes-ideas-sheets/PHONE-TEST.md`](docs/notes-ideas-sheets/PHONE-TEST.md).
+
+## What is in Blife
+
+- **Today, tasks, habits** — today's tasks, habits and rollovers in one
+  screen, with a Tomorrow section, featured tasks and appointments;
+  recurrence (daily/weekly/cycle with per-step lists), auto-rollover with
+  a per-kind policy, "why not today?", streaks/adherence, reminders with
+  a periodic safety sweep, daily/weekly review.
+- **Notes** — a block/page document editor: Markdown-as-you-type,
+  headings, lists, checklists, toggles, quotes, tables, links, ink
+  colours, images and file attachments copied into app storage, paper and
+  lettering styles, multi-page documents with swipe navigation, nested
+  groups/subgroups, tags, multi-select, per-page settings over global
+  defaults, Markdown/PDF import/export, and bounded version history
+  (pin, compare, restore) stored compressed and deduplicated on-device.
+- **Ideas** — the same document engine as Notes, with a different job:
+  one-line quick capture that promotes in place to a full idea, status
+  workflow, priority, tags, reminders, groups, list/grid/board views,
+  search/filters, copy/move to Notes, inbox conversion.
+- **Sheets** — typed tables (text, number, boolean, checkbox, date/time,
+  select/multi-select, status, progress, rating, URL/email/phone, image,
+  person/relation reference, formula, created/modified), global Models
+  vs each sheet's own local configuration (edits never leak between
+  sheets), saved grid/board/gallery/timeline views over the same rows,
+  user conditional-formatting rules, multi-key sorting/filtering,
+  `{Column}` formulas with visible errors, exam-score restriction,
+  special rows, native versioned **`.bcsv`** import/export (see
+  [`docs/notes-ideas-sheets/BCSV.md`](docs/notes-ideas-sheets/BCSV.md))
+  and hardened plain CSV for other spreadsheet tools.
+- **Identity and relations** — notes, ideas, sheets, models, people,
+  projects, pages and rows carry stable UUIDs that survive renaming,
+  backup, transfer and import. One shared relations table powers Related
+  Items on Person/Idea/Project/Note/Sheet (and sheet rows by long-press
+  on the row handle); linked items tap through to open. Sheet references
+  are explicitly **Live** (follows the source) or **Snapshot** (frozen
+  copy), never silently converted; missing targets show as unresolved.
+- **Works and people** — projects with covers, steps, workers and their
+  tasks; a people book with multiple phones/emails/links, photos and
+  tags, shared by Works, Sheets and relations.
+- **Roadmap** — visual maps of blocks, sheets, notes, pictures and
+  checkpoints joined by arrows, with fill-as-you-work progress, medals,
+  and separate editing/working modes.
+- **More rooms** — memorization cards, ranking with pros/cons, debts in
+  both directions, important cards, goals/milestones, sleep, expenses
+  with budget pots, time tracking that survives an app kill,
+  achievements, pomodoro focus, insights heatmap, and an encrypted
+  password vault (AES-GCM under an Android Keystore key, biometric
+  unlock, auto-lock, encrypted export).
+- **Connect** — send/receive notes, ideas, persons and roadmaps to
+  another Blife phone over Bluetooth, with explicit conflict choices and
+  no silent merges. No network permission is involved.
+- **Backup** — whole-app Backup v2 (every table, preferences,
+  image/attachment files, relations, version history) with validated
+  preview before a transactional restore; v1 backups still import.
+
+Deliberately not here: online sync/accounts/collaboration, a code editor
+in Notes, Sheets version history and sheet file-attachment cells (both
+deferred until the document history / typed cells are device-proven),
+home-screen widgets, subscriptions/shopping. See the acceptance matrix
+in [`docs/notes-ideas-sheets/PLAN.md`](docs/notes-ideas-sheets/PLAN.md).
+
+## Build it
+
+Requirements: JDK 17, Android SDK with platform 35 and build-tools 35.
+
+```bash
+./gradlew assembleDebug          # APK at app/build/outputs/apk/debug/app-debug.apk
+./gradlew testDebugUnitTest      # unit tests for the logic
+./gradlew lintDebug              # Android lint
+```
+
+Or open the folder in Android Studio (Ladybug or newer), let it sync, and
+press Run. `local.properties` is not committed; Android Studio writes it
+with your SDK path, and CI uses the SDK the runner already has.
+
+## Versions, signing and workflows
+
+Two version tracks, two packages, so debug and release install side by
+side: **debug** `com.blife_os.bisto.debug` (currently 0.47.0/49) and
+**release** `com.blife_os.bisto` (0.1/1). Both numbers live in
+`app/build.gradle.kts` and are applied per variant. No keystore is
+committed (`*.jks`, `*.keystore`, `keystore/` are git-ignored).
+
+| Workflow | When | What it does |
+|---|---|---|
+| `.github/workflows/build.yml` ("Build debug APK") | every push, pull request, manual | JDK 17, `assembleDebug`, uploads `blife-debug-<short sha>` (30 days). Signs with the `DEBUG_KEYSTORE_BASE64` secret when present, otherwise Gradle's debug key with a warning. |
+| `.github/workflows/check.yml` ("Tests and lint") | every push, pull request, manual | `testDebugUnitTest` and `lintDebug` as two jobs; both reports uploaded even when a job fails. No secrets. |
+| `.github/workflows/release.yml` ("Release APK") | tag `v*` or manual | Signed `assembleRelease`, publishes a GitHub Release. All four release secrets are mandatory — the job stops before building if any is missing; it never builds unsigned and never replaces a published release. |
+
+Signing secrets (Settings → Secrets and variables → Actions):
+
+| Secret | What it is |
+|---|---|
+| `DEBUG_KEYSTORE_BASE64` | `base64 -w 0` of the debug keystore (optional; without it CI uses Gradle's debug key) |
+| `RELEASE_KEYSTORE_BASE64` | `base64 -w 0` of the release keystore (required for release) |
+| `RELEASE_KEYSTORE_PASSWORD` | the release keystore password |
+| `RELEASE_KEY_ALIAS` | the key alias inside the release keystore |
+| `RELEASE_KEY_PASSWORD` | the release key password |
+
+Locally, debug signing reads `DEBUG_STORE_FILE` (or
+`keystore/debug.keystore` when present) with `DEBUG_KEY_ALIAS` /
+`DEBUG_KEYSTORE_PASSWORD` / `DEBUG_KEY_PASSWORD` overrides (defaults
+`androiddebugkey` / `android`). Release signing is wired only when all
+four values are supplied, via `RELEASE_STORE_FILE` /
+`RELEASE_KEYSTORE_PASSWORD` / `RELEASE_KEY_ALIAS` / `RELEASE_KEY_PASSWORD`,
+Gradle properties `blife.storeFile` / `blife.storePassword` /
+`blife.keyAlias` / `blife.keyPassword`, or the legacy `BLIFE_STORE_FILE` /
+`BLIFE_STORE_PASSWORD` / `BLIFE_KEY_ALIAS` / `BLIFE_KEY_PASSWORD` names.
+To cut a release: bump the release version, then `git tag v0.1 && git
+push origin v0.1` (or run the workflow manually).
+
+## Where things live
+
+```
+app/src/main/java/com/blife_os/bisto/
+  core/            pure Kotlin decisions: recurrence, rollover, sheets
+                   (codec/types/views/rules/formulas), relations,
+                   history, backup/transfer formats. No Android imports.
+  data/            Room entities, DAOs, database + migrations,
+                   repositories, relation/ and history/ stores.
+  ui/              Compose screens by module (today, notes, ideas,
+                   sheets, people, projects, roadmap, vault, ...).
+  connect/         Bluetooth device-to-device transfer.
+  work/            WorkManager jobs: daily maintenance, reminders.
+  notifications/   channel and notification builder.
+app/src/test/      JVM unit tests (core + migration SQL tests).
+app/schemas/       exported Room schema for every version, 1-34.
+docs/ARCHITECTURE.md            layers and the rules a change must keep.
+docs/notes-ideas-sheets/        audit, plan + acceptance matrix,
+                                BCSV format, history design, phone test.
+ROADMAP.md                      what exists, what is next, what is not.
+```
+
+Read `docs/ARCHITECTURE.md` before changing the schema. Every schema
+change commits its exported `app/schemas/<version>.json` and a migration
+in `data/Migrations.kt`; destructive fallback is not enabled.
+
+## Troubleshooting
+
+**The Actions run fails at "Check out" with `couldn't find remote ref <sha>:refs/remotes/origin/main`.**
+
+Look at the commit id in that message. If it is 64 characters long, the repository uses the SHA-256
+object format (GitHub creates these when the repo is made with `git init --object-format=sha256`).
+`actions/checkout` before v6.0.3 initialises a plain SHA-1 repository and then tries to fetch a
+SHA-256 commit, which git refuses. The fix is already in the workflows here: `actions/checkout@v7`
+with `fetch-depth: 0`, plus `GIT_DEFAULT_HASH: sha256` in the job environment. GitHub also does not
+serve fetch-by-commit-SHA for SHA-256 repositories, which is why the full fetch by branch ref is
+required rather than a shallow checkout.
+
+If you copied these workflows into an older project, make the same three changes: bump the checkout
+action to v7, set `fetch-depth: 0`, and set `GIT_DEFAULT_HASH: sha256` on the job.
+
+**The run is red but the log has no error.** Open the failing job, not the summary. `check.yml` runs
+two independent jobs (tests, lint) and a red run usually means one of them; the reports are uploaded
+as artifacts even when a job fails.
+
+
+## Changelog
+
+Build-by-build history, newest first. Sections describe the build they
+name; the summary above is the current truth.
+
+### What is in this build (0.47.0: integration and release hardening)
+
+Phase 9 of the Notes/Ideas/Sheets upgrade, and the last one: no new
+module, the existing ones proven together and the defects the audit
+found fixed.
+
+- **Related Items tap-to-open** from Person, Idea, Project, Note, Sheet
+  and the Ideas shelf, resolving stable ids to routes; **row-level
+  Related** by long-pressing a sheet row's handle. Row/page/model links
+  now resolve live from the other side instead of showing unresolved.
+- **Link safety**: idea-to-note MOVE re-points its relations to the note;
+  truncating a document's pages cleans their relation rows; sheet
+  undo/redo restores a deleted row's links and removes an added row's.
+- **Images render again**: app-relative `images/...` paths (image cells,
+  note/idea covers, related avatars) resolve in the shared image
+  component, decoded bounds-first, sampled and byte-cached; cover
+  thumbnails sample content URIs too.
+- **Main thread**: sheet export builds its payload and writes off the
+  main thread (cached for the warning dialog), sheet import reads/parses/
+  commits off the main thread, and the grid decodes rows once per change
+  instead of once per visible row per recomposition.
+- **Accessibility**: editor toolbar glyphs, sheet undo/redo/search, row
+  handle/delete and insert-block gaps have TalkBack labels (English and
+  Arabic); related rows are 48 dp and picker rows expose checkbox state.
+- **Dead code removed** (unused history/sheets helpers, duplicate
+  import) and a missing `launch` import in Settings fixed.
+- **Docs**: this README restructured, `ROADMAP.md` and
+  `docs/ARCHITECTURE.md` brought to current truth, acceptance matrix and
+  an ordered phone-test checklist in `docs/notes-ideas-sheets/`.
+
+Schema: version 34, unchanged. Verified locally: core suite and
+migration tests green in this VM (counts in PLAN.md), aapt2 resources,
+English/Arabic string parity, full main-source typecheck with stubs
+(only the known stub MenuHost errors remain); not yet device-tested and
+Gradle/CI not run in this VM — the owner's phone pass is next.
+
+### What is in this build (0.46.0: bounded local version history)
+
+Phase 8 of the Notes/Ideas/Sheets upgrade (see `docs/notes-ideas-sheets/PLAN.md`,
+design + benchmark in `docs/notes-ideas-sheets/HISTORY.md`). Notes and ideas
+now keep saved versions of themselves, entirely on the phone.
+
+- **How it stores**: each block's content is hashed (SHA-256) and stored
+  once, compressed; a version is a complete manifest of block hashes, so a
+  small edit stores only the blocks that changed and every version restores
+  on its own. Identical consecutive states are not stored twice.
+- **When it saves**: when you leave the page, every 10 minutes while writing
+  (configurable, or off), and whenever you tap **Save version** in the
+  editor menu, with an optional label. History is on by default.
+- **Using it**: editor menu → **Version history** lists versions with pin,
+  compare-with-current (added/removed/changed blocks, line diff), restore
+  and delete. Restore saves what you have now as a version first, so it can
+  itself be undone; missing image/attachment files are reported, not hidden.
+- **Bounds**: Settings → Version history controls enable/disable, interval,
+  versions kept per page (default 30), storage limit (default 25 MB) and
+  retention age (default 90 days), shows storage usage with near-limit and
+  pinned-over-limit warnings, and cleans up only after explaining what will
+  go. Pinned versions, each page's newest version and current pages are
+  never cleanup targets.
+- **Identity**: history is keyed by the document's stable id — renaming
+  keeps it, idea→note move carries it over, deleting a document deletes its
+  versions too (the delete dialog says how many first).
+- **Backup**: versions travel inside Backup v2; restoring a pre-history
+  backup clears local history with a warning instead of leaving it pointing
+  at replaced documents. Sheets history is deliberately later, after this
+  is proven on a device. Rust was benchmarked against and not adopted
+  (numbers in HISTORY.md).
+
+Schema: version 34 (additive migration: `history_blobs` + `history_versions`
+tables and indexes; exported `34.json` carries a placeholder identity hash
+regenerated by Room KSP in CI, as in earlier phases).
+Verified locally: 819 tests run in this VM (828 total, 9 Android-dependent
+excluded here; +14 new history/migration/backup tests), data-layer kotlinc
+compile with Room stubs, aapt2 resources compile, English/Arabic string
+parity (1415/1415); not yet device-tested, Gradle/CI not run in this VM.
+
+### What is in this build (0.45.0: stable identity, relations, live vs snapshot)
+
+Phase 7 of the Notes/Ideas/Sheets upgrade (see `docs/notes-ideas-sheets/PLAN.md`).
+Everything linkable now has an identity that survives renaming, export, import,
+backup and transfer, and modules connect through one shared relations table —
+optionally, never as a hard dependency.
+
+- **Stable ids**: notes, ideas, sheets, sheet models, people, projects, note
+  pages and sheet rows each carry a UUID beside their internal Long id,
+  backfilled for existing rows and unique-indexed. New entities mint one at
+  creation; duplicating mints a fresh one; importing preserves an unknown id,
+  and a known id goes through the explicit conflict choice (merge/replace the
+  holder, skip, or keep both under a minted id) — never two rows under one id.
+- **Relations + Related Items**: one `relations` table (source/target kind +
+  stable id, type, unique link, indexed both directions; `task`/`roadmap`
+  kinds reserved, no placeholder modules). Person, Idea, Project, Note and
+  Sheet screens show linked items from either direction, with a searchable
+  picker to add/remove links. A target that is missing or not yet imported
+  shows as unresolved, never a crash. Deleting an entity deletes its relation
+  rows in the same transaction.
+- **Live Reference vs Snapshot**: two explicit modes in storage and UI, never
+  silently converted. A live reference displays the source's current name/image
+  and follows renames; a missing source shows its last-known label badged
+  unresolved. A snapshot stores the copied label/image with its timestamp,
+  badged as a snapshot, and never changes — including after the source is
+  deleted. Person and relation cells in Sheets offer both, with a real picker
+  (kind + search) instead of typed ids; legacy person cells keep resolving.
+- **Formats carry identity**: BCSV exports real sheet/model/row stable ids and
+  references with target stable id, kind, mode and snapshot data; import
+  resolves by stable id and merge matches rows by stable id for real. Backup
+  v2 round-trips relations and stable ids, and restoring a pre-identity backup
+  mints fresh ids instead of failing (and clears links it cannot know about).
+  Transfer packages (notes v2, ideas v3, persons v2) carry stable ids plus the
+  relations touching the category; older packages still import.
+
+Schema: version 33 (additive migration: eight `stableId` columns backfilled
+per row, unique indexes after the backfill, `relations` table; exported
+`33.json` carries a placeholder identity hash regenerated by Room KSP in CI,
+as in earlier phases).
+Verified locally: 769 core tests run in this VM (786 including the 17
+Android-dependent tests excluded here; baseline 751, +18 new), 19 migration
+tests, aapt2 resources compile, English/Arabic string parity (1366/1366),
+full main-source kotlinc typecheck with AndroidX stubs (2 stub MenuHost
+errors unrelated to this phase); not yet device-tested, Gradle/CI not run in
+this VM.
+
+### What is in this build (0.44.0: native BCSV v3 and honest CSV)
+
+Phase 6 of the Notes/Ideas/Sheets upgrade (see `docs/notes-ideas-sheets/PLAN.md`,
+format in `docs/notes-ideas-sheets/BCSV.md`). BCSV is now the complete native
+sheet file, and CSV is hardened as the plain interoperability format — the
+export screen says which is which and lists anything the chosen format cannot
+preserve before writing.
+
+- **BCSV v3**: magic line + versioned JSON, v1/v2 files still read, future
+  versions refused by number. It carries columns by stable UUID with types and
+  formulas, bands, conditional rules, special rows by column id, views with
+  sort/filter configuration, rows keyed by column id with timestamps, tint,
+  cover, group path, theme and model configuration, plus the identity fields
+  Phase 7 will fill (sheet/row stable ids, reference target stable ids).
+- **Embedded images**: image-cell and cover files travel inside the BCSV as
+  base64 with SHA-256 and size caps, verified on import and remapped to
+  content-addressed names so an import can never overwrite an existing file.
+- **References**: person/relation cells carry an explicit reference with its
+  snapshot label. Person references resolve against local people; unresolved
+  ones stay visibly unresolved with their label, counted in the preview —
+  never silently repointed.
+- **Safe import**: validate first (caps, traversal, bad base64/hash, duplicate
+  identities, dangling references all refused by name), then a preview, then
+  an explicit choice — create new, merge into a sheet (only when column
+  identity matches; rows match by stable id where present, otherwise append),
+  or replace only after confirmation. The database change is one transaction;
+  a failed import leaves no orphan image files. Unknown fields from a newer
+  Blife are preserved verbatim and reported.
+- **CSV hardening**: delimiter sniffing (comma/semicolon/tab), computed values
+  exported, formula-injection escaping, RFC 4180 quoting, Arabic-Indic digits,
+  and honest type inference (number/date/boolean only when every value fits,
+  leading-zero identifiers stay text) reported in the import preview.
+
+Schema: version 32, unchanged (format only).
+Verified locally: 751 core tests run in this VM (768 including the 17
+Android-dependent tests excluded here; baseline 755, +13 new), aapt2
+resources compile, English/Arabic string parity (1351/1351), full main-source
+kotlinc typecheck with AndroidX stubs (2 stub MenuHost errors unrelated to
+this phase); not yet device-tested, Gradle/CI not run in this VM.
+
+### What is in this build (0.43.0: sheet data types, views and conditional rules)
+
+Phase 5 of the Notes/Ideas/Sheets upgrade (see `docs/notes-ideas-sheets/PLAN.md`).
+Sheets now have real typed cells, saved views over the same rows, user-defined
+conditional formatting, and one formula scheme that means the same thing in the
+checker, the editor help and the evaluator.
+
+- **Codec v2, stable columns**: every column carries a UUID; columns, bands,
+  cells and special rows are written as `{"v":2,...}` envelopes. Plain strings
+  stay valid text cells, legacy files decode as before and are rewritten once,
+  and unknown column/cell types round-trip verbatim in their slot — nothing
+  shifts, nothing is silently dropped.
+- **Data types**: text, number (Arabic-Indic digits, thousands vs decimal
+  separators, letters refused), boolean, checkbox, date, time, date-time,
+  select (enforced, with a picker), multi-select, status, progress, rating,
+  URL, email, phone, image (copied into app storage, never a content URI),
+  person reference (id + snapshot label), relation reference (prepared;
+  shared relations land in Phase 7), formula, created time and last modified.
+  File/attachment cells are deferred — the envelope reserves the type and the
+  UI does not offer a broken picker. Invalid values are refused visibly.
+- **Views over the same records**: saved grid, board (group by select/status;
+  drag a card sideways to change its group cell), gallery cards and timeline
+  (date fields) in `sheet_views`, with multi-key sorting (ascending/descending,
+  priority order, stable, empties last), column filters, group-by and visible
+  columns. Views only present rows; they never copy or corrupt them.
+- **Conditional rules**: user rules for cell/column/row/range with operators
+  (equals, comparisons, contains, overdue, empty, matches another column),
+  text/fill colours (custom hex honoured), bold, priority precedence and
+  enable/edit/delete. Percentage bands and word rules migrate to preset rules,
+  so existing sheets look the same and stay editable in one place.
+- **One formula scheme**: `{Column Name}` in the editor, stored by column id so
+  renames cannot break it; real SUM/AVG/AVERAGE/COUNT/MIN/MAX aggregation,
+  per-row references, IF, comparisons, ROUND and PERCENT; errors are visible
+  (`#REF`, `#VALUE`, `#DIV0`) instead of silent zeroes, and every help example
+  actually evaluates. No spreadsheet-compatibility claim is made.
+- **Exchange honesty**: BCSV v2 now carries typed cells, rules and views; CSV
+  exports displayed values with formula-injection escaping. Anything an export
+  cannot preserve (CSV types/rules/views, image files not embedded until the
+  Phase 6 BCSV v3) is listed in a warning before writing — never silent loss.
+  Backup v2 covers `sheet_views`, rules and row timestamps; deleting sheets or
+  rows removes image-cell files only when nothing else references them.
+
+Schema: version 32 (additive: `sheets.rulesJson`, `sheet_models.rulesJson`,
+`sheet_rows.createdAt/updatedAt`, new `sheet_views` table).
+Verified locally: 755 core tests, 13 migration tests, data-layer compile,
+sheets UI frontend typecheck, English/Arabic string parity (1332/1332),
+resources compile with aapt2; not yet device-tested, Gradle/CI not run in this
+VM, and the exported 32.json identity hash must be regenerated by Room KSP in
+CI (placeholder until then, as with 29/30/31.json).
+
+### What is in this build (0.42.0: sheet models, global and local)
+
+Phase 4 of the Notes/Ideas/Sheets upgrade (see `docs/notes-ideas-sheets/PLAN.md`).
+Global models and each sheet's local configuration are now complete and provably
+separate: creating from a model copies the whole shape, later model edits never
+reach existing sheets, and local edits never leak back.
+
+- **Whole-shape threading**: restrict, theme, special rows and description/note now
+  survive create-from-model, save-as-model, BCSV import and export (band custom hex
+  included). Special rows finally land in sheets: they render under the grid, are
+  edited in the sheet's settings with the same editor as models, and their
+  expression is persisted. The Sheets default theme is applied to new sheets and
+  honoured as the fallback for sheets with no theme of their own.
+- **Model management**: duplicate any model (built-ins become editable copies),
+  delete with confirmation, one validation everywhere (built-in names are taken,
+  1–20 columns, full-configuration same-shape), zero-column orphans visible and
+  fixable instead of undeletable, editing no longer resets `createdAt`
+  (`updatedAt` added). The model editor now edits type, bands, restrict, column
+  choices/formula/word rule, column order, and special-row label/percent mode.
+- **Save-as and update**: saving a sheet as a model under a taken name asks before
+  replacing it — nothing is overwritten silently. A sheet remembers its source
+  model (informational only) and offers an explicit "update from model" with a
+  preview of what changes; rows stay and are refit, title and note stay yours.
+- **Sheet settings, organized**: Appearance / Data and rules / Model / Import and
+  export sections, only working controls. SIMPLE sheets get a header (rename,
+  configure, reorder), columns can be deleted with cells and references remapped,
+  filtered drag moves the row you grabbed, restrict refusals and import/export
+  results are shown instead of silent, and multi-step writes are transactional.
+  Undo/redo reconcile the database exactly (no resurrected rows) and typing is one
+  edit session, not one snapshot per keystroke.
+- **No silent codec loss**: malformed columns/cells keep their slot instead of
+  shifting, unknown kind/rule/op names round-trip verbatim, empty band lists are
+  representable, and BCSV refuses unknown types and out-of-range references.
+
+Schema: version 31 (additive: `sheets.specialRowsJson`, `sheets.sourceModelId`,
+`sheet_models.updatedAt`). Backup v2 covers the new columns automatically.
+Verified locally: 694 core tests, 10 migration tests, data-layer compile, sheets
+UI frontend typecheck, English/Arabic string parity (1261/1261), resources
+compile with aapt2; not yet device-tested, Gradle/CI not run in this VM, and the
+exported 31.json identity hash must be regenerated by Room KSP in CI
+(placeholder until then, as with 29/30.json).
+
+### What is in this build (0.41.0: ideas capture, workflow and reminders)
+
+Phase 3 of the Notes/Ideas/Sheets upgrade (see `docs/notes-ideas-sheets/PLAN.md`).
+Ideas run on the same document engine as Notes — same pages, blocks, autosave, groups
+and Markdown import/export; only the idea metadata differs. There is no second editor.
+
+- **One-line capture**: a capture field at the top of the Ideas shelf saves a one-line
+  idea with one insert (no pages created until it is opened). Opening it promotes it to
+  a full idea in place — same row, same identity, nothing duplicated. The button still
+  creates a full idea directly.
+- **Metadata on cards and in an Idea details sheet**: status (idea → planned → started →
+  done → parked; tap the card chip to advance), priority, tags, created/modified dates,
+  and an optional reminder (tomorrow 9:00, in a week, or pick date & time). Reminders
+  use the existing local notification infrastructure, respect the Android notification
+  permission, and are cancelled on done/delete/move and re-armed on edit; the 15-minute
+  sweep delivers late rather than never after reboot or time off.
+- **Views and finding**: list, grid and board (status columns; change status from the
+  card or details — no drag-and-drop yet), persisted per device. Search covers title,
+  body and tags; filters for status, priority, one-line/full, tag and group scope.
+- **Conversion**: an idea can be copied into Notes (idea and its reminder stay) or moved
+  (note created first, idea then deleted, reminder cancelled) — pages and blocks are
+  copied, image files shared safely. A quick note in the Inbox can become an idea;
+  converting twice returns the same idea instead of duplicating it.
+- **Legacy surfaces**: the old ideas list is retired into the Ideas tab (the `ideas`
+  route now opens it); Goals/Milestones got their own route so nothing was lost. The
+  Inbox stays as the quick-capture surface it always was.
+- **Related Items** is prepared in the details sheet behind the shared relations
+  interface, but linking to people/projects/notes/roadmaps arrives with the Phase 7
+  relations table — no fake link buttons, no per-module link lists.
+
+Schema: version 30 (additive: `ideas.priority`, `ideas.kind`, `ideas.reminderAt`,
+`ideas.reminderFired`; existing ideas become full, normal priority, no reminder).
+Backup v2 covers the new fields automatically and re-arms pending reminders after a
+restore; the ideas transfer package is now schema v2 (v1 packages still import).
+Verified locally: 677 core tests, 7 migration tests, data-layer compile, UI frontend
+typecheck, English/Arabic string parity, resources compile; not yet device-tested, and
+the exported 30.json identity hash must be regenerated by Room KSP in CI (placeholder
+until then, as with 29.json).
+
+### What is in this build (0.40.0: flexible pages, groups, settings and export)
+
+Phase 2 of the Notes/Ideas/Sheets upgrade (see `docs/notes-ideas-sheets/PLAN.md`).
+
+- **Content**: underline (`<u>…</u>`), links that open and can be edited in place, images with
+  size, alignment and editable alt text (missing files show a relink card, never a blank),
+  and file attachments copied into app storage and opened through a read-only FileProvider.
+- **Page swipe on the page itself**: edge drags turn pages in the chosen direction, with an
+  enable/disable setting; selection, scrolling and controls in the middle of the page are
+  untouched, and prev/next/add controls remain.
+- **Settings in three layers**: global behaviour, default page look (now editable), and
+  per-page overrides, resolved by one tested function. Every page has its own settings;
+  a document can carry a cover image and icon shown in listings.
+- **Groups and subgroups** for Notes and Ideas: nested, movable (cycles refused), ordered,
+  with create-inside, move-document, delete-moves-children-up, and search scoped to a group.
+- **Import/export**: Markdown export to a folder with its `images/` and `attachments/`
+  beside it (format limits listed before export), PDF of all pages with images and styling,
+  Markdown import with preview and create-new-or-append choice, and whole-group export
+  mirroring subgroups. Nothing is silently flattened or dropped.
+- **Backup v2**: whole-app JSON now covers every table, preferences and image/attachment
+  files, with validated preview before a transactional restore; v1 backups still import.
+  Android Auto Backup now includes preferences and files, not only the database.
+
+Schema: version 29 (additive: `document_groups`, group/cover/icon/position on notes and
+ideas). Verified locally: 658 core tests, data-layer and UI frontend compile, resources
+compile; not yet device-tested, and the exported 29.json identity hash must be regenerated
+by Room KSP in CI (placeholder until then).
+
+### Between 0.21.0 and 0.40.0
+
+No per-build sections were kept for 0.22.0-0.39.0. That stretch added,
+among other things, memorization, ranking, debts and important cards,
+Connect Bluetooth transfer, relation/person tags, roadmap people/edges/
+sheets, note pages/blocks, and sheet models/groups, arriving at debug
+0.38.1 (schema v28) before the Notes/Ideas/Sheets upgrade below/above.
+Phase 1 of that upgrade (0.39.0, Notes editor stabilization) also has no
+section of its own; its work is described in
+`docs/notes-ideas-sheets/PLAN.md`.
+
+### What is in this build (0.21.0: tags, selecting many, and a full person)
 
 This is the comprehensive build of the current batch: everything from 0.19.0 and 0.20.0, plus the
 four items that were left.
 
-### Tags on notes and ideas
+#### Tags on notes and ideas
 
 - Every note and every idea carries tags, shown as chips under its title: tap a chip to take it off,
   `+` to add one. The tags also appear on the shelf card, so a page is findable before opening it.
 - They live on the row as one comma-separated string (`tags`), so a tag travels with the page through
   backup and export, and the Arabic comma works as a separator too.
 
-### Selecting more than one thing
+#### Selecting more than one thing
 
 - **Long-press a card** on the Notes or the Ideas shelf to start selecting; tapping then adds and
   removes. The bar at the bottom says how many are chosen, and offers **one tag for all of them**,
   **one delete for all of them** (with a confirmation), and a way out.
 
-### The sheets drag keeps up with the finger
+#### The sheets drag keeps up with the finger
 
 - A row or a column used to move only after a whole row of travel, which felt stuck. Half a row is
   now enough, and the rest of the drag is kept, so a long drag moves several places smoothly.
 
-### Tomorrow, tonight
+#### Tomorrow, tonight
 
 - The day's page ends with a **Tomorrow** section: tomorrow's tasks and habits are already there,
   because repeating work is materialised a day ahead, so the next day can be arranged tonight.
 
-### A person is a real profile now
+#### A person is a real profile now
 
 - Name, description, photo, note and tag as before, plus **as many numbers, emails and links as you
   like**, each with a word saying what it is ("mobile", "work", "instagram"), each editable in place
@@ -40,14 +553,14 @@ four items that were left.
 
 Schema: version 13, migrated from 12 by adding `phones`, `emails` and `links` to `people`.
 
-### Verified locally
+#### Verified locally
 
 `lintDebug` 0 errors, 249 tests, `assembleDebug` green on this source; the APK reports
 `com.blife_os.bisto.debug`, versionCode 22, versionName 0.21.0.
 
-## What is in this build (0.20.0: the map reads, and the day follows itself)
+### What is in this build (0.20.0: the map reads, and the day follows itself)
 
-### The roadmap, legible
+#### The roadmap, legible
 
 - **Arrows are proper arrows**: a 5px line with a solid head, running the full height between two
   rows so it leaves one box and lands on the next, instead of stopping short.
@@ -61,7 +574,7 @@ Schema: version 13, migrated from 12 by adding `phones`, `emails` and `links` to
   and every step shows its tasks as written lines. In **Editing** everything is available again.
 - The add button is a solid pill with one line of text, so its label no longer collides.
 
-### The day follows itself
+#### The day follows itself
 
 - **One tap sends a task to tomorrow** (the arrow on its row). An overdue task jumps to the next day
   that is still ahead, so pressing it twice cannot land the task back in the past.
@@ -73,17 +586,17 @@ Schema: version 13, migrated from 12 by adding `phones`, `emails` and `links` to
 
 Schema: version 11, unchanged from 0.19.0.
 
-### Verified locally
+#### Verified locally
 
 `lintDebug` 0 errors, 238 tests, `assembleDebug` green on this source; the APK reports
 `com.blife_os.bisto.debug`, versionCode 21, versionName 0.20.0.
 
-## What is in this build (0.19.0: the Exams score limit)
+### What is in this build (0.19.0: the Exams score limit)
 
 This is the first item of the new batch. The debug line continues at 0.19.0 / versionCode 20; the
 release line keeps its own number (0.1 / 1).
 
-### A mark cannot be higher than its maximum
+#### A mark cannot be higher than its maximum
 
 - An Exams sheet has a switch in its own settings: **Restrict scores**. With it on, typing a mark
   above the maximum is refused: the cell keeps what it had, so "1000 out of 100" cannot be entered
@@ -95,7 +608,7 @@ release line keeps its own number (0.1 / 1).
   tests, and the sheet only asks it.
 
 
-### The writing page, rebuilt
+#### The writing page, rebuilt
 
 - **A toolbar under the page**, the way his reference image has it: page colours (Aa), a heading,
   a bullet, a number, a checkbox, a quote, code, a highlight, bold, italic, a link, a divider, and
@@ -122,18 +635,18 @@ release line keeps its own number (0.1 / 1).
 
 Schema: version 11, migrated from 10 by adding `restrictScores` to `sheets`.
 
-### Verified locally
+#### Verified locally
 
 `lintDebug` 0 errors, 234 tests, `assembleDebug` green on this source; the APK reports
 `com.blife_os.bisto.debug`, versionCode 20, versionName 0.19.0.
 
-## What is in this build (same app as 0.18.0, plus the release pipeline)
+### What is in this build (same app as 0.18.0, plus the release pipeline)
 
 This round changes nothing in the app's behaviour: it is the same 0.18.0 build, with the signing,
 the workflows and the two version lines set up. The debug app is now its own package
 (`com.blife_os.bisto.debug`), which is the one thing that does change on his phone.
 
-### Two versions, two lives
+#### Two versions, two lives
 
 - **Debug** continues where it was: versionCode 19, versionName 0.18.0, package
   `com.blife_os.bisto.debug`. It installs next to the release app instead of fighting it.
@@ -142,7 +655,7 @@ the workflows and the two version lines set up. The debug app is now its own pac
   `releaseVersionCode`, `releaseVersionName`) and are applied per variant through
   `androidComponents.onVariants`, so `assembleDebug` and `assembleRelease` each carry their own.
 
-### Signing
+#### Signing
 
 - **Debug** is signed with his own debug key: the workflow unpacks `DEBUG_KEYSTORE_BASE64` into
   `keystore/debug.keystore` and points `DEBUG_STORE_FILE` at it. Alias and passwords default to
@@ -154,7 +667,7 @@ the workflows and the two version lines set up. The debug app is now its own pac
 - Nothing is committed and no key or password lives in the source. The unpacked files are deleted in
   a cleanup step, and they are never printed.
 
-### The workflows
+#### The workflows
 
 - `check.yml` (unchanged): unit tests and lint. It needs no keystore at all.
 - `build.yml`: builds and signs the debug APK, prints the package and the signing certificate,
@@ -167,7 +680,7 @@ the workflows and the two version lines set up. The debug app is now its own pac
   in which case the new APK goes up as an extra file (`blife-<version>-release-r<run>.apk`). No
   upload ever uses `--clobber`, so a failed upload cannot delete the file already published.
 
-### What he has to do
+#### What he has to do
 
 1. Push the code (the zip now contains `.github/workflows/`).
 2. To cut a release: `git tag v0.1 && git push origin v0.1`. The release job builds, signs and
@@ -178,16 +691,16 @@ the workflows and the two version lines set up. The debug app is now its own pac
 
 Schema: version 10, unchanged from 0.18.0.
 
-### Verified locally
+#### Verified locally
 
 `lintDebug` 0 errors, 212 tests, `assembleDebug` green. Also, by hand on this machine:
 - a throwaway debug keystore was base64'd, unpacked the way `build.yml` does it, and used to build:
   the APK came out `com.blife_os.bisto.debug`, 19 / 0.18.0, signed by that key;
 - a throwaway release keystore was used to build: `com.blife_os.bisto`, 1 / 0.1, signed by that key.
 
-## What is in this build (0.18.0: readable pages, real editing, and a pet that stands still)
+### What is in this build (0.18.0: readable pages, real editing, and a pet that stands still)
 
-### Readability comes first
+#### Readability comes first
 
 - The page wash is no longer painted *over* the window with transparency. A see-through colour
   showed whatever was behind it, which is what turned the light theme into grey on grey. The accent
@@ -198,7 +711,7 @@ Schema: version 10, unchanged from 0.18.0.
 - The note editor used to paint its own background slab over the page. That slab was the black
   rectangle in his screenshot; it is gone, and the page shows through every editor.
 
-### Editing a page
+#### Editing a page
 
 - **Undo and redo** sit next to the keyboard in both the note editor and the idea editor. A burst
   of typing folds into one step; a new line, a colour or a list marker gets its own.
@@ -213,13 +726,13 @@ Schema: version 10, unchanged from 0.18.0.
 - **Ideas are written on the same page a note is**: full screen, it scrolls under the finger,
   numbers and bullets format themselves, and words can be coloured.
 
-### The numbering bug
+#### The numbering bug
 
 - Typing 1..4, going back to item 1 and pressing Return produced `1 2 2 3`. A line inserted in the
   middle of a numbered list now **renumbers the whole run**, decimal and Roman, counting on from the
   run's own first number. Bullets are left alone.
 
-### The pet stands behind the page
+#### The pet stands behind the page
 
 - The pet is no longer a floating icon. Half of it is **clipped away behind the edge of the page**
   (top or bottom, his corner choice) and it leans slowly, the way something resting against a wall
@@ -229,13 +742,13 @@ Schema: version 10, unchanged from 0.18.0.
 
 Schema: version 10, migrated from 9 by adding `ink` and `fontSp` to `notes` and to `ideas`.
 
-### Verified locally
+#### Verified locally
 
 `lintDebug` 0 errors, 208 tests, `assembleDebug` green, all on the source in this zip.
 
-## What is in this build (0.17.0: colour, gradients, and the rest of the map)
+### What is in this build (0.17.0: colour, gradients, and the rest of the map)
 
-### The map, finished
+#### The map, finished
 
 - **Block size**: a big block is half the screen wide and **40% of the screen tall**, and the height
   is adjustable per block from 20 to 60% in the block editor. (His sentence read "40% of its
@@ -249,7 +762,7 @@ Schema: version 10, migrated from 9 by adding `ink` and `fontSp` to `notes` and 
 - The step picker asks which kind to add, and every block still carries its colour, fill style,
   finish metal and its own percentage.
 
-### Gradients instead of flat colour
+#### Gradients instead of flat colour
 
 - The page behind every screen is now a wash: the theme's accent at the top fading into the
   background, built from the theme's own colours so **dark, AMOLED and light each keep their own
@@ -257,7 +770,7 @@ Schema: version 10, migrated from 9 by adding `ink` and `fontSp` to `notes` and 
 - Map blocks use the same wash instead of a flat tint, and every screen's scaffold is transparent so
   the page shows through.
 
-### Colouring words inside a note
+#### Colouring words inside a note
 
 - Select words, tap one of six dots, and those words are painted: red, green, blue, amber, purple,
   orange.
@@ -267,12 +780,12 @@ Schema: version 10, migrated from 9 by adding `ink` and `fontSp` to `notes` and 
 
 Schema: version 9, migrated from 8 by adding `heightPercent` and `imageUri` to `roadmap_blocks`.
 
-### Verified locally
+#### Verified locally
 
 `lintDebug` 0 errors / 39 warnings, 191 tests, `assembleDebug` green, all on the source in this zip.
 
 
-## What is in this build (0.16.0: the pet)
+### What is in this build (0.16.0: the pet)
 
 - **A pet** stands in a corner of every screen: a teddy or a rubber duck, drawn as vector art in the
   app, breathing with a slow bob. Tap it and it makes a sound.
@@ -284,12 +797,12 @@ Schema: version 9, migrated from 8 by adding `heightPercent` and `imageUri` to `
 - Both pets are drawn in the spirit of the two pictures he sent, not copied from them: brown bear
   with round ears, a cream muzzle and a plaid bow; yellow duck with an orange beak and one black eye.
 
-### Verified locally
+#### Verified locally
 
 `lintDebug` 0 errors / 39 warnings, 185 tests, `assembleDebug` green, all on the source in this zip.
 
 
-## What is in this build (0.15.0: Roadmap, the map)
+### What is in this build (0.15.0: Roadmap, the map)
 
 Roadmap is no longer a placeholder. It is a shelf of maps and a map you build yourself.
 
@@ -314,18 +827,18 @@ Roadmap is no longer a placeholder. It is a shelf of maps and a map you build yo
 
 Schema: version 8, migrated from 7 by adding `roadmaps`, `roadmap_blocks` and `roadmap_items`.
 
-### Not in this build yet
+#### Not in this build yet
 
 The sheet block, the notes block, my own two extra block ideas and the extra arrow shapes are the
 next piece; the model already carries a `kind` field for them so no further migration is needed.
 Gradients, coloured words inside notes and the pets are also still to come.
 
-### Verified locally
+#### Verified locally
 
 `lintDebug` 0 errors / 39 warnings, 182 tests, `assembleDebug` green, all on the source in this zip.
 
 
-## What is in 0.14.1
+### What is in 0.14.1
 
 `./gradlew lintDebug` is part of the CI workflow and it was failing the build with two errors, both
 mine, both fixed:
@@ -345,7 +858,7 @@ notes, unused strings left over from earlier rounds, a couple of plural candidat
 SDK checks; none of them fail the build.
 
 
-## What is in this build (0.14.0: the side bar)
+### What is in this build (0.14.0: the side bar)
 
 Three lines at the top right of every tab open a side bar with eight rooms:
 
@@ -370,7 +883,7 @@ Three lines at the top right of every tab open a side bar with eight rooms:
 Schema: version 7, migrated from 6 by adding five tables (`mem_groups`, `mem_cards`,
 `rank_groups`, `rank_rows`, `important_cards`, `debts`). Additive only: no existing table changes.
 
-### Honest state of this build
+#### Honest state of this build
 
 Compiled and unit tested (177 tests). No device or emulator ran it, so nothing here has been seen
 running. The side bar is drawn over the page rather than through a drawer layout, which means the
@@ -378,16 +891,16 @@ scrim and the slide are mine to get right; the slide comes from the right whatev
 language direction is.
 
 
-## What is in this build (0.13.0: Works, with people and steps)
+### What is in this build (0.13.0: Works, with people and steps)
 
-### The project card, from the outside
+#### The project card, from the outside
 
 - Bigger: a 150 dp cover, the name in a larger weight, the status as a chip, and a line that says
   how many people are on it.
 - The crew shows as small overlapping circles, three at most, and a `...` circle when there are
   more, the way a group chat shows its members.
 
-### Inside a project
+#### Inside a project
 
 - **Steps**: a numbered list under the status row. Each step has a square button with the four
   states a task checkbox has: nothing, correct, wrong, on hold. One tap moves to the next state,
@@ -396,7 +909,7 @@ language direction is.
   with the name under each one; tapping a circle opens that person's details.
 - **People** section and **Work** section stay as they were, and **Notes** is last.
 
-### The people book
+#### The people book
 
 - A person button at the top left of the Works tab opens the book: everyone he knows, with a name,
   a line about them, a picture, a number, a note and a tag.
@@ -408,16 +921,16 @@ language direction is.
 Schema: version 6, migrated from 5 by adding the `people` and `project_steps` tables and one
 nullable `personId` column on `project_members`. Nothing is dropped and no row is rewritten.
 
-### Honest state of this build
+#### Honest state of this build
 
 Compiled and unit tested (170 tests). No device or emulator ran it, so none of this has been seen
 running. The floating workers circle is positioned from the top bar height, which is the kind of
 thing that can land a few pixels off on a phone with a tall status bar.
 
 
-## What is in this build (0.12.0: the sheet is a grid, the notebook formats itself)
+### What is in this build (0.12.0: the sheet is a grid, the notebook formats itself)
 
-### Sheets
+#### Sheets
 
 - The sheet is a real grid now. Columns scroll sideways together, the header row stays put while
   the rows move under it, and the row numbers run down the left edge.
@@ -434,7 +947,7 @@ thing that can land a few pixels off on a phone with a tall status bar.
 - A sheet made in 0.11.1 opens unchanged: old column lists read as plain editable columns, an
   Exames sheet gains its percentage column on first open, and an empty sheet is given ten rows.
 
-### Ideas and Notes: the editor formats as you type
+#### Ideas and Notes: the editor formats as you type
 
 - There is no toolbar. Typing `1.`, `3.`, `I.`, `•`, `°` or `٭` at the start of a line turns it into
   a list item with the words pushed in from the margin.
@@ -445,19 +958,19 @@ thing that can land a few pixels off on a phone with a tall status bar.
   the rest of the screen.
 - Settings now has a **Writing shortcuts** page that lists every one of these and what it does.
 
-### Covers on the shelf
+#### Covers on the shelf
 
 - A sheet cover and a project cover now show on the card in the list, the way a profile picture does,
   not only inside the sheet or the project.
 
-### Honest state of this build
+#### Honest state of this build
 
 Compiled and unit tested (167 tests). No device and no emulator ran it, so nothing here has been
 seen running. The riskiest parts on a real phone are the shared horizontal scroll between the frozen
 header and the rows, and the long-press drag thresholds.
 
 
-## What is in this build (0.11.1: five rooms, notes and works)
+### What is in this build (0.11.1: five rooms, notes and works)
 
 The home screen is now five tabs, with a profile strip above them. Nothing from earlier releases
 was removed: every screen that used to live in the blocks list is still there, one tap away from
@@ -491,7 +1004,7 @@ the list icon on the first tab.
 Schema: version 4, with a written migration from 3 that only adds the two sheet tables. No existing
 table is touched, so everything already in the app opens exactly as it did.
 
-### Ideas I added on top of the spec
+#### Ideas I added on top of the spec
 
 Each one has its own switch in Settings, and with it off the feature is exactly as specified.
 
@@ -499,7 +1012,7 @@ Each one has its own switch in Settings, and with it off the feature is exactly 
   Exames sheet.
 - **Biggest row on Ber** (`SHEET_BER_TOP`, on): the row with the highest value is tinted.
 
-### Honest state of this build
+#### Honest state of this build
 
 Everything above is compiled and unit tested (157 tests). No device and no emulator ran it, so no
 screen in this release has been seen running; the things most likely to look wrong on a real phone
@@ -508,12 +1021,8 @@ profile strip above it. A task that is not on a project has no picture field yet
 attached from a project's Work list.
 
 
-A personal life OS for Android: one dark, quiet app that tells you what today is, and moves
-what you did not finish to tomorrow by itself.
 
-Kotlin, Jetpack Compose, Room, Material 3, WorkManager. Package `com.blife_os.bisto`.
-
-## What was in 0.8.0: every block of the plan
+### What was in 0.8.0: every block of the plan
 
 - **Today**: today's tasks, habits and everything rolled over, in one screen.
 - **Tasks**: add, edit, complete, skip, delete. Title, notes, date, priority, status, checklist.
@@ -555,100 +1064,3 @@ Kotlin, Jetpack Compose, Room, Material 3, WorkManager. Package `com.blife_os.bi
 - **Search**: one box in the top bar on the main screens, across every block that has rows.
 - **Blocks**: every block from the plan is listed with its phase. The password vault is listed and
   deliberately not clickable: its table exists, the screen does not, and it does not pretend to.
-
-## Build it
-
-Requirements: JDK 17, Android SDK with platform 35 and build-tools 35.
-
-```bash
-./gradlew assembleDebug          # APK at app/build/outputs/apk/debug/app-debug.apk
-./gradlew testDebugUnitTest      # unit tests for the logic
-./gradlew lintDebug              # Android lint
-```
-
-Or open the folder in Android Studio (Ladybug or newer), let it sync, and press Run.
-`local.properties` is not in the package; Android Studio writes it with your SDK path, and CI
-uses the SDK that the runner already has.
-
-## Put it on GitHub
-
-1. Create an empty repository (no README, no .gitignore).
-2. From the unzipped folder:
-
-```bash
-git init
-git add .
-git commit -m "Blife Phase 0 + Phase 1"
-git branch -M main
-git remote add origin https://github.com/<you>/blife.git
-git push -u origin main
-```
-
-3. Open the **Actions** tab. `Build debug APK` runs on the push.
-4. Open the run, scroll to **Artifacts**, download `blife-debug-<short sha>`.
-   Inside it is `app-debug.apk`, which you can install on the phone directly.
-
-### Workflows
-
-| File | When | What it does |
-|---|---|---|
-| `.github/workflows/build.yml` | every push, every pull request, manual | JDK 17, cached Gradle, `assembleDebug`, uploads the APK (and `mapping.txt` when it exists) as `blife-debug-<short sha>` |
-| `.github/workflows/check.yml` | every push, every pull request, manual | `testDebugUnitTest` and `lintDebug` as two jobs; both reports are uploaded even when the job fails |
-| `.github/workflows/release.yml` | tag `v*` or manual | signed release APK when the four secrets exist, otherwise an unsigned release APK plus a warning in the run summary |
-
-All three pin their actions, set `permissions: contents: read`, and use a `concurrency` group that
-cancels superseded runs.
-
-### Signing secrets (only for the release workflow)
-
-Add these under **Settings → Secrets and variables → Actions**:
-
-| Secret | What it is |
-|---|---|
-| `BLIFE_KEYSTORE_BASE64` | `base64 -w 0 blife-release.jks` |
-| `BLIFE_KEYSTORE_PASSWORD` | the keystore password |
-| `BLIFE_KEY_ALIAS` | the key alias inside the keystore |
-| `BLIFE_KEY_PASSWORD` | the key password |
-
-No keystore is committed. Without these four, the release job still builds, unsigned, and says so.
-The Gradle side reads them as `-Pblife.storeFile`, `-Pblife.storePassword`, `-Pblife.keyAlias`,
-`-Pblife.keyPassword` or the matching `BLIFE_*` environment variables.
-
-## Troubleshooting
-
-**The Actions run fails at "Check out" with `couldn't find remote ref <sha>:refs/remotes/origin/main`.**
-
-Look at the commit id in that message. If it is 64 characters long, the repository uses the SHA-256
-object format (GitHub creates these when the repo is made with `git init --object-format=sha256`).
-`actions/checkout` before v6.0.3 initialises a plain SHA-1 repository and then tries to fetch a
-SHA-256 commit, which git refuses. The fix is already in the workflows here: `actions/checkout@v7`
-with `fetch-depth: 0`, plus `GIT_DEFAULT_HASH: sha256` in the job environment. GitHub also does not
-serve fetch-by-commit-SHA for SHA-256 repositories, which is why the full fetch by branch ref is
-required rather than a shallow checkout.
-
-If you copied these workflows into an older project, make the same three changes: bump the checkout
-action to v7, set `fetch-depth: 0`, and set `GIT_DEFAULT_HASH: sha256` on the job.
-
-**The run is red but the log has no error.** Open the failing job, not the summary. `check.yml` runs
-two independent jobs (tests, lint) and a red run usually means one of them; the reports are uploaded
-as artifacts even when a job fails.
-
-## Where things live
-
-```
-app/src/main/java/com/blife_os/bisto/
-  core/            pure Kotlin: recurrence, rollover, time math. No Android imports at all.
-  data/            Room entities, DAOs, database, mappers, repositories.
-  ui/              Compose: theme, today, blocks, search, task editor, shared components.
-  work/            WorkManager jobs: daily maintenance, reminders.
-  notifications/   channel and notification builder.
-app/src/test/      46 unit tests for core/ (no device, no Robolectric).
-docs/ARCHITECTURE.md  why the code is split this way, and the rules a change must keep.
-ROADMAP.md         his phases, what exists, what is next.
-```
-
-## Notes
-
-- `docs/` and `ROADMAP.md` are the map for the next phase; read them before changing the schema.
-- The database schema of version 1 is exported to `app/schemas/` by Room. Commit it with any schema
-  change, and write the migration next to it. Destructive fallback is not enabled.

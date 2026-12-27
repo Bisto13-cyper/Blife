@@ -1,13 +1,16 @@
 package com.blife_os.bisto.ui.notes
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -48,6 +51,8 @@ fun PageSwipeStrip(
     onDelete: (() -> Unit)? = null,
     onMoveBack: (() -> Unit)? = null,
     onMoveForward: (() -> Unit)? = null,
+    /** False when page swipe is switched off: the strip stays, the hint goes. */
+    swipeEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     var dragged by remember { mutableFloatStateOf(0f) }
@@ -90,7 +95,7 @@ fun PageSwipeStrip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
-        Text(
+        if (swipeEnabled) Text(
             text = stringResource(R.string.page_swipe_hint),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -152,6 +157,79 @@ fun PageSwipeStrip(
                         if (index == pageIndex) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.outline
                     )
+            )
+        }
+    }
+}
+
+/**
+ * Swipe on the page itself: a drag that starts in the outer 24dp edge of the page turns it,
+ * in the direction chosen in settings. The middle of the page is never touched, so selecting
+ * text, scrolling a long page and tapping controls behave exactly as before; and while a
+ * selection is active the edges are inert too. The strip and the toolbar page buttons remain
+ * the conventional alternative.
+ *
+ * Horizontal: swipe left for the next page, right for the previous. Vertical: swipe up for
+ * next, down for previous — still from the side edges, so a vertical scroll starting in the
+ * middle of the page can never be mistaken for a page turn.
+ */
+@Composable
+fun PageEdgeSwipe(
+    vertical: Boolean,
+    enabled: Boolean,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (!enabled) return
+    val threshold = with(LocalDensity.current) { 64.dp.toPx() }
+    androidx.compose.foundation.layout.Box(modifier = modifier) {
+        listOf(
+            androidx.compose.ui.Alignment.CenterStart,
+            androidx.compose.ui.Alignment.CenterEnd
+        ).forEach { alignment ->
+            var totalX by remember { mutableFloatStateOf(0f) }
+            var totalY by remember { mutableFloatStateOf(0f) }
+            Box(
+                modifier = Modifier
+                    .align(alignment)
+                    .width(24.dp)
+                    .fillMaxHeight()
+                    .pointerInput(vertical, threshold) {
+                        detectDragGestures(
+                            onDragStart = { totalX = 0f; totalY = 0f },
+                            onDragEnd = {
+                                if (vertical) {
+                                    if (totalY < -threshold &&
+                                        kotlin.math.abs(totalY) > kotlin.math.abs(totalX) * 1.5f
+                                    ) {
+                                        onNext()
+                                    } else if (totalY > threshold &&
+                                        kotlin.math.abs(totalY) > kotlin.math.abs(totalX) * 1.5f
+                                    ) {
+                                        onPrevious()
+                                    }
+                                } else {
+                                    if (totalX < -threshold &&
+                                        kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.5f
+                                    ) {
+                                        onNext()
+                                    } else if (totalX > threshold &&
+                                        kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.5f
+                                    ) {
+                                        onPrevious()
+                                    }
+                                }
+                                totalX = 0f
+                                totalY = 0f
+                            },
+                            onDragCancel = { totalX = 0f; totalY = 0f }
+                        ) { change, drag ->
+                            change.consume()
+                            totalX += drag.x
+                            totalY += drag.y
+                        }
+                    }
             )
         }
     }

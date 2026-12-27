@@ -28,8 +28,9 @@ object Delimiters {
     fun pairFor(opening: String): Pair? = pairs.firstOrNull { it.open == opening }
 
     /**
-     * Wraps the selection in [pair], or writes both halves and puts the caret between them. The
-     * caret ends up after the wrapped words, which is where he wants to keep typing.
+     * Wraps the selection in [pair], or writes both halves and puts the caret between them.
+     * A non-empty selection stays selected (shifted past the opening half), so the toolbar can
+     * toggle the pair back off and the ink palette still sees the words it is colouring.
      */
     fun wrap(text: String, start: Int, end: Int, pair: Pair): TextEdit {
         val from = minOf(start, end).coerceIn(0, text.length)
@@ -41,8 +42,24 @@ object Delimiters {
         }
         val chosen = text.substring(from, to)
         val next = text.substring(0, from) + pair.open + chosen + pair.close + text.substring(to)
-        val caret = from + pair.open.length + chosen.length + pair.close.length
-        return TextEdit(next, caret, caret)
+        return TextEdit(next, from + pair.open.length, to + pair.open.length)
+    }
+
+    /** Opening characters that wrap a selection when typed over it, instead of replacing it. */
+    private val typedWrapOpenings = setOf("\"", "'", "(", "[", "{", "`")
+
+    /**
+     * Typing an opening quote, bracket or backtick with words selected wraps those words in the
+     * pair (selection retained) instead of replacing them. Returns null for an empty selection
+     * or a character that opens no pair, so normal typing — including [autoClose] — is untouched.
+     */
+    fun wrapSelectionWithTyped(text: String, start: Int, end: Int, typed: String): TextEdit? {
+        if (typed !in typedWrapOpenings) return null
+        val from = minOf(start, end).coerceIn(0, text.length)
+        val to = maxOf(start, end).coerceIn(0, text.length)
+        if (from == to) return null
+        val pair = pairFor(typed) ?: return null
+        return wrap(text, from, to, pair)
     }
 
     /**

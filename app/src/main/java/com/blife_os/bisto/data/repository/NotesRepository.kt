@@ -41,6 +41,10 @@ class NotesRepository(private val db: BlifeDatabase) {
 
     suspend fun deleteQuickNote(note: QuickNoteEntity) = quickNotes.delete(note)
 
+    /** Quick note -> idea (Phase 3), idempotent: a second tap returns the same idea. */
+    suspend fun quickNoteToIdea(note: QuickNoteEntity): Long =
+        IdeaRepository(db).quickNoteToIdea(note)
+
     suspend fun quickNoteToTask(note: QuickNoteEntity): Long = db.withTransaction {
         val lines = note.text.trim().lines()
         val title = lines.first().take(120)
@@ -83,12 +87,22 @@ class NotesRepository(private val db: BlifeDatabase) {
 
     suspend fun updateProject(project: ProjectEntity) = projects.update(project)
 
-    suspend fun deleteProject(project: ProjectEntity) = projects.delete(project)
+    suspend fun deleteProject(project: ProjectEntity) {
+        db.withTransaction {
+            projects.delete(project)
+            db.relationDao().deleteForEntity("project", project.stableId)
+        }
+    }
 
     suspend fun addNote(projectId: Long, title: String, body: String): Long {
         val cleanTitle = title.trim().ifEmpty { body.trim().lines().firstOrNull()?.take(80).orEmpty() }
         if (cleanTitle.isBlank()) return 0L
-        return notes.insert(NoteEntity(projectId = projectId, title = cleanTitle, bodyMarkdown = body))
+        val id = notes.insert(NoteEntity(projectId = projectId, title = cleanTitle, bodyMarkdown = body))
+        // Pages/blocks from the start, so the editor and the project dialog read the same truth.
+        NoteBlockRepository(db).ensureDocument(
+            com.blife_os.bisto.data.entity.NotePageEntity.OWNER_NOTE, id, body
+        )
+        return id
     }
 
     fun observeMembers(projectId: Long): Flow<List<ProjectMemberEntity>> =
@@ -193,7 +207,12 @@ class NotesRepository(private val db: BlifeDatabase) {
     suspend fun updatePerson(person: PersonEntity) =
         db.personDao().update(person.copy(updatedAt = System.currentTimeMillis()))
 
-    suspend fun deletePerson(person: PersonEntity) = db.personDao().delete(person)
+    suspend fun deletePerson(person: PersonEntity) {
+        db.withTransaction {
+            db.personDao().delete(person)
+            db.relationDao().deleteForEntity("person", person.stableId)
+        }
+    }
 
     fun observeAllMembers(): Flow<List<ProjectMemberEntity>> = db.projectMemberDao().observeAllMembers()
 
@@ -231,7 +250,24 @@ class NotesRepository(private val db: BlifeDatabase) {
 
     suspend fun note(id: Long): NoteEntity? = notes.byId(id)
 
-    suspend fun updateNote(note: NoteEntity) = notes.update(note)
+    /**
+     * Project-note editing goes through pages/blocks, never only the derived body column:
+     * writing the body alone was ignored by the editor and overwritten by the next sync.
+     */
+    suspend fun updateNote(note: NoteEntity) {
+        db.withTransaction {
+            notes.setTitle(note.id, note.title, System.currentTimeMillis())
+            NoteBlockRepository(db).replaceBody(
+                com.blife_os.bisto.data.entity.NotePageEntity.OWNER_NOTE,
+                note.id,
+                note.bodyMarkdown
+            )
+        }
+    }
 
-    suspend fun deleteNote(note: NoteEntity) = notes.delete(note)
+    /** Deletes the note with pages/blocks; returns unreferenced image files for the caller. */
+    suspend fun deleteNote(note: NoteEntity): Set<String> =
+        NoteBlockRepository(db).deleteDocument(
+            com.blife_os.bisto.data.entity.NotePageEntity.OWNER_NOTE, note.id
+        )
 }

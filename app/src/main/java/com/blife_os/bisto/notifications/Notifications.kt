@@ -60,4 +60,38 @@ object Notifications {
 
         NotificationManagerCompat.from(context).notify(taskId.toInt(), notification)
     }
+
+    /**
+     * An idea reminder. Same channel and permission rule as tasks; a tag keeps its
+     * notification id from colliding with a task that happens to share the number.
+     * Without POST_NOTIFICATIONS it stays silent and nothing else breaks.
+     */
+    fun showIdeaReminder(context: Context, ideaId: Long, title: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+
+        val intent = Intent(context, MainActivity::class.java)
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            ("idea-$ideaId").hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(context.getString(R.string.idea_reminder_title))
+            .setContentText(title)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(title))
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        NotificationManagerCompat.from(context).notify("idea", ideaId.toInt(), notification)
+    }
 }

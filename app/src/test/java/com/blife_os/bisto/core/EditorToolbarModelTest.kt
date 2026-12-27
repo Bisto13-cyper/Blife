@@ -86,4 +86,16 @@ class EditorToolbarModelTest {
         assertEquals(first, NotePages.startOf(text, -5))
         assertEquals(last, NotePages.startOf(text, 99))
     }
+
+    @Test
+    fun underlineIsARealButtonInTheDefaultStrip() {
+        assertTrue(EditorToolbarModel.notesDefault.contains(EditorAction.UNDERLINE))
+        assertEquals(EditorAction.UNDERLINE, EditorToolbarModel.byKey("underline"))
+        val decoded = EditorToolbarModel.decode(
+            EditorToolbarModel.encode(listOf(EditorAction.UNDERLINE, EditorAction.BOLD)),
+            EditorToolbarModel.notesDefault
+        )
+        assertEquals(listOf(EditorAction.BOLD, EditorAction.UNDERLINE), decoded)
+        assertTrue(EditorToolbarModel.shortcutText(EditorAction.UNDERLINE).isNotEmpty())
+    }
 }

@@ -62,7 +62,7 @@ class BcsvV2Test {
     @Test
     fun the_file_says_which_version_it_is_in_two_places() {
         val text = SheetExchange.toBcsv(model())
-        assertTrue(text.startsWith("#BLIFE-BCSV 2"))
+        assertTrue(text.startsWith("#BLIFE-BCSV 3"))
         assertTrue(text.contains("\"schemaVersion\""))
     }
 
@@ -87,7 +87,7 @@ class BcsvV2Test {
 
     @Test
     fun a_file_from_a_future_version_is_refused_by_number_not_half_read() {
-        val text = SheetExchange.toBcsv(model()).replaceFirst("#BLIFE-BCSV 2", "#BLIFE-BCSV 9")
+        val text = SheetExchange.toBcsv(model()).replaceFirst("#BLIFE-BCSV 3", "#BLIFE-BCSV 9")
         val result = SheetExchange.fromBcsv(text)
         assertTrue(result is SheetExchange.Result.Refused)
         assertEquals(9, (result as SheetExchange.Result.Refused).version)

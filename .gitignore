@@ -12,8 +12,19 @@ captures/
 # Signing material: never commit a keystore
 *.jks
 *.keystore
+keystore/
 keystore.properties
 release/
+
+# Secrets and local data: env files, encoded key material, databases, backups
+.env
+.env.*
+*.b64
+*.db
+*-wal
+*-shm
+*backup*.json
+*.blife-backup
 
 # Build output
 *.apk

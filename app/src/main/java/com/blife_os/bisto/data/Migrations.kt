@@ -548,9 +548,254 @@ object BlifeMigrations {
         }
     }
 
+    /**
+     * The exact statements of the 28 -> 29 step, kept as data so a plain unit test can assert
+     * they stay additive (new table, new defaulted columns, nothing dropped or rewritten)
+     * without an Android database. The CREATE TABLE text matches Room's generated createSql
+     * for DocumentGroupEntity (the entity declares the same defaults), and the ALTERs add the
+     * four document columns to notes and ideas with the same defaults.
+     */
+    val MIGRATION_28_29_SQL: List<String> = listOf(
+        "CREATE TABLE IF NOT EXISTS `document_groups` (" +
+            "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+            "`ownerKind` TEXT NOT NULL, " +
+            "`parentId` INTEGER NOT NULL DEFAULT 0, " +
+            "`name` TEXT NOT NULL, " +
+            "`icon` TEXT NOT NULL DEFAULT '', " +
+            "`colour` TEXT NOT NULL DEFAULT '', " +
+            "`position` INTEGER NOT NULL DEFAULT 0, " +
+            "`createdAt` INTEGER NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS `index_document_groups_ownerKind` " +
+            "ON `document_groups` (`ownerKind`)",
+        "CREATE INDEX IF NOT EXISTS `index_document_groups_parentId` " +
+            "ON `document_groups` (`parentId`)",
+        "ALTER TABLE `notes` ADD COLUMN `groupId` INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE `notes` ADD COLUMN `coverUri` TEXT",
+        "ALTER TABLE `notes` ADD COLUMN `icon` TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE `notes` ADD COLUMN `position` INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE `ideas` ADD COLUMN `groupId` INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE `ideas` ADD COLUMN `coverUri` TEXT",
+        "ALTER TABLE `ideas` ADD COLUMN `icon` TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE `ideas` ADD COLUMN `position` INTEGER NOT NULL DEFAULT 0"
+    )
+
+    /**
+     * 28 -> 29: notes and ideas can live in nested groups, and carry a cover and an icon.
+     *
+     * Additive only: one new table and four defaulted columns on each document table. Every
+     * existing note and idea starts ungrouped (groupId 0) with no cover and no icon, exactly
+     * as it looked the moment before this ran.
+     */
+    val MIGRATION_28_29 = object : Migration(28, 29) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            MIGRATION_28_29_SQL.forEach { sql -> db.execSQL(sql) }
+        }
+    }
+
+    /**
+     * The exact statements of the 29 -> 30 step, as data for the plain unit test.
+     * Four defaulted columns on `ideas` only: existing ideas become full ideas of normal
+     * priority with no reminder, which is exactly what they were.
+     */
+    val MIGRATION_29_30_SQL: List<String> = listOf(
+        "ALTER TABLE `ideas` ADD COLUMN `priority` TEXT NOT NULL DEFAULT 'NORMAL'",
+        "ALTER TABLE `ideas` ADD COLUMN `kind` TEXT NOT NULL DEFAULT 'FULL'",
+        "ALTER TABLE `ideas` ADD COLUMN `reminderAt` INTEGER",
+        "ALTER TABLE `ideas` ADD COLUMN `reminderFired` INTEGER NOT NULL DEFAULT 0"
+    )
+
+    /** 29 -> 30: ideas learn priority, one-line/full kind, and a reminder. Additive only. */
+    val MIGRATION_29_30 = object : Migration(29, 30) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            MIGRATION_29_30_SQL.forEach { sql -> db.execSQL(sql) }
+        }
+    }
+
+    /**
+     * The exact statements of the 30 -> 31 step, as data for the plain unit test.
+     * Sheets gain their own special rows and an informational source-model id; models
+     * gain updatedAt so editing one stops resetting createdAt. Additive only.
+     */
+    val MIGRATION_30_31_SQL: List<String> = listOf(
+        "ALTER TABLE `sheets` ADD COLUMN `specialRowsJson` TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE `sheets` ADD COLUMN `sourceModelId` INTEGER",
+        "ALTER TABLE `sheet_models` ADD COLUMN `updatedAt` INTEGER NOT NULL DEFAULT 0"
+    )
+
+    /** 30 -> 31: sheet special rows + source model, model updatedAt. Additive only. */
+    val MIGRATION_30_31 = object : Migration(30, 31) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            MIGRATION_30_31_SQL.forEach { sql -> db.execSQL(sql) }
+        }
+    }
+
+    /**
+     * The exact statements of the 31 -> 32 step, as data for the plain unit test.
+     * Phase 5: conditional rules on sheets/models, row timestamps, saved views.
+     * Additive only; existing rows get 0 timestamps (unknown, shown blank).
+     */
+    val MIGRATION_31_32_SQL: List<String> = listOf(
+        "ALTER TABLE `sheets` ADD COLUMN `rulesJson` TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE `sheet_models` ADD COLUMN `rulesJson` TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE `sheet_rows` ADD COLUMN `createdAt` INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE `sheet_rows` ADD COLUMN `updatedAt` INTEGER NOT NULL DEFAULT 0",
+        "CREATE TABLE IF NOT EXISTS `sheet_views` (" +
+            "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+            "`sheetId` INTEGER NOT NULL, " +
+            "`name` TEXT NOT NULL, " +
+            "`kind` TEXT NOT NULL DEFAULT 'GRID', " +
+            "`configJson` TEXT NOT NULL DEFAULT '', " +
+            "`position` INTEGER NOT NULL DEFAULT 0, " +
+            "`createdAt` INTEGER NOT NULL, " +
+            "`updatedAt` INTEGER NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS `index_sheet_views_sheetId` " +
+            "ON `sheet_views` (`sheetId`)"
+    )
+
+    /** 31 -> 32: sheet rules, row timestamps, saved views. Additive only. */
+    val MIGRATION_31_32 = object : Migration(31, 32) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            MIGRATION_31_32_SQL.forEach { sql -> db.execSQL(sql) }
+        }
+    }
+
+
+    /** Tables that gain a stable UUID identity in 32 -> 33 (PLAN §4 exact list). */
+    val STABLE_ID_TABLES: List<String> = listOf(
+        "notes", "ideas", "sheets", "sheet_models", "people", "projects",
+        "note_pages", "sheet_rows"
+    )
+
+    /**
+     * The exact DDL of the 32 -> 33 step, as data for the plain unit test.
+     * Order matters and is the safety story: columns land blank, the migration
+     * backfills a distinct UUID per existing row (see [backfillStableIds]),
+     * and only then do the unique indexes and the relations table arrive — so
+     * no existing row can fail the index, and no row is rewritten beyond its
+     * new identity column.
+     */
+    val MIGRATION_32_33_SQL: List<String> = listOf(
+        "ALTER TABLE `notes` ADD COLUMN `stableId` TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE `ideas` ADD COLUMN `stableId` TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE `sheets` ADD COLUMN `stableId` TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE `sheet_models` ADD COLUMN `stableId` TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE `people` ADD COLUMN `stableId` TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE `projects` ADD COLUMN `stableId` TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE `note_pages` ADD COLUMN `stableId` TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE `sheet_rows` ADD COLUMN `stableId` TEXT NOT NULL DEFAULT ''",
+        "CREATE TABLE IF NOT EXISTS `relations` (" +
+            "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+            "`sourceKind` TEXT NOT NULL, " +
+            "`sourceStableId` TEXT NOT NULL, " +
+            "`targetKind` TEXT NOT NULL, " +
+            "`targetStableId` TEXT NOT NULL, " +
+            "`relationType` TEXT NOT NULL, " +
+            "`createdAt` INTEGER NOT NULL)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS " +
+            "`index_relations_sourceKind_sourceStableId_targetKind_targetStableId_relationType` " +
+            "ON `relations` (`sourceKind`, `sourceStableId`, `targetKind`, " +
+            "`targetStableId`, `relationType`)",
+        "CREATE INDEX IF NOT EXISTS `index_relations_sourceKind_sourceStableId` " +
+            "ON `relations` (`sourceKind`, `sourceStableId`)",
+        "CREATE INDEX IF NOT EXISTS `index_relations_targetKind_targetStableId` " +
+            "ON `relations` (`targetKind`, `targetStableId`)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS `index_notes_stableId` ON `notes` (`stableId`)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS `index_ideas_stableId` ON `ideas` (`stableId`)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS `index_sheets_stableId` ON `sheets` (`stableId`)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS `index_sheet_models_stableId` ON `sheet_models` (`stableId`)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS `index_people_stableId` ON `people` (`stableId`)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS `index_projects_stableId` ON `projects` (`stableId`)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS `index_note_pages_stableId` ON `note_pages` (`stableId`)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS `index_sheet_rows_stableId` ON `sheet_rows` (`stableId`)",
+    )
+
+    /**
+     * Gives every blank (or duplicated) stableId in [table] a distinct UUID.
+     * Ids are read first, then written, so the update never walks a cursor it
+     * is changing; Room runs the whole migration in one transaction, so a
+     * failure midway leaves the database exactly as it was. Existing valid,
+     * unique ids are kept — backfill never re-identifies a row that already
+     * has an identity.
+     */
+    fun backfillStableIds(db: SupportSQLiteDatabase, table: String) {
+        val rows = mutableListOf<Pair<Long, String>>()
+        db.query("SELECT `id`, `stableId` FROM `$table` ORDER BY `id` ASC").use { cursor ->
+            while (cursor.moveToNext()) {
+                rows += cursor.getLong(0) to (cursor.getString(1) ?: "")
+            }
+        }
+        val landed = com.blife_os.bisto.core.StableIds.backfill(rows.map { it.second })
+        rows.forEachIndexed { index, (id, before) ->
+            if (landed[index] != before) {
+                db.execSQL(
+                    "UPDATE `$table` SET `stableId` = ? WHERE `id` = ?",
+                    arrayOf<Any?>(landed[index], id)
+                )
+            }
+        }
+    }
+
+    /**
+     * 32 -> 33: stable identity + the shared relations table (Phase 7).
+     * Additive only: eight identity columns backfilled per row, unique
+     * indexes after the backfill, one new empty relations table. Every
+     * existing note, idea, sheet, model, person, project, page and row keeps
+     * its Long id and all its content; it simply gains the UUID that links
+     * and references will use from now on.
+     */
+    val MIGRATION_32_33 = object : Migration(32, 33) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            val (columns, rest) = MIGRATION_32_33_SQL.partition {
+                it.contains(" ADD COLUMN ")
+            }
+            columns.forEach { sql -> db.execSQL(sql) }
+            STABLE_ID_TABLES.forEach { table -> backfillStableIds(db, table) }
+            rest.forEach { sql -> db.execSQL(sql) }
+        }
+    }
+
+    /**
+     * The exact DDL of the 33 -> 34 step, as data for the plain unit test.
+     * Two new empty tables only: content-addressable history blobs and
+     * version manifests (Phase 8). No existing row is touched; history
+     * starts empty and fills from the next edit.
+     */
+    val MIGRATION_33_34_SQL: List<String> = listOf(
+        "CREATE TABLE IF NOT EXISTS `history_blobs` (" +
+            "`hash` TEXT NOT NULL, " +
+            "`content` BLOB NOT NULL, " +
+            "`size` INTEGER NOT NULL, " +
+            "`rawSize` INTEGER NOT NULL, " +
+            "`createdAt` INTEGER NOT NULL, " +
+            "PRIMARY KEY(`hash`))",
+        "CREATE TABLE IF NOT EXISTS `history_versions` (" +
+            "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+            "`ownerKind` TEXT NOT NULL, " +
+            "`ownerStableId` TEXT NOT NULL, " +
+            "`createdAt` INTEGER NOT NULL, " +
+            "`label` TEXT NOT NULL, " +
+            "`pinned` INTEGER NOT NULL, " +
+            "`manifestJson` TEXT NOT NULL, " +
+            "`manifestHash` TEXT NOT NULL, " +
+            "`sizeBytes` INTEGER NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS " +
+            "`index_history_versions_ownerKind_ownerStableId_createdAt` " +
+            "ON `history_versions` (`ownerKind`, `ownerStableId`, `createdAt`)",
+        "CREATE INDEX IF NOT EXISTS `index_history_versions_manifestHash` " +
+            "ON `history_versions` (`manifestHash`)"
+    )
+
+    /** 33 -> 34: bounded local version history tables (Phase 8). Additive. */
+    val MIGRATION_33_34 = object : Migration(33, 34) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            MIGRATION_33_34_SQL.forEach { sql -> db.execSQL(sql) }
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
         MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
-        MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28
+        MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32,
+        MIGRATION_32_33, MIGRATION_33_34
     )
 }

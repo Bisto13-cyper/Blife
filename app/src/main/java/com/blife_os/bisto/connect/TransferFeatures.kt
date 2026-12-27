@@ -13,7 +13,9 @@ import com.blife_os.bisto.data.BlifeDatabase
 import com.blife_os.bisto.data.entity.IdeaEntity
 import com.blife_os.bisto.data.entity.NoteEntity
 import com.blife_os.bisto.data.entity.PersonEntity
+import com.blife_os.bisto.data.repository.IdeaRepository
 import com.blife_os.bisto.data.repository.RoadmapRepository
+import com.blife_os.bisto.work.ReminderScheduler
 import com.blife_os.bisto.ui.notes.NoteImages
 import java.util.zip.CRC32
 
@@ -41,7 +43,10 @@ class TransferFeatures(
 
     inner class NotesFeature : TransferFeature {
         override val categoryId = TransferCatalog.NOTES
-        override val schemaVersion = 1
+
+        // v2 (Phase 7) appends the stable id per note and a relations tail;
+        // v1 packages still import with freshly minted identities.
+        override val schemaVersion = 2
 
         override suspend fun estimate(selected: Set<String>): TransferEstimate {
             val notes = db.noteDao().listAll()
@@ -59,7 +64,9 @@ class TransferFeatures(
                 writer.string(note.ink)
                 writer.double(note.fontSp.toDouble())
                 writer.long(note.createdAt)
+                writer.string(note.stableId)
             }
+            writeRelations(writer, "note")
             val bytes = writer.bytes()
             return TransferPackage(categoryId, schemaVersion, bytes, crc(bytes), notes.size)
         }
@@ -82,18 +89,45 @@ class TransferFeatures(
                 val ink = reader.string()
                 val fontSp = reader.double().toFloat()
                 val createdAt = reader.long()
-                if ((title to createdAt) in existing && policy != ConflictPolicy.REPLACE) {
-                    skipped++
-                } else {
-                    db.noteDao().insert(
-                        NoteEntity(
-                            title = title, bodyMarkdown = body, tags = tags, pinned = pinned,
-                            ink = ink, fontSp = fontSp, createdAt = createdAt
+                val stableId = if (pkg.schemaVersion >= 2) reader.string() else ""
+                val known = stableId.takeIf { it.isNotBlank() }
+                    ?.let { db.noteDao().byStableId(it) }
+                when {
+                    known != null && policy == ConflictPolicy.KEEP_EXISTING -> skipped++
+                    known != null && policy == ConflictPolicy.REPLACE -> {
+                        db.noteDao().update(
+                            known.copy(
+                                title = title, bodyMarkdown = body, tags = tags,
+                                pinned = pinned, ink = ink, fontSp = fontSp
+                            )
                         )
-                    )
-                    imported++
+                        imported++
+                    }
+                    known == null && stableId.isBlank() &&
+                        (title to createdAt) in existing &&
+                        policy != ConflictPolicy.REPLACE -> skipped++
+                    else -> {
+                        // Unknown identity is preserved; IMPORT_AS_COPY of a
+                        // known one mints a fresh identity for the copy.
+                        db.noteDao().insert(
+                            NoteEntity(
+                                title = title, bodyMarkdown = body, tags = tags,
+                                pinned = pinned, ink = ink, fontSp = fontSp,
+                                createdAt = createdAt,
+                                stableId = if (known == null &&
+                                    com.blife_os.bisto.core.StableIds.isValid(stableId)
+                                ) {
+                                    stableId
+                                } else {
+                                    com.blife_os.bisto.core.StableIds.newId()
+                                }
+                            )
+                        )
+                        imported++
+                    }
                 }
             }
+            if (pkg.schemaVersion >= 2) readRelations(reader)
             ImportOutcome.Imported(imported, skipped) as ImportOutcome
         }.getOrElse { ImportOutcome.Failed(it.message ?: "the notes could not be read") }
     }
@@ -102,7 +136,11 @@ class TransferFeatures(
 
     inner class IdeasFeature : TransferFeature {
         override val categoryId = TransferCatalog.IDEAS
-        override val schemaVersion = 1
+
+        // v2 (Phase 3) adds priority, kind and reminder after createdAt; v3
+        // (Phase 7) appends the stable id and a relations tail. Older packages
+        // still import with the defaults those ideas effectively had.
+        override val schemaVersion = 3
 
         override suspend fun estimate(selected: Set<String>): TransferEstimate {
             val ideas = db.ideaDao().listAll()
@@ -120,7 +158,13 @@ class TransferFeatures(
                 writer.string(idea.ink)
                 writer.double(idea.fontSp.toDouble())
                 writer.long(idea.createdAt)
+                writer.string(idea.priority.name)
+                writer.string(idea.kind.name)
+                writer.long(idea.reminderAt ?: -1L)
+                writer.long(if (idea.reminderFired) 1L else 0L)
+                writer.string(idea.stableId)
             }
+            writeRelations(writer, "idea")
             val bytes = writer.bytes()
             return TransferPackage(categoryId, schemaVersion, bytes, crc(bytes), ideas.size)
         }
@@ -138,25 +182,62 @@ class TransferFeatures(
             repeat(count) {
                 val title = reader.string()
                 val notes = reader.string()
-                val status = reader.string()
+                val statusName = reader.string()
                 val tags = reader.string()
                 val ink = reader.string()
                 val fontSp = reader.double().toFloat()
                 val createdAt = reader.long()
-                if ((title to createdAt) in existing && policy != ConflictPolicy.REPLACE) {
+                val priorityName = if (pkg.schemaVersion >= 2) reader.string() else "NORMAL"
+                val kindName = if (pkg.schemaVersion >= 2) reader.string() else "FULL"
+                val reminderAtMillis = if (pkg.schemaVersion >= 2) reader.long() else -1L
+                val reminderWasFired = if (pkg.schemaVersion >= 2) reader.long() == 1L else false
+                val stableId = if (pkg.schemaVersion >= 3) reader.string() else ""
+                val known = stableId.takeIf { it.isNotBlank() }
+                    ?.let { db.ideaDao().byStableId(it) }
+                if (known != null && policy == ConflictPolicy.KEEP_EXISTING) {
+                    skipped++
+                } else if (known == null && stableId.isBlank() &&
+                    (title to createdAt) in existing &&
+                    policy != ConflictPolicy.REPLACE
+                ) {
                     skipped++
                 } else {
                     val entity = IdeaEntity(
                         title = title, notes = notes, tags = tags, ink = ink,
-                        fontSp = fontSp, createdAt = createdAt
+                        fontSp = fontSp, createdAt = createdAt,
+                        stableId = when {
+                            known != null && policy == ConflictPolicy.REPLACE ->
+                                known.stableId
+                            known == null &&
+                                com.blife_os.bisto.core.StableIds.isValid(stableId) ->
+                                stableId
+                            else -> com.blife_os.bisto.core.StableIds.newId()
+                        }
                     )
-                    db.ideaDao().insert(
-                        entity.copy(
+                    val landed = entity.copy(
                             status = com.blife_os.bisto.core.model.IdeaStatus.entries
-                                .firstOrNull { it.name == status } ?: entity.status
+                                .firstOrNull { it.name == statusName } ?: entity.status,
+                            priority = com.blife_os.bisto.core.model.Priority.entries
+                                .firstOrNull { it.name == priorityName } ?: entity.priority,
+                            kind = com.blife_os.bisto.core.model.IdeaKind.entries
+                                .firstOrNull { it.name == kindName } ?: entity.kind,
+                            reminderAt = reminderAtMillis.takeIf { it > 0L },
+                            reminderFired = reminderWasFired
                         )
-                    )
+                    if (known != null && policy == ConflictPolicy.REPLACE) {
+                        db.ideaDao().update(landed.copy(id = known.id))
+                    } else {
+                        db.ideaDao().insert(landed)
+                    }
                     imported++
+                }
+            }
+            if (pkg.schemaVersion >= 3) readRelations(reader)
+            // WorkManager state does not travel with the package: re-arm every
+            // pending idea reminder (imported and pre-existing alike).
+            runCatching {
+                IdeaRepository(db).pendingReminders().forEach { idea ->
+                    ReminderScheduler.enqueueIdeaReminder(context, idea.id, idea.reminderAt!!)
                 }
             }
             ImportOutcome.Imported(imported, skipped) as ImportOutcome
@@ -167,7 +248,9 @@ class TransferFeatures(
 
     inner class PersonsFeature : TransferFeature {
         override val categoryId = TransferCatalog.PERSONS
-        override val schemaVersion = 1
+
+        // v2 (Phase 7) appends the stable id per person and a relations tail.
+        override val schemaVersion = 2
 
         override suspend fun estimate(selected: Set<String>): TransferEstimate {
             val people = db.personDao().listAll()
@@ -185,7 +268,9 @@ class TransferFeatures(
                 writer.string(person.note)
                 writer.string(person.tag)
                 writer.long(person.createdAt)
+                writer.string(person.stableId)
             }
+            writeRelations(writer, "person")
             val bytes = writer.bytes()
             return TransferPackage(categoryId, schemaVersion, bytes, crc(bytes), people.size)
         }
@@ -208,18 +293,44 @@ class TransferFeatures(
                 val note = reader.string()
                 val tag = reader.string()
                 val createdAt = reader.long()
-                if ((name to createdAt) in existing && policy != ConflictPolicy.REPLACE) {
-                    skipped++
-                } else {
-                    db.personDao().insert(
-                        PersonEntity(
-                            name = name, description = description, nickname = nickname,
-                            phone = phone, note = note, tag = tag, createdAt = createdAt
+                val stableId = if (pkg.schemaVersion >= 2) reader.string() else ""
+                val known = stableId.takeIf { it.isNotBlank() }
+                    ?.let { db.personDao().byStableId(it) }
+                when {
+                    known != null && policy == ConflictPolicy.KEEP_EXISTING -> skipped++
+                    known != null && policy == ConflictPolicy.REPLACE -> {
+                        db.personDao().update(
+                            known.copy(
+                                name = name, description = description,
+                                nickname = nickname, phone = phone, note = note,
+                                tag = tag
+                            )
                         )
-                    )
-                    imported++
+                        imported++
+                    }
+                    known == null && stableId.isBlank() &&
+                        (name to createdAt) in existing &&
+                        policy != ConflictPolicy.REPLACE -> skipped++
+                    else -> {
+                        db.personDao().insert(
+                            PersonEntity(
+                                name = name, description = description,
+                                nickname = nickname, phone = phone, note = note,
+                                tag = tag, createdAt = createdAt,
+                                stableId = if (known == null &&
+                                    com.blife_os.bisto.core.StableIds.isValid(stableId)
+                                ) {
+                                    stableId
+                                } else {
+                                    com.blife_os.bisto.core.StableIds.newId()
+                                }
+                            )
+                        )
+                        imported++
+                    }
                 }
             }
+            if (pkg.schemaVersion >= 2) readRelations(reader)
             ImportOutcome.Imported(imported, skipped) as ImportOutcome
         }.getOrElse { ImportOutcome.Failed(it.message ?: "the people could not be read") }
     }
@@ -270,6 +381,49 @@ class TransferFeatures(
             }
             ImportOutcome.Imported(imported, 0) as ImportOutcome
         }.getOrElse { ImportOutcome.Failed(it.message ?: "the roadmaps could not be read") }
+    }
+
+    // ------------------------------------------------------------ relations
+    // Phase 7: packages carry stable ids per item and, as a tail section,
+    // every relation touching this category. A relation whose other end has
+    // not arrived yet is stored anyway and resolves when it does; importing
+    // the same package twice adds no duplicate links.
+
+    private suspend fun writeRelations(writer: Blr.Writer, kindWire: String) {
+        val relations = com.blife_os.bisto.data.relation.RelationRepository(db)
+            .allRelations()
+            .filter { it.source.kind.wire == kindWire || it.target.kind.wire == kindWire }
+        writer.int(relations.size)
+        relations.forEach { relation ->
+            writer.string(relation.source.kind.wire)
+            writer.string(relation.source.stableId)
+            writer.string(relation.target.kind.wire)
+            writer.string(relation.target.stableId)
+            writer.string(relation.type)
+            writer.long(relation.createdAt)
+        }
+    }
+
+    private suspend fun readRelations(reader: Blr.Reader) {
+        val repository = com.blife_os.bisto.data.relation.RelationRepository(db)
+        repeat(reader.int()) {
+            val sourceKind = com.blife_os.bisto.core.EntityKind.fromWire(reader.string())
+            val sourceId = reader.string()
+            val targetKind = com.blife_os.bisto.core.EntityKind.fromWire(reader.string())
+            val targetId = reader.string()
+            val type = reader.string()
+            val createdAt = reader.long()
+            if (sourceKind != null && targetKind != null) {
+                repository.importRelation(
+                    com.blife_os.bisto.core.RelationRecord(
+                        source = com.blife_os.bisto.core.EntityRef(sourceKind, sourceId),
+                        target = com.blife_os.bisto.core.EntityRef(targetKind, targetId),
+                        type = type.ifBlank { "related" },
+                        createdAt = createdAt
+                    )
+                )
+            }
+        }
     }
 
     private fun crc(bytes: ByteArray): Long = CRC32().apply { update(bytes) }.value

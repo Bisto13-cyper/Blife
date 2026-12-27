@@ -78,7 +78,8 @@ fun HomeScreen(
     onOpenImportant: () -> Unit,
     onOpenDebts: () -> Unit,
     onOpenRoadmap: () -> Unit,
-    onOpenConnect: () -> Unit
+    onOpenConnect: () -> Unit,
+    onOpenRelated: ((com.blife_os.bisto.core.EntityRef) -> Unit)? = null
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var sideOpen by rememberSaveable { mutableStateOf(false) }
@@ -132,7 +133,7 @@ fun HomeScreen(
                         onOpenReview = onOpenReview,
                         onOpenSettings = onOpenSettings
                     )
-                    HomeTab.IDEAS -> IdeasTabScreen(onOpenIdea = onOpenIdea)
+                    HomeTab.IDEAS -> IdeasTabScreen(onOpenIdea = onOpenIdea, onOpenRelated = onOpenRelated)
                     HomeTab.SHEETS -> SheetsScreen(onOpenSheet = onOpenSheet)
                     HomeTab.NOTES -> NotesTabScreen(onOpenNote = onOpenNote)
                     HomeTab.WORKS -> ProjectsScreen(

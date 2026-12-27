@@ -110,6 +110,74 @@ class Preferences(context: Context) {
         _sheetThemes.value = next
     }
 
+    // Three levels of page settings (Phase 2): global behaviour (swipe on/off here, direction
+    // in pageDefaults.nav), the default page look (pageDefaults), and per-page overrides on
+    // note_pages. The old per-tab PageStyle look is folded into the default look once, below.
+    init {
+        migrateLegacyPageStyle()
+    }
+
+    private val _pageSwipeEnabled = MutableStateFlow(prefs.getBoolean(KEY_PAGE_SWIPE, true))
+
+    /**
+     * Global Notes/Ideas behaviour: whether swiping turns the page. On by default, which is
+     * how the app behaved before the switch existed; direction stays in pageDefaults.nav.
+     */
+    val pageSwipeEnabled: StateFlow<Boolean> = _pageSwipeEnabled.asStateFlow()
+
+    fun setPageSwipeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PAGE_SWIPE, enabled).apply()
+        _pageSwipeEnabled.value = enabled
+    }
+
+    /** How the Ideas shelf lays its cards out: list, grid, or status board (Phase 3). */
+    enum class IdeasView { LIST, GRID, BOARD }
+
+    private val _ideasView = MutableStateFlow(
+        runCatching { IdeasView.valueOf(prefs.getString(KEY_IDEAS_VIEW, IdeasView.LIST.name)!!) }
+            .getOrDefault(IdeasView.LIST)
+    )
+    val ideasView: StateFlow<IdeasView> = _ideasView.asStateFlow()
+
+    fun setIdeasView(view: IdeasView) {
+        prefs.edit().putString(KEY_IDEAS_VIEW, view.name).apply()
+        _ideasView.value = view
+    }
+
+    // Version history (Phase 8): on by default with conservative caps; the
+    // policy values mirror HistoryCore.Policy so capture/cleanup read one shape.
+    private val _historySettings = MutableStateFlow(readHistorySettings())
+    val historySettings: StateFlow<com.blife_os.bisto.core.HistoryCore.Policy> =
+        _historySettings.asStateFlow()
+
+    private fun readHistorySettings(): com.blife_os.bisto.core.HistoryCore.Policy {
+        val defaults = com.blife_os.bisto.core.HistoryCore.Policy()
+        return com.blife_os.bisto.core.HistoryCore.Policy(
+            enabled = prefs.getBoolean(KEY_HISTORY_ENABLED, defaults.enabled),
+            intervalMinutes = prefs.getInt(KEY_HISTORY_INTERVAL, defaults.intervalMinutes),
+            maxVersionsPerDocument = prefs.getInt(
+                KEY_HISTORY_MAX_VERSIONS, defaults.maxVersionsPerDocument
+            ),
+            maxTotalBytes = prefs.getLong(KEY_HISTORY_MAX_BYTES, defaults.maxTotalBytes),
+            retentionDays = prefs.getInt(KEY_HISTORY_RETENTION_DAYS, defaults.retentionDays)
+        )
+    }
+
+    fun updateHistorySettings(
+        block: (com.blife_os.bisto.core.HistoryCore.Policy) ->
+        com.blife_os.bisto.core.HistoryCore.Policy
+    ) {
+        val next = block(_historySettings.value)
+        prefs.edit()
+            .putBoolean(KEY_HISTORY_ENABLED, next.enabled)
+            .putInt(KEY_HISTORY_INTERVAL, next.intervalMinutes)
+            .putInt(KEY_HISTORY_MAX_VERSIONS, next.maxVersionsPerDocument)
+            .putLong(KEY_HISTORY_MAX_BYTES, next.maxTotalBytes)
+            .putInt(KEY_HISTORY_RETENTION_DAYS, next.retentionDays)
+            .apply()
+        _historySettings.value = next
+    }
+
     private val _pageDefaults = MutableStateFlow(readPageDefaults())
     val pageDefaults: StateFlow<com.blife_os.bisto.core.PageDefaults.Document> = _pageDefaults.asStateFlow()
 
@@ -260,6 +328,124 @@ class Preferences(context: Context) {
     private fun readPage(key: String, fallback: PageStyle): PageStyle =
         PageStyleCodec.decode(prefs.all, key, fallback)
 
+    /**
+     * One-time fold of the legacy per-tab page look (`notes_page_*` / `ideas_page_*`) into the
+     * shared default page look (`page_default_*`), so the three settings levels have one look
+     * to edit instead of two competing ones.
+     *
+     * Runs on first read, before pageDefaults is read. If a default look is already stored it
+     * wins untouched; otherwise the legacy values are copied across exactly as they were
+     * (notes first, ideas when only ideas ever set one) and the old keys are left in place but
+     * ignored for the look from then on. The palette is not part of the default look, so it
+     * stays where it was, in notesPage/ideasPage. The migrated flag makes this run once;
+     * restoring an old backup (importAll) clears it with everything else, so a restored legacy
+     * look is folded in again on that import.
+     */
+    private fun migrateLegacyPageStyle() {
+        if (prefs.getBoolean(KEY_PAGE_STYLE_MIGRATED, false)) return
+        val editor = prefs.edit().putBoolean(KEY_PAGE_STYLE_MIGRATED, true)
+        val defaultsAlreadySet = listOf(
+            KEY_PAGE_PAPER, KEY_PAGE_BACKGROUND, KEY_PAGE_INK, KEY_PAGE_SIZE, KEY_PAGE_FONT
+        ).any { prefs.contains(it) }
+        if (!defaultsAlreadySet) {
+            val legacyKey = when {
+                hasLegacyPage(KEY_NOTES_PAGE) -> KEY_NOTES_PAGE
+                hasLegacyPage(KEY_IDEAS_PAGE) -> KEY_IDEAS_PAGE
+                else -> null
+            }
+            if (legacyKey != null) {
+                val legacy = readPage(legacyKey, PageStyle())
+                editor
+                    .putString(KEY_PAGE_PAPER, legacy.paper)
+                    .putString(KEY_PAGE_BACKGROUND, "")
+                    .putString(KEY_PAGE_INK, legacy.ink)
+                    .putFloat(KEY_PAGE_SIZE, legacy.fontSp)
+                    .putString(KEY_PAGE_FONT, legacy.font)
+            }
+        }
+        editor.apply()
+    }
+
+    private fun hasLegacyPage(key: String): Boolean =
+        listOf("ink", "size", "paper", "lettering").any { prefs.contains("${key}_$it") }
+
+    // ---------- whole-store snapshot, for backup ----------
+
+    /**
+     * Every stored setting as typed values (String, Boolean, Int, Long, Float or Set<String>),
+     * ready for the backup file. Nothing is filtered out: a setting this build does not know
+     * still round-trips through a backup.
+     */
+    fun exportAll(): Map<String, Any?> =
+        prefs.all.entries.mapNotNull { (key, value) ->
+            when (value) {
+                is String, is Boolean, is Int, is Long, is Float -> key to value
+                is Set<*> -> key to value.filterIsInstance<String>().toSet()
+                else -> null
+            }
+        }.toMap()
+
+    /**
+     * Replaces the whole store with a backup's settings and re-reads every StateFlow, so the
+     * app paints with the restored values immediately. Replace, not merge: a key absent from
+     * the backup was absent when the backup was made. Values of unsupported types are skipped,
+     * a null value removes its key. A restored legacy page look is folded into the default
+     * look exactly as on first read.
+     */
+    fun importAll(values: Map<String, Any?>) {
+        val editor = prefs.edit().clear()
+        values.forEach { (key, value) ->
+            when (value) {
+                null -> Unit
+                is String -> editor.putString(key, value)
+                is Boolean -> editor.putBoolean(key, value)
+                is Int -> editor.putInt(key, value)
+                is Long -> editor.putLong(key, value)
+                is Float -> editor.putFloat(key, value)
+                is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+                else -> Unit
+            }
+        }
+        check(editor.commit()) { "restoring preferences failed" }
+        migrateLegacyPageStyle()
+        refreshAll()
+    }
+
+    /** Re-reads every exposed StateFlow from the store, after an import replaced it. */
+    private fun refreshAll() {
+        _features.value = readFeatures()
+        _oneThing.value = readOneThing()
+        _theme.value = readTheme()
+        _profile.value = readProfile()
+        _profileDisplay.value = ProfileDisplay(
+            showDate = prefs.getBoolean(KEY_PROFILE_SHOW_DATE, true),
+            showHijri = prefs.getBoolean(KEY_PROFILE_SHOW_HIJRI, true),
+            showBirthday = prefs.getBoolean(KEY_PROFILE_SHOW_BIRTHDAY, true)
+        )
+        _look.value = com.blife_os.bisto.core.Looks.decode(prefs.getString(KEY_LOOK, null))
+        _looks.value = com.blife_os.bisto.core.Looks.decodeSaved(prefs.getString(KEY_LOOKS, null))
+        _pet.value = readPet()
+        _petCorner.value = readPetCorner()
+        _notesBar.value = EditorToolbarModel.decode(
+            prefs.getString(KEY_NOTES_BAR, null), EditorToolbarModel.notesDefault
+        )
+        _ideasBar.value = EditorToolbarModel.decode(
+            prefs.getString(KEY_IDEAS_BAR, null), EditorToolbarModel.ideasDefault
+        )
+        _sheetThemes.value =
+            com.blife_os.bisto.core.SheetThemes.savedThemes(prefs.getString(KEY_SHEET_THEMES, null))
+        _sheetTheme.value =
+            com.blife_os.bisto.core.SheetThemes.decode(prefs.getString(KEY_SHEET_THEME, null))
+        _pageSwipeEnabled.value = prefs.getBoolean(KEY_PAGE_SWIPE, true)
+        _ideasView.value = runCatching {
+            IdeasView.valueOf(prefs.getString(KEY_IDEAS_VIEW, IdeasView.LIST.name)!!)
+        }.getOrDefault(IdeasView.LIST)
+        _pageDefaults.value = readPageDefaults()
+        _historySettings.value = readHistorySettings()
+        _notesPage.value = readPage(KEY_NOTES_PAGE, PageStyle())
+        _ideasPage.value = readPage(KEY_IDEAS_PAGE, PageStyle())
+    }
+
     fun setPetCorner(corner: PetCorner) {
         prefs.edit().putString(KEY_PET_CORNER, corner.name).apply()
         _petCorner.value = corner
@@ -394,6 +580,14 @@ class Preferences(context: Context) {
         const val KEY_PAGE_FONT = "page_default_font"
         const val KEY_PAGE_NAV = "page_nav"
         const val KEY_PAGE_SEPARATOR = "page_separator"
+        const val KEY_PAGE_SWIPE = "page_swipe_enabled"
+        const val KEY_IDEAS_VIEW = "ideas_view_mode"
+        const val KEY_HISTORY_ENABLED = "history_enabled"
+        const val KEY_HISTORY_INTERVAL = "history_interval_minutes"
+        const val KEY_HISTORY_MAX_VERSIONS = "history_max_versions"
+        const val KEY_HISTORY_MAX_BYTES = "history_max_bytes"
+        const val KEY_HISTORY_RETENTION_DAYS = "history_retention_days"
+        const val KEY_PAGE_STYLE_MIGRATED = "page_style_migrated_v1"
         const val KEY_NOTES_BAR = "notes_bar"
         const val KEY_IDEAS_BAR = "ideas_bar"
         const val KEY_NOTES_PAGE = "notes_page"

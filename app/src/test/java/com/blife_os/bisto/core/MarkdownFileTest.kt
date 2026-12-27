@@ -55,10 +55,12 @@ class MarkdownFileTest {
     }
 
     @Test
-    fun toggles_and_tables_are_written_as_the_text_they_are() {
-        val page = "> [!toggle]+ Physics\n> speed\n\n| a | b |\n| --- | --- |\n| 1 | 2 |"
-        val back = MarkdownFile.import(MarkdownFile.export("T", listOf(page)))
-        assertEquals(page, back.pages[0])
+    fun a_toggle_exports_as_a_heading_and_plain_text_and_tables_stay_tables() {
+        val page = "> [!toggle]- Physics\n> speed\n\n| a | b |\n| --- | --- |\n| 1 | 2 |"
+        val exported = MarkdownFile.export("T", listOf(page))
+        assertTrue(!exported.contains("[!toggle]"))
+        val back = MarkdownFile.import(exported)
+        assertEquals("## Physics\nspeed\n\n| a | b |\n| --- | --- |\n| 1 | 2 |", back.pages[0])
     }
 
     @Test
@@ -77,5 +79,70 @@ class MarkdownFileTest {
         // and the text itself is still all there
         val back = MarkdownFile.import(text)
         assertTrue(back.pages[0].contains("<div>raw</div>"))
+    }
+
+    @Test
+    fun app_furniture_is_translated_to_portable_markdown() {
+        val page = "• one\n° two\n٭ three\n\n────\n\n[[r]]red[[/]] and <u>under</u>"
+        val exported = MarkdownFile.export("T", listOf(page))
+        assertTrue(exported.contains("- one\n- two\n- three"))
+        assertTrue(exported.contains("\n---\n"))
+        assertTrue(exported.contains("red and <u>under</u>"))
+        assertTrue(!exported.contains("[[r]]"))
+    }
+
+    @Test
+    fun image_targets_pass_through_the_rewrite() {
+        val page = "![cat](images/1.png)\n\nsee ![dog](images/2.png) inline"
+        val exported = MarkdownFile.export("T", listOf(page)) { "files/" + it.substringAfterLast("/") }
+        assertTrue(exported.contains("![cat](files/1.png)"))
+        assertTrue(exported.contains("![dog](files/2.png)"))
+    }
+
+    @Test
+    fun export_warnings_name_every_loss_and_stay_quiet_when_faithful() {
+        val page = "> [!toggle]- T\n> [[r]]red[[/]]\n\n• item\n\n![c](images/1.png)"
+        val codes = MarkdownFile.exportWarnings("T", listOf(page, "second")).map { it.substringBefore(":") }
+        assertTrue(codes.containsAll(listOf("ink-colours", "toggle-state", "custom-bullets", "image-layout", "page-breaks")))
+        assertTrue(MarkdownFile.exportWarnings("T", listOf("plain **bold** text")).isEmpty())
+    }
+
+    @Test
+    fun a_rich_note_round_trips_with_title_pages_and_text() {
+        val pages = listOf(
+            "## Section\n\n- [ ] milk\n- [x] eggs\n\n> quoted\n\n" +
+                "see [site](https://example.com) and <u>under</u>\n\n![cat](images/1.png)",
+            "| a | b |\n| --- | --- |\n| 1 | 2 |"
+        )
+        val back = MarkdownFile.import(MarkdownFile.export("Rich note", pages))
+        assertEquals("Rich note", back.title)
+        assertEquals(pages, back.pages)
+        assertEquals(listOf("images/1.png"), back.imageTargets)
+    }
+
+    @Test
+    fun import_keeps_frontmatter_and_html_as_text_and_says_so() {
+        val text = "---\ntitle: Hi\ntags: [a]\n---\n\n# Real title\n\n<div>raw</div>\n\n![c](pics/1.png)\n"
+        val back = MarkdownFile.import(text)
+        assertEquals("Real title", back.title)
+        assertTrue(back.pages[0].contains("title: Hi"))
+        assertTrue(back.pages[0].contains("<div>raw</div>"))
+        val codes = back.warnings.map { it.substringBefore(":") }
+        assertTrue(codes.containsAll(listOf("frontmatter", "html", "relative-images")))
+        assertEquals(listOf("pics/1.png"), back.imageTargets)
+    }
+
+    @Test
+    fun underline_is_not_reported_as_raw_html() {
+        val back = MarkdownFile.import("# T\n\n<u>under</u> text\n")
+        assertTrue(back.warnings.none { it.startsWith("html:") })
+        assertTrue(!MarkdownFile.unsupported("<u>x</u>").contains("html"))
+    }
+
+    @Test
+    fun a_leading_divider_is_not_mistaken_for_frontmatter() {
+        val back = MarkdownFile.import("---\n\njust a divider above\n")
+        assertTrue(back.warnings.none { it.startsWith("frontmatter:") })
+        assertTrue(back.pages[0].contains("just a divider"))
     }
 }

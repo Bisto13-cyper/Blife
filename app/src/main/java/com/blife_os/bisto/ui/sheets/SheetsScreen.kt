@@ -120,6 +120,12 @@ fun SheetsScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var answer by remember { mutableStateOf<String?>(null) }
+    var parsedImport by remember {
+        mutableStateOf<SheetsViewModel.ParsedImport.Ready?>(null)
+    }
+    // preview -> pick merge/replace target -> confirm replace
+    var importStage by remember { mutableStateOf("preview") }
+    var importTargetId by remember { mutableStateOf<Long?>(null) }
     var exporting by remember { mutableStateOf<com.blife_os.bisto.core.SheetModel?>(null) }
     val saveModel = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/plain")
@@ -134,40 +140,104 @@ fun SheetsScreen(
                     bands = model.bands,
                     restrictScores = model.restrictScores,
                     rows = emptyList(),
-                    kind = com.blife_os.bisto.core.SheetExchange.KIND_MODEL
+                    kind = com.blife_os.bisto.core.SheetExchange.KIND_MODEL,
+                    description = model.description,
+                    note = model.description,
+                    specialRows = model.specialRows,
+                    rules = model.rules,
+                    theme = model.theme,
+                    stableId = model.stableId
                 )
             )
-            context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+            val written = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+                    ?: error("no stream")
+            }.isSuccess
+            if (!written) answer = context.getString(R.string.sheet_export_failed)
         }
         exporting = null
     }
+    fun importRefusalText(message: String): String = context.getString(
+        when {
+            message.startsWith("version ") -> R.string.sheet_import_refused
+            message == "DUPLICATE_NAME" -> R.string.sheet_import_duplicate
+            message == "SAME_SHAPE" -> R.string.sheet_import_same_shape
+            message == "NOT_A_SHEET" -> R.string.sheet_import_not_ours
+            message == "UNREADABLE" -> R.string.sheet_import_unreadable
+            message == "EMPTY" -> R.string.sheet_import_empty
+            message == "NO_COLUMNS" -> R.string.sheet_import_no_columns
+            message == "TOO_MANY_COLUMNS" -> R.string.model_too_many_columns
+            message == "TOO_LONG" -> R.string.sheet_model_refused_long
+            message == "TOO_LARGE" || message == "TOO_MANY_ROWS" ->
+                R.string.sheet_import_too_large
+            message == "UNSAFE_ASSET" || message == "BAD_ASSET" ->
+                R.string.sheet_import_bad_asset
+            message == "DUPLICATE_ID" -> R.string.sheet_import_duplicate_id
+            message == "BAD_REFERENCE" -> R.string.sheet_import_bad_reference
+            message == "UNKNOWN_TYPE" -> R.string.sheet_import_unknown_type
+            else -> R.string.sheet_import_refused
+        }
+    )
+
+    fun commitImport(
+        ready: SheetsViewModel.ParsedImport.Ready,
+        mode: com.blife_os.bisto.core.ConflictMode,
+        targetId: Long? = null
+    ) {
+        scope.launch {
+            answer = when (val outcome = viewModel.commitImport(ready, mode, targetId)) {
+                is SheetsViewModel.ImportOutcome.SheetMade ->
+                    context.getString(R.string.sheet_imported_sheet, outcome.title)
+                is SheetsViewModel.ImportOutcome.SheetUpdated ->
+                    context.getString(
+                        R.string.sheet_import_updated, outcome.title, outcome.detail
+                    )
+                is SheetsViewModel.ImportOutcome.ModelSaved ->
+                    context.getString(R.string.sheet_imported_model, outcome.name)
+                is SheetsViewModel.ImportOutcome.Refused ->
+                    if (outcome.message.length > 40) outcome.message
+                    else importRefusalText(outcome.message)
+            }
+            parsedImport = null
+            importStage = "preview"
+            importTargetId = null
+        }
+    }
+
     val openFile = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
-            val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
+        if (uri != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            // Read with the format cap, so an oversize file is refused before it
+            // can exhaust memory; preview comes before anything is written.
+            // Off the main thread: the cap is 64 MB.
+            val text = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val limit = com.blife_os.bisto.core.SheetExchange.MAX_TEXT_CHARS
+                    val buffer = ByteArray(64 * 1024)
+                    val out = java.io.ByteArrayOutputStream()
+                    var total = 0
+                    while (true) {
+                        val read = stream.read(buffer)
+                        if (read < 0) break
+                        total += read
+                        if (total > limit) return@use null
+                        out.write(buffer, 0, read)
+                    }
+                    out.toByteArray().decodeToString()
+                }
+            }.getOrNull()
             val name = uri.lastPathSegment.orEmpty()
-            if (text != null) {
-                scope.launch {
-                    answer = when (val outcome = viewModel.importText(text, name)) {
-                        is SheetsViewModel.ImportOutcome.SheetMade ->
-                            context.getString(R.string.sheet_imported_sheet, outcome.title)
-                        is SheetsViewModel.ImportOutcome.ModelSaved ->
-                            context.getString(R.string.sheet_imported_model, outcome.name)
-                        is SheetsViewModel.ImportOutcome.Refused ->
-                            context.getString(
-                                when (outcome.message) {
-                                    "version 0" -> R.string.sheet_import_refused
-                                    "UNSUPPORTED_VERSION" -> R.string.sheet_import_refused
-                                    "DUPLICATE_NAME" -> R.string.sheet_import_duplicate
-                                    "SAME_SHAPE" -> R.string.sheet_import_same_shape
-                                    "NOT_A_SHEET" -> R.string.sheet_import_not_ours
-                                    "UNREADABLE" -> R.string.sheet_import_unreadable
-                                    "EMPTY" -> R.string.sheet_import_empty
-                                    "NO_COLUMNS" -> R.string.sheet_import_no_columns
-                                    else -> R.string.sheet_import_refused
-                                }
-                            )
+            if (text == null) {
+                answer = context.getString(R.string.sheet_import_too_large)
+            } else {
+                when (val parsed = viewModel.parseImport(text, name)) {
+                    is SheetsViewModel.ParsedImport.Refused ->
+                        answer = importRefusalText(parsed.message)
+                    is SheetsViewModel.ParsedImport.Ready -> {
+                        parsedImport = parsed
+                        importStage = "preview"
+                        importTargetId = null
                     }
                 }
             }
@@ -183,6 +253,206 @@ fun SheetsScreen(
         com.blife_os.bisto.core.SheetModels.offered(
             viewModel.builtIns(subject, exam, score, max, percent, weight),
             savedModels
+        )
+    }
+
+    parsedImport?.let { ready ->
+        val preview = ready.preview
+        val isModel = preview.kind == com.blife_os.bisto.core.SheetExchange.KIND_MODEL
+        AlertDialog(
+            onDismissRequest = {
+                parsedImport = null
+                importStage = "preview"
+            },
+            title = {
+                Text(
+                    stringResource(
+                        R.string.sheet_import_preview_title,
+                        preview.title.ifBlank { ready.fileName }
+                    )
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(420.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Column {
+                        Text(
+                            text = stringResource(
+                                if (isModel) R.string.sheet_import_preview_model
+                                else R.string.sheet_import_preview_sheet,
+                                preview.rowCount, preview.columnCount,
+                                preview.viewCount, preview.ruleCount
+                            ),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        if (preview.columnNames.isNotEmpty()) {
+                            Text(
+                                text = preview.columnNames.joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (preview.assetCount > 0) {
+                            Text(
+                                text = stringResource(
+                                    R.string.sheet_import_preview_assets,
+                                    preview.assetCount,
+                                    (preview.assetBytes / 1024).toInt()
+                                ),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        if (preview.referenceCount > 0) {
+                            Text(
+                                text = stringResource(
+                                    R.string.sheet_import_preview_refs,
+                                    preview.referenceCount,
+                                    preview.unresolvedReferenceCount
+                                ),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        if (preview.groupPath.isNotEmpty()) {
+                            Text(
+                                text = stringResource(
+                                    R.string.sheet_import_preview_group,
+                                    preview.groupPath.joinToString(" / ")
+                                ),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        preview.warnings.forEach { warning ->
+                            Text(
+                                text = "• $warning",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        when (importStage) {
+                            "merge", "replace" -> {
+                                Spacer(Modifier.size(10.dp))
+                                Text(
+                                    text = stringResource(
+                                        if (importStage == "merge") {
+                                            R.string.sheet_import_merge_into
+                                        } else {
+                                            R.string.sheet_import_replace_which
+                                        }
+                                    ),
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                sheets.forEach { sheet ->
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth()
+                                            .clickable { importTargetId = sheet.id }
+                                            .padding(vertical = 4.dp)
+                                    ) {
+                                        Checkbox(
+                                            checked = importTargetId == sheet.id,
+                                            onCheckedChange = { importTargetId = sheet.id }
+                                        )
+                                        Text(sheet.title)
+                                    }
+                                }
+                                if (sheets.isEmpty()) {
+                                    Text(stringResource(R.string.sheet_view_none))
+                                }
+                            }
+                            "confirmReplace" -> {
+                                Spacer(Modifier.size(10.dp))
+                                Text(
+                                    text = stringResource(
+                                        R.string.sheet_import_replace_confirm,
+                                        sheets.firstOrNull { it.id == importTargetId }
+                                            ?.title.orEmpty()
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                when (importStage) {
+                    "preview" -> {
+                        Row {
+                            TextButton(onClick = {
+                                commitImport(
+                                    ready,
+                                    com.blife_os.bisto.core.ConflictMode.CREATE_NEW
+                                )
+                            }) { Text(stringResource(R.string.sheet_import_create_new)) }
+                            if (!isModel) {
+                                TextButton(onClick = { importStage = "merge" }) {
+                                    Text(stringResource(R.string.sheet_import_merge))
+                                }
+                                TextButton(onClick = { importStage = "replace" }) {
+                                    Text(stringResource(R.string.sheet_import_replace))
+                                }
+                            } else if (ready.existingModelId != null) {
+                                TextButton(onClick = { importStage = "confirmReplace" }) {
+                                    Text(stringResource(R.string.sheet_import_replace))
+                                }
+                            }
+                        }
+                    }
+                    "merge" -> TextButton(
+                        onClick = {
+                            importTargetId?.let { target ->
+                                commitImport(
+                                    ready,
+                                    com.blife_os.bisto.core.ConflictMode.MERGE,
+                                    target
+                                )
+                            }
+                        },
+                        enabled = importTargetId != null
+                    ) { Text(stringResource(R.string.sheet_import_merge)) }
+                    "replace" -> TextButton(
+                        onClick = { importStage = "confirmReplace" },
+                        enabled = importTargetId != null
+                    ) { Text(stringResource(R.string.sheet_import_replace)) }
+                    else -> TextButton(
+                        onClick = {
+                            commitImport(
+                                ready,
+                                com.blife_os.bisto.core.ConflictMode.REPLACE,
+                                importTargetId
+                            )
+                        },
+                        enabled = isModel || importTargetId != null
+                    ) {
+                        Text(
+                            stringResource(R.string.sheet_import_replace),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    if (importStage == "preview") {
+                        parsedImport = null
+                    } else {
+                        importStage = "preview"
+                        importTargetId = null
+                    }
+                }) {
+                    Text(
+                        stringResource(
+                            if (importStage == "preview") R.string.common_cancel
+                            else R.string.sheet_import_back
+                        )
+                    )
+                }
+            }
         )
     }
 
@@ -280,6 +550,20 @@ fun SheetsScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                answer?.let { message ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = { answer = null }) { Text("✕") }
+                    }
+                }
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it; viewModel.search(it) },
@@ -419,13 +703,7 @@ fun SheetsScreen(
             startGroup = currentGroup,
             onDismiss = { creating = false },
             onCreate = { title, model, chosenGroup ->
-                viewModel.create(
-                    title,
-                    model.type,
-                    model.columns,
-                    SheetCodec.encodeBands(model.bands),
-                    groupId = chosenGroup
-                )
+                viewModel.createFromModel(title, model, groupId = chosenGroup)
                 creating = false
             }
         )
@@ -554,7 +832,7 @@ fun SheetsScreen(
         // The settings live on their own screen now, one section at a time.
         androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
             SheetSettingsScreen(
-                models = models,
+                models = viewModel.builtIns(subject, exam, score, max, percent, weight) + savedModels,
                 groups = groupRefs,
                 savedThemes = savedThemes,
                 defaultTheme = defaultTheme,
@@ -562,6 +840,15 @@ fun SheetsScreen(
                 onSaveTheme = { theme -> viewModel.saveThemeAs(theme) },
                 onDeleteTheme = { name -> viewModel.deleteTheme(name) },
                 onExportModel = { model -> exporting = model },
+                onDuplicateModel = { model ->
+                    viewModel.duplicateModel(model) { result ->
+                        answer = when (result) {
+                            is com.blife_os.bisto.core.SheetModels.SaveResult.Saved ->
+                                context.getString(R.string.sheet_model_saved)
+                            else -> context.getString(R.string.sheet_model_refused_duplicate)
+                        }
+                    }
+                },
                 onDeleteModel = { model -> viewModel.deleteModel(model) },
                 onImport = { openFile.launch(arrayOf("*/*")) },
                 onRenameGroup = { ref -> renamingGroup = groups.firstOrNull { it.id == ref.id } },
@@ -575,7 +862,7 @@ fun SheetsScreen(
                     key = "new",
                     name = "",
                     type = com.blife_os.bisto.core.SheetType.SIMPLE,
-                    columns = emptyList(),
+                    columns = listOf(com.blife_os.bisto.core.SheetColumn("A")),
                     bands = com.blife_os.bisto.core.SheetMath.defaultBands()
                 ) }
             )
@@ -587,7 +874,14 @@ fun SheetsScreen(
             ModelEditorScreen(
                 start = model,
                 savedThemes = savedThemes,
-                onSave = { edited -> viewModel.saveModel(edited) { editingModel = null } },
+                onSave = { edited, done ->
+                    viewModel.saveModel(edited) { result ->
+                        done(result)
+                        if (result is com.blife_os.bisto.core.SheetModels.SaveResult.Saved) {
+                            editingModel = null
+                        }
+                    }
+                },
                 onBack = { editingModel = null }
             )
         }
@@ -676,7 +970,7 @@ private fun BulkSettingsDialog(
                     )
                     Checkbox(
                         checked = restrict == true,
-                        onCheckedChange = { restrict = if (it) true else null }
+                        onCheckedChange = { restrict = it }
                     )
                 }
             }

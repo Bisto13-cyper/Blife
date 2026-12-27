@@ -1,8 +1,16 @@
 package com.blife_os.bisto.data.repository
 
+import android.content.Context
+import android.database.Cursor
 import androidx.room.withTransaction
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.blife_os.bisto.core.BackupAsset
+import com.blife_os.bisto.core.BackupCell
+import com.blife_os.bisto.core.BackupData
+import com.blife_os.bisto.core.BackupFormat
+import com.blife_os.bisto.core.BackupPreview
+import com.blife_os.bisto.core.DecodedBackup
 import com.blife_os.bisto.core.JsonValue
-import com.blife_os.bisto.core.MiniJson
 import com.blife_os.bisto.core.model.Priority
 import com.blife_os.bisto.core.model.TaskKind
 import com.blife_os.bisto.core.model.TaskStatus
@@ -13,71 +21,98 @@ import com.blife_os.bisto.data.entity.ProjectEntity
 import com.blife_os.bisto.data.entity.QuickNoteEntity
 import com.blife_os.bisto.data.entity.TaskEntity
 import com.blife_os.bisto.data.entity.TimeEntryEntity
+import com.blife_os.bisto.data.prefs.Preferences
+import java.io.File
 import java.time.LocalDate
 
+/** What a restore actually did, so the screen can say it instead of guessing. */
+data class BackupImportResult(
+    /** Rows written: replaced rows for a v2 backup, appended rows for a v1 backup. */
+    val importedRows: Int,
+    /** Tables in the file this build has no table for; skipped, never silently dropped. */
+    val skippedTables: List<String>,
+    val warnings: List<String>,
+    val restoredAssets: Int = 0,
+    val restoredPreferences: Int = 0,
+    /** True when the file was a version 1 backup, appended the old way. */
+    val legacy: Boolean = false
+)
+
 /**
- * Export and import. JSON is the format that survives a round trip; the Markdown export is for
- * reading and keeping, and is deliberately not importable (it would lose ids and times).
+ * Export and import.
+ *
+ * JSON version 2 is the whole app: every table (found from `sqlite_master`, so a table added
+ * by a later phase is in the backup without anyone remembering to add it here), every
+ * preference, and the image/attachment files. Restoring it replaces those tables row for row
+ * with the same ids, in one transaction, after the file has been validated and previewed.
+ * Version 1 files still import the way they always did: appended as new rows.
+ *
+ * The Markdown export is for reading and keeping, and is deliberately not importable. It
+ * lists everything it claims to: all notes (not only project notes) and all ideas included.
  */
-class BackupRepository(private val db: BlifeDatabase) {
+class BackupRepository(
+    private val db: BlifeDatabase,
+    private val preferences: Preferences,
+    context: Context
+) {
 
-    suspend fun exportJson(): String = db.withTransaction {
-        val tasks = db.taskDao().listAll()
-        val projects = db.projectDao().listAll()
-        val notes = db.noteDao().listAll()
-        val quickNotes = db.quickNoteDao().listAll()
-        val achievements = db.achievementDao().listAll()
-        val timeEntries = db.timeEntryDao().listAll()
+    private val filesDir: File = context.applicationContext.filesDir
+    private val appContext: Context = context.applicationContext
 
-        MiniJson.write(
-            MiniJson.obj(
-                "app" to MiniJson.str("Blife"),
-                "version" to MiniJson.num(1),
-                "tasks" to MiniJson.arr(tasks.map { task ->
-                    MiniJson.obj(
-                        "title" to MiniJson.str(task.title),
-                        "notes" to MiniJson.str(task.notes),
-                        "date" to MiniJson.str(task.date.toString()),
-                        "priority" to MiniJson.str(task.priority.name),
-                        "status" to MiniJson.str(task.status.name),
-                        "kind" to MiniJson.str(task.kind.name),
-                        "rolloverCount" to MiniJson.num(task.rolloverCount),
-                        "pinned" to MiniJson.bool(task.pinned)
-                    )
-                }),
-                "projects" to MiniJson.arr(projects.map { project ->
-                    MiniJson.obj(
-                        "name" to MiniJson.str(project.name),
-                        "description" to MiniJson.str(project.description),
-                        "status" to MiniJson.str(project.status.name)
-                    )
-                }),
-                "notes" to MiniJson.arr(notes.map { note ->
-                    MiniJson.obj(
-                        "title" to MiniJson.str(note.title),
-                        "body" to MiniJson.str(note.bodyMarkdown)
-                    )
-                }),
-                "quickNotes" to MiniJson.arr(quickNotes.map { note ->
-                    MiniJson.obj("text" to MiniJson.str(note.text), "createdAt" to MiniJson.num(note.createdAt))
-                }),
-                "achievements" to MiniJson.arr(achievements.map { achievement ->
-                    MiniJson.obj(
-                        "title" to MiniJson.str(achievement.title),
-                        "note" to MiniJson.str(achievement.note),
-                        "date" to MiniJson.str(achievement.date.toString())
-                    )
-                }),
-                "timeEntries" to MiniJson.arr(timeEntries.map { entry ->
-                    MiniJson.obj(
-                        "label" to MiniJson.str(entry.label),
-                        "startedAt" to MiniJson.num(entry.startedAt),
-                        "endedAt" to MiniJson.num(entry.endedAt ?: entry.startedAt),
-                        "date" to MiniJson.str(entry.date.toString())
-                    )
-                })
-            )
+    // ---------- export ----------
+
+    suspend fun exportJson(): String {
+        val (schemaVersion, tables) = db.withTransaction {
+            val sqlite = db.openHelper.readableDatabase
+            sqlite.version to readAllTables(sqlite)
+        }
+        val data = BackupData(
+            exportedAt = System.currentTimeMillis(),
+            schemaVersion = schemaVersion,
+            tables = tables,
+            preferences = preferences.exportAll(),
+            assets = readAssets()
         )
+        return BackupFormat.encode(data)
+    }
+
+    /** Every user table with every row, typed cell by cell. Room's own tables stay out. */
+    private fun readAllTables(sqlite: SupportSQLiteDatabase): Map<String, List<Map<String, BackupCell>>> {
+        val tables = linkedMapOf<String, List<Map<String, BackupCell>>>()
+        tableNames(sqlite).forEach { table ->
+            val rows = mutableListOf<Map<String, BackupCell>>()
+            sqlite.query("SELECT * FROM `$table`").use { cursor ->
+                val columns = cursor.columnNames.toList()
+                while (cursor.moveToNext()) {
+                    rows += columns.mapIndexed { index, column -> column to readCell(cursor, index) }
+                        .toMap()
+                }
+            }
+            tables[table] = rows
+        }
+        return tables
+    }
+
+    private fun readCell(cursor: Cursor, index: Int): BackupCell = when (cursor.getType(index)) {
+        Cursor.FIELD_TYPE_NULL -> BackupCell.NULL_CELL
+        Cursor.FIELD_TYPE_INTEGER -> BackupCell.number(cursor.getLong(index))
+        Cursor.FIELD_TYPE_FLOAT -> BackupCell.number(cursor.getDouble(index))
+        Cursor.FIELD_TYPE_BLOB -> BackupCell.blob(cursor.getBlob(index) ?: ByteArray(0))
+        else -> BackupCell.text(cursor.getString(index) ?: "")
+    }
+
+    /** The files a backup carries: in-note images/covers and attachments, if they exist. */
+    private fun readAssets(): List<BackupAsset> {
+        val assets = mutableListOf<BackupAsset>()
+        ASSET_FOLDERS.forEach { folder ->
+            val root = File(filesDir, folder)
+            if (!root.isDirectory) return@forEach
+            root.walkTopDown().filter { it.isFile }.forEach { file ->
+                val relative = file.relativeTo(filesDir).path.replace(File.separatorChar, '/')
+                assets += BackupAsset(relative, file.readBytes())
+            }
+        }
+        return assets.sortedBy { it.path }
     }
 
     suspend fun exportMarkdown(): String = db.withTransaction {
@@ -93,15 +128,38 @@ class BackupRepository(private val db: BlifeDatabase) {
             if (task.notes.isNotBlank()) builder.append("  > ").append(task.notes.replace("\n", " ")).append('\n')
         }
         builder.append("\nProjects\n\n")
-        val notes = db.noteDao().listAll()
-        db.projectDao().listAll().forEach { project ->
+        val projects = db.projectDao().listAll()
+        projects.forEach { project ->
             builder.append("## ").append(project.name).append('\n')
             if (project.description.isNotBlank()) builder.append(project.description).append('\n')
             builder.append("Status: ").append(project.status.name.lowercase()).append("\n\n")
-            notes.filter { it.projectId == project.id }.forEach { note ->
-                builder.append("### ").append(note.title).append('\n')
-                builder.append(note.bodyMarkdown).append("\n\n")
+        }
+        // Every note, project-attached or not: the old export silently omitted the rest.
+        builder.append("\nNotes\n\n")
+        val projectNames = projects.associate { it.id to it.name }
+        db.noteDao().listAll().forEach { note ->
+            builder.append("## ").append(note.title.ifBlank { "Untitled" }).append('\n')
+            note.projectId?.let { projectId ->
+                projectNames[projectId]?.let { builder.append("Project: ").append(it).append("\n\n") }
             }
+            if (note.bodyMarkdown.isNotBlank()) builder.append(note.bodyMarkdown).append("\n\n")
+        }
+        builder.append("\nIdeas\n\n")
+        db.ideaDao().listAll().forEach { idea ->
+            builder.append("## ").append(idea.title.ifBlank { "Untitled" }).append('\n')
+            builder.append("Status: ").append(idea.status.name.lowercase())
+                .append(" · Priority: ").append(idea.priority.name.lowercase())
+                .append(" · ").append(if (idea.kind.name == "ONE_LINE") "one-line" else "full")
+            idea.reminderAt?.let { at ->
+                builder.append(" · Reminder: ")
+                    .append(java.time.Instant.ofEpochMilli(at).toString())
+            }
+            builder.append("\n\n")
+            if (idea.notes.isNotBlank()) builder.append(idea.notes).append("\n\n")
+        }
+        builder.append("\nQuick notes\n\n")
+        db.quickNoteDao().listAll().forEach { note ->
+            builder.append("- ").append(note.text.replace("\n", " ")).append('\n')
         }
         builder.append("\nAchievements\n\n")
         db.achievementDao().listAll().forEach { achievement ->
@@ -112,9 +170,244 @@ class BackupRepository(private val db: BlifeDatabase) {
         builder.toString()
     }
 
-    /** Import restores the rows a JSON export describes. Ids are new; nothing is overwritten. */
-    suspend fun importJson(text: String): Int = db.withTransaction {
-        val root = MiniJson.parse(text) as? JsonValue.Obj ?: error("not a Blife backup")
+    // ---------- import ----------
+
+    /** Validates a backup file and summarises it, without changing anything. */
+    suspend fun previewImport(text: String): BackupPreview =
+        BackupFormat.preview(text, knownTables())
+
+    /** Import for the existing screen: rows written, or a thrown BackupException with why. */
+    suspend fun importJson(text: String): Int = importJsonDetailed(text).importedRows
+
+    /**
+     * Validates first, then restores. A v2 backup replaces every table it carries (ids
+     * preserved) in one transaction, then writes its files and preferences; tables it does
+     * not carry are left as they are and named in the warnings, and tables this build does
+     * not know are skipped and reported. A v1 backup appends, as it always did.
+     */
+    suspend fun importJsonDetailed(text: String): BackupImportResult {
+        val known = knownTables()
+        return when (val decoded = BackupFormat.decodeAny(text, known)) {
+            is DecodedBackup.V1 -> BackupImportResult(
+                importedRows = importLegacy(decoded.root),
+                skippedTables = emptyList(),
+                warnings = decoded.preview.warnings,
+                legacy = true
+            )
+            is DecodedBackup.V2 -> restore(decoded)
+        }
+    }
+
+    private suspend fun restore(decoded: DecodedBackup.V2): BackupImportResult {
+        val data = decoded.data
+        val warnings = decoded.preview.warnings.toMutableList()
+        val skippedTables = decoded.preview.unknownTables
+        var importedRows = 0
+
+        db.withTransaction {
+            val sqlite = db.openHelper.writableDatabase
+            val present = tableNames(sqlite).toSet()
+            val absent = present.filter { it !in data.tables }.sorted()
+            if (absent.isNotEmpty()) {
+                warnings += "tables not in this backup were left as they are: " +
+                    absent.joinToString(", ")
+            }
+            val columnsByTable = present.associateWith { columnNames(sqlite, it).toSet() }
+            val toRestore = data.tables.filterKeys { it in present }
+
+            // Unknown columns (a newer build's) are skipped per table and reported once,
+            // instead of failing the whole restore on one column.
+            toRestore.forEach { (table, rows) ->
+                val knownColumns = columnsByTable.getValue(table)
+                val unknownColumns = rows.flatMap { it.keys }.toSet() - knownColumns
+                if (unknownColumns.isNotEmpty()) {
+                    warnings += "columns this build does not know were skipped in $table: " +
+                        unknownColumns.sorted().joinToString(", ")
+                }
+            }
+
+            // Phase 7: a pre-v33 backup has no stableId column and a damaged
+            // one may repeat ids. Substitute a fresh UUID for every blank,
+            // invalid or duplicate stable id before inserting, so the unique
+            // index can never fail the restore halfway; valid ids — and the
+            // relations pointing at them — survive exactly.
+            var mintedStableIds = 0
+            val prepared = toRestore.mapValues { (table, rows) ->
+                if (table !in com.blife_os.bisto.data.BlifeMigrations.STABLE_ID_TABLES) {
+                    rows
+                } else {
+                    val seen = mutableSetOf<String>()
+                    rows.map { row ->
+                        val current = (row["stableId"]?.value as? String).orEmpty()
+                        if (com.blife_os.bisto.core.StableIds.isValid(current) &&
+                            seen.add(current)
+                        ) {
+                            row
+                        } else {
+                            mintedStableIds++
+                            val fresh = com.blife_os.bisto.core.StableIds.newId()
+                            seen += fresh
+                            row + ("stableId" to BackupCell.text(fresh))
+                        }
+                    }
+                }
+            }
+            if (mintedStableIds > 0) {
+                warnings += "$mintedStableIds row(s) had no usable stable id " +
+                    "and were given a fresh one"
+            }
+            // A backup from before relations existed must not leave today's
+            // links pointing at the entities it just replaced.
+            if ("relations" in present && "relations" !in data.tables) {
+                sqlite.execSQL("DELETE FROM `relations`")
+                warnings += "this backup predates links between items, " +
+                    "so existing links were cleared"
+            }
+            // Same rule for version history (Phase 8): a pre-history backup
+            // replaces the documents, so today's versions would point at
+            // documents that no longer exist in that form. Clear + warn.
+            val historyAbsent = listOf("history_versions", "history_blobs")
+                .filter { it in present && it !in data.tables }
+            if (historyAbsent.isNotEmpty()) {
+                historyAbsent.forEach { sqlite.execSQL("DELETE FROM `$it`") }
+                warnings += "this backup predates version history, " +
+                    "so existing saved versions were cleared"
+            }
+
+            toRestore.keys.forEach { table -> sqlite.execSQL("DELETE FROM `$table`") }
+            prepared.forEach { (table, rows) ->
+                val knownColumns = columnsByTable.getValue(table)
+                rows.forEach { row ->
+                    val columns = row.keys.filter { it in knownColumns }
+                    if (columns.isEmpty()) {
+                        sqlite.execSQL("INSERT INTO `$table` DEFAULT VALUES")
+                    } else {
+                        val placeholders = columns.joinToString(", ") { "?" }
+                        val sql = "INSERT INTO `$table` (" +
+                            columns.joinToString(", ") { "`$it`" } +
+                            ") VALUES ($placeholders)"
+                        sqlite.execSQL(sql, columns.map { bindValue(row.getValue(it)) }.toTypedArray())
+                    }
+                    importedRows++
+                }
+            }
+        }
+
+        // Files and preferences after the database transaction: if a file cannot be written
+        // the restored rows still stand, and the failure is reported, not hidden.
+        var restoredAssets = 0
+        data.assets.forEach { asset ->
+            val failure = runCatching { writeAsset(asset) }.exceptionOrNull()
+            if (failure == null) {
+                restoredAssets++
+            } else {
+                warnings += "could not restore file ${asset.path}: ${failure.message}"
+            }
+        }
+        preferences.importAll(data.preferences)
+
+        // History integrity (Phase 8): backup restore is generic and does
+        // not validate manifests, so prune versions whose manifest does not
+        // decode and blobs no surviving manifest references. Live documents
+        // are never touched by this.
+        runCatching {
+            val historyRepo = com.blife_os.bisto.data.history.HistoryRepository(db)
+            val pruned = historyRepo.pruneDamaged()
+            if (pruned > 0) {
+                warnings += "$pruned damaged saved version(s) were removed after restore"
+            }
+        }.onFailure { failure ->
+            warnings += "version history could not be checked after restore: ${failure.message}"
+        }
+
+        // Restored idea reminders (Phase 3) need their work back: the rows carry
+        // reminderAt/reminderFired, but WorkManager state is not in the backup.
+        // Past-due unfired reminders schedule with zero delay and deliver late.
+        runCatching {
+            IdeaRepository(db).pendingReminders().forEach { idea ->
+                idea.reminderAt?.let { at ->
+                    com.blife_os.bisto.work.ReminderScheduler
+                        .enqueueIdeaReminder(appContext, idea.id, at)
+                }
+            }
+        }.onFailure { failure ->
+            warnings += "idea reminders could not be rescheduled: ${failure.message}"
+        }
+
+        return BackupImportResult(
+            importedRows = importedRows,
+            skippedTables = skippedTables,
+            warnings = warnings,
+            restoredAssets = restoredAssets,
+            restoredPreferences = data.preferences.size,
+            legacy = false
+        )
+    }
+
+    private fun bindValue(cell: BackupCell): Any? = when (cell.type) {
+        BackupCell.NULL -> null
+        BackupCell.TEXT -> cell.value as String
+        BackupCell.BOOLEAN -> if (cell.value as Boolean) 1L else 0L
+        BackupCell.BLOB -> cell.value as ByteArray
+        BackupCell.NUMBER -> {
+            val number = cell.value as Double
+            if (number % 1.0 == 0.0 && number >= Long.MIN_VALUE.toDouble() &&
+                number <= Long.MAX_VALUE.toDouble()
+            ) {
+                number.toLong()
+            } else {
+                number
+            }
+        }
+        else -> null
+    }
+
+    /**
+     * Writes one restored file under filesDir. The path was already held to images/ and
+     * attachments/ by BackupFormat; the canonical-path check here is the second lock, so a
+     * crafted path can never write outside the app's own files.
+     */
+    private fun writeAsset(asset: BackupAsset) {
+        BackupFormat.requireSafeAssetPath(asset.path)
+        val target = File(filesDir, asset.path)
+        val filesRoot = filesDir.canonicalFile
+        val canonicalTarget = target.canonicalFile
+        require(canonicalTarget.path.startsWith(filesRoot.path + File.separator)) {
+            "path escapes the app files directory"
+        }
+        canonicalTarget.parentFile?.mkdirs()
+        canonicalTarget.writeBytes(asset.bytes)
+    }
+
+    // ---------- schema discovery ----------
+
+    private suspend fun knownTables(): Set<String> = db.withTransaction {
+        tableNames(db.openHelper.readableDatabase).toSet()
+    }
+
+    private fun tableNames(sqlite: SupportSQLiteDatabase): List<String> {
+        val names = mutableListOf<String>()
+        sqlite.query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' " +
+                "AND name NOT IN ('sqlite_sequence', 'room_master_table') " +
+                "AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        ).use { cursor ->
+            while (cursor.moveToNext()) cursor.getString(0)?.let { names += it }
+        }
+        return names
+    }
+
+    private fun columnNames(sqlite: SupportSQLiteDatabase, table: String): List<String> {
+        val names = mutableListOf<String>()
+        sqlite.query("PRAGMA table_info(`$table`)").use { cursor ->
+            while (cursor.moveToNext()) cursor.getString(1)?.let { names += it }
+        }
+        return names
+    }
+
+    // ---------- version 1: the old append import, unchanged in behaviour ----------
+
+    private suspend fun importLegacy(root: JsonValue.Obj): Int = db.withTransaction {
         var imported = 0
 
         fun objects(key: String): List<JsonValue.Obj> =
@@ -203,5 +496,9 @@ class BackupRepository(private val db: BlifeDatabase) {
         }
 
         imported
+    }
+
+    private companion object {
+        val ASSET_FOLDERS = listOf("images", "attachments")
     }
 }

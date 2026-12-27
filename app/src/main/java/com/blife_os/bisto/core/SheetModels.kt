@@ -24,7 +24,13 @@ data class SheetModel(
     /** The special rows the model carries. */
     val specialRows: List<SpecialRow> = emptyList(),
     /** The four colours a table built from this model starts with. */
-    val theme: SheetTheme = SheetTheme()
+    val theme: SheetTheme = SheetTheme(),
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+    /** Conditional rules carried into sheets made from this model. */
+    val rules: List<ConditionalRule> = emptyList(),
+    /** Stable UUID identity (Phase 7); blank for built-ins and unsaved candidates. */
+    val stableId: String = ""
 )
 
 object SheetModels {
@@ -93,26 +99,67 @@ object SheetModels {
         return when {
             trimmed.isEmpty() -> ModelNameProblem.EMPTY
             trimmed.length > 40 -> ModelNameProblem.TOO_LONG
-            existing.any { it.id != selfId && it.name.equals(trimmed, ignoreCase = true) } ->
+            existing.any { !(selfId != 0L && it.id == selfId) && it.name.equals(trimmed, ignoreCase = true) } ->
                 ModelNameProblem.DUPLICATE
             else -> null
         }
     }
 
-    /** True when two shapes would make the same table: same kinds, same width, same rules. */
+    /**
+     * True when two shapes are the same configuration in full: type, every column field,
+     * bands (custom hex included), restrict, description, special rows and theme. The
+     * name and ids are not part of the shape. Comparing less than this refused models
+     * that genuinely differed in rules, bands or theme.
+     */
     fun sameShape(a: SheetModel, b: SheetModel): Boolean =
         a.type == b.type &&
             a.restrictScores == b.restrictScores &&
-            a.columns.map { it.kind } == b.columns.map { it.kind } &&
-            a.columns.map { it.name } == b.columns.map { it.name }
+            a.columns.map { it.copy(id = "") } == b.columns.map { it.copy(id = "") } &&
+            a.rules == b.rules &&
+            a.bands == b.bands &&
+            a.description.trim() == b.description.trim() &&
+            a.specialRows == b.specialRows &&
+            a.theme == b.theme
+
+    /**
+     * The one validation every save path uses — model editor, save-as, import, duplicate.
+     * [existing] must include the built-ins, so a saved model cannot shadow a built-in
+     * name. Returns the refusal, or null when the model may be saved.
+     */
+    fun validate(model: SheetModel, existing: List<SheetModel>): Refusal? {
+        when (nameProblem(model.name, existing, selfId = model.id)) {
+            ModelNameProblem.EMPTY -> return Refusal.EMPTY
+            ModelNameProblem.TOO_LONG -> return Refusal.TOO_LONG
+            ModelNameProblem.DUPLICATE -> return Refusal.DUPLICATE
+            null -> Unit
+        }
+        if (model.columns.isEmpty()) return Refusal.NO_COLUMNS
+        if (model.columns.size > MAX_COLUMNS) return Refusal.TOO_MANY_COLUMNS
+        return null
+    }
+
+    /** "Marks" becomes "Marks copy", then "Marks copy 2" — always within the name limit. */
+    fun duplicateName(name: String, existing: List<SheetModel>): String {
+        val taken = existing.map { it.name.lowercase() }.toSet()
+        fun fit(base: String): String = base.take(40).trim()
+        var candidate = fit(name.trim() + " copy")
+        var index = 2
+        while (candidate.lowercase() in taken) {
+            candidate = fit(name.trim() + " copy " + index)
+            index++
+        }
+        return candidate
+    }
 
     /** Why a shape was or was not saved, so the screen can say it in words instead of guessing. */
     sealed interface SaveResult {
         data class Saved(val name: String) : SaveResult
         data class Refused(val reason: Refusal) : SaveResult
+        /** The name belongs to a saved model; overwriting it needs explicit confirmation. */
+        data class NeedsOverwrite(val name: String, val existingId: Long) : SaveResult
     }
 
-    enum class Refusal { EMPTY, TOO_LONG, DUPLICATE, EMPTY_SHEET, SAME_SHAPE }
+    enum class Refusal { EMPTY, TOO_LONG, DUPLICATE, EMPTY_SHEET, SAME_SHAPE, NO_COLUMNS, TOO_MANY_COLUMNS }
 }
 
 enum class ModelNameProblem { EMPTY, TOO_LONG, DUPLICATE }

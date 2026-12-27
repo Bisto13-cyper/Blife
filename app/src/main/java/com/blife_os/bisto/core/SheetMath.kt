@@ -136,31 +136,75 @@ object SheetMath {
      */
     fun parseNumber(text: String?): Double? {
         if (text == null) return null
-        val cleaned = StringBuilder()
-        for (char in text.trim()) {
-            when {
-                char in '0'..'9' -> cleaned.append(char)
-                char in '\u0660'..'\u0669' -> cleaned.append('0' + (char - '\u0660'))
-                char in '\u06F0'..'\u06F9' -> cleaned.append('0' + (char - '\u06F0'))
-                char == '.' || char == ',' -> cleaned.append('.')
-                char == '-' && cleaned.isEmpty() -> cleaned.append('-')
-                char == '%' || char == ' ' || char == '\u00A0' -> Unit
+        val normalized = buildString {
+            for (char in text.trim()) {
+                when {
+                    char in '0'..'9' -> append(char)
+                    char in '\u0660'..'\u0669' -> append('0' + (char - '\u0660'))
+                    char in '\u06F0'..'\u06F9' -> append('0' + (char - '\u06F0'))
+                    char == '.' || char == ',' || char == '-' -> append(char)
+                    char == '%' || char == ' ' || char == '\u00A0' -> Unit
+                    char == '\u066B' -> append('.')
+                    char == '\u066C' -> append(',')
+                    // Anything else (letters included) makes it not a number,
+                    // instead of being silently stripped ("12abc34" is not 1234).
+                    else -> return null
+                }
             }
         }
-        val value = cleaned.toString().toDoubleOrNull() ?: return null
-        return if (value.isNaN() || value.isInfinite()) null else value
+        if (normalized.isEmpty() || normalized == "-") return null
+        val sign = if (normalized.startsWith("-")) -1.0 else 1.0
+        val body = normalized.removePrefix("-")
+        if (body.contains('-')) return null
+        val hasDot = '.' in body
+        val hasComma = ',' in body
+        val cleaned = when {
+            hasDot && hasComma -> {
+                // The last separator is the decimal one; the other groups thousands.
+                val decimal = if (body.lastIndexOf('.') > body.lastIndexOf(',')) '.' else ','
+                val thousands = if (decimal == '.') ',' else '.'
+                body.replace(thousands.toString(), "").replace(decimal, '.')
+            }
+            hasComma -> {
+                // "1,000" / "1,000,000" group thousands; "12,5" is a decimal comma.
+                if (Regex("^\\d{1,3}(,\\d{3})+$").matches(body)) {
+                    body.replace(",", "")
+                } else {
+                    body.replace(',', '.')
+                }
+            }
+            hasDot && body.count { it == '.' } > 1 -> {
+                if (Regex("^\\d{1,3}(\\.\\d{3})+$").matches(body)) {
+                    body.replace(".", "")
+                } else {
+                    return null
+                }
+            }
+            else -> body
+        }
+        val value = cleaned.toDoubleOrNull() ?: return null
+        val signed = sign * value
+        return if (signed.isNaN() || signed.isInfinite()) null else signed
     }
 
     /** One decimal place at most, and a dash when there is nothing to show. */
     fun formatPercent(percent: Double?): String {
         if (percent == null) return "—"
         val rounded = Math.round(percent * 10.0) / 10.0
-        return if (rounded == Math.floor(rounded)) "${rounded.toInt()}%" else "$rounded%"
+        return if (rounded == Math.floor(rounded) && kotlin.math.abs(rounded) < 1e15) {
+            "${rounded.toLong()}%"
+        } else {
+            "$rounded%"
+        }
     }
 
     fun formatNumber(value: Double?): String {
         if (value == null) return "—"
         val rounded = Math.round(value * 100.0) / 100.0
-        return if (rounded == Math.floor(rounded)) rounded.toInt().toString() else rounded.toString()
+        return if (rounded == Math.floor(rounded) && kotlin.math.abs(rounded) < 1e15) {
+            rounded.toLong().toString()
+        } else {
+            rounded.toString()
+        }
     }
 }
