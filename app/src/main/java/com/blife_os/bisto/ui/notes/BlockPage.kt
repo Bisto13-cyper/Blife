@@ -148,13 +148,15 @@ fun BlockPage(
         val explicit = focusNonce != handledFocusNonce
         if (explicit) handledFocusNonce = focusNonce
         // A just-inserted block may not be composed/attached yet when its id arrives here
-        // (insertion is async through the repository). One requestFocus() that throws or
-        // returns false and is then forgotten was a real failure mode: retry across frames
-        // until the field is attached, instead of swallowing the failure once.
+        // (insertion is async through the repository). One requestFocus() that throws
+        // (unattached requester) and is then forgotten was a real failure mode: retry
+        // across frames until the field is attached, instead of swallowing the failure
+        // once. requestFocus() returns Unit, so "focused" here means "did not throw".
         var focused = false
         for (attempt in 0 until 12) {
             focused = runCatching {
                 requesters.getOrPut(id) { FocusRequester() }.requestFocus()
+                true
             }.getOrDefault(false)
             if (focused) break
             withFrameNanos { }

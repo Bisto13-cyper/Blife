@@ -11,13 +11,13 @@ offline — the app declares **no INTERNET permission**. The only egress is
 what you explicitly export/share, Android Auto Backup if you enable it,
 and device-to-device Bluetooth transfer in Connect.
 
-**Current build:** debug `0.49.0` (versionCode 52, package
+**Current build:** debug `0.49.1` (versionCode 53, package
 `com.blife_os.bisto.debug`) · release line `0.1` (versionCode 1, package
 `com.blife_os.bisto`) · Room schema **v35** (48 tables, migrations 1→35,
 no destructive fallback) · minSdk 26, targetSdk 35 · Kotlin, Jetpack
 Compose, Room, Material 3, WorkManager · English/Arabic (RTL) strings.
 
-> Installing the 0.49.0 debug build over an older one migrates the
+> Installing the 0.49.1 debug build over an older one migrates the
 > database (v34→35 from 0.48.1, v28→35 from the last pushed build before
 > that). Export a
 > backup first (Settings → Backup), then follow
@@ -100,7 +100,7 @@ with your SDK path, and CI uses the SDK the runner already has.
 ## Versions, signing and workflows
 
 Two version tracks, two packages, so debug and release install side by
-side: **debug** `com.blife_os.bisto.debug` (currently 0.49.0/52) and
+side: **debug** `com.blife_os.bisto.debug` (currently 0.49.1/53) and
 **release** `com.blife_os.bisto` (0.1/1). Both numbers live in
 `app/build.gradle.kts` and are applied per variant. No keystore is
 committed (`*.jks`, `*.keystore`, `keystore/` are git-ignored).
@@ -183,6 +183,13 @@ as artifacts even when a job fails.
 
 Build-by-build history, newest first. Sections describe the build they
 name; the summary above is the current truth.
+
+### What is in this build (0.49.1: editor compile fix)
+
+0.49.0 did not compile in CI: the tap-to-write focus retry treated
+`FocusRequester.requestFocus()` as returning a Boolean, but it returns
+Unit, so the assignment was a type mismatch. The retry now treats
+"did not throw" as focused, which is what the loop always meant.
 
 ### What is in this build (0.49.0: Notes/Ideas editor specification)
 
