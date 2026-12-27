@@ -140,6 +140,12 @@ object SheetExchange {
     const val MAX_TOTAL_ASSET_BYTES = 64L * 1024 * 1024
     const val MAX_CELL_CHARS = 1_000_000
 
+    /**
+     * The oversize gate, as a predicate on length so it can be boundary-tested
+     * without allocating a cap-sized string (which OOMs small test heaps).
+     */
+    internal fun textTooLarge(length: Int): Boolean = length > MAX_TEXT_CHARS
+
     /** Which file to write when he exports. */
     enum class Kind { CSV, BCSV }
 
@@ -335,7 +341,7 @@ object SheetExchange {
      * the file cannot back up, and the original text of non-inferred cells is kept.
      */
     fun fromCsv(text: String): Result {
-        if (text.length > MAX_TEXT_CHARS) return Result.Refused(Problem.TOO_LARGE)
+        if (textTooLarge(text.length)) return Result.Refused(Problem.TOO_LARGE)
         val delimiter = sniffDelimiter(text)
         val lines = readCsv(text, delimiter)
             .filter { row -> row.any { it.isNotBlank() } }
@@ -680,7 +686,7 @@ object SheetExchange {
      * goes through preview + explicit conflict choice before commit.
      */
     fun fromBcsv(text: String): Result {
-        if (text.length > MAX_TEXT_CHARS) return Result.Refused(Problem.TOO_LARGE)
+        if (textTooLarge(text.length)) return Result.Refused(Problem.TOO_LARGE)
         val trimmed = text.removePrefix("\uFEFF").trimStart()
         if (!trimmed.startsWith(MAGIC)) return Result.Refused(Problem.NOT_A_SHEET)
         val firstBreak = trimmed.indexOf('\n')

@@ -11,13 +11,13 @@ offline — the app declares **no INTERNET permission**. The only egress is
 what you explicitly export/share, Android Auto Backup if you enable it,
 and device-to-device Bluetooth transfer in Connect.
 
-**Current build:** debug `0.47.0` (versionCode 49, package
+**Current build:** debug `0.47.1` (versionCode 50, package
 `com.blife_os.bisto.debug`) · release line `0.1` (versionCode 1, package
 `com.blife_os.bisto`) · Room schema **v34** (48 tables, migrations 1→34,
 no destructive fallback) · minSdk 26, targetSdk 35 · Kotlin, Jetpack
 Compose, Room, Material 3, WorkManager · English/Arabic (RTL) strings.
 
-> Installing the 0.47.0 debug build over an older one migrates the
+> Installing the 0.47.1 debug build over an older one migrates the
 > database (v28→34 if you are coming from the last pushed build). Export a
 > backup first (Settings → Backup), then follow
 > [`docs/notes-ideas-sheets/PHONE-TEST.md`](docs/notes-ideas-sheets/PHONE-TEST.md).
@@ -99,7 +99,7 @@ with your SDK path, and CI uses the SDK the runner already has.
 ## Versions, signing and workflows
 
 Two version tracks, two packages, so debug and release install side by
-side: **debug** `com.blife_os.bisto.debug` (currently 0.47.0/49) and
+side: **debug** `com.blife_os.bisto.debug` (currently 0.47.1/50) and
 **release** `com.blife_os.bisto` (0.1/1). Both numbers live in
 `app/build.gradle.kts` and are applied per variant. No keystore is
 committed (`*.jks`, `*.keystore`, `keystore/` are git-ignored).
@@ -182,6 +182,13 @@ as artifacts even when a job fails.
 
 Build-by-build history, newest first. Sections describe the build they
 name; the summary above is the current truth.
+
+### What is in this build (0.47.1: CI unit-test fix)
+
+- The oversize-import tests allocated cap-sized strings (128M/64M chars),
+  which OOM the 320 MB CI test heap; the cap gate is now a length
+  predicate, boundary-tested without the giant allocation. No behaviour
+  change.
 
 ### What is in this build (0.47.0: integration and release hardening)
 

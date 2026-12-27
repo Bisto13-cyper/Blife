@@ -221,8 +221,11 @@ class SheetPhase6Test {
 
     @Test
     fun `oversize input is refused by cap`() {
-        val huge = "#BLIFE-BCSV 3\n" + " ".repeat(SheetExchange.MAX_TEXT_CHARS + 1)
-        assertEquals(SheetExchange.Problem.TOO_LARGE, refused(huge).problem)
+        // Boundary-test the gate itself: allocating a cap-sized string here
+        // risks OOM in the 320 MB CI test heap (Kotlin repeat builds a
+        // UTF-16 char[] first).
+        assertTrue(!SheetExchange.textTooLarge(SheetExchange.MAX_TEXT_CHARS))
+        assertTrue(SheetExchange.textTooLarge(SheetExchange.MAX_TEXT_CHARS + 1))
         val manyRows = SheetPayload(
             title = "T", type = SheetType.SIMPLE,
             columns = listOf(SheetColumn("A", id = "a")),

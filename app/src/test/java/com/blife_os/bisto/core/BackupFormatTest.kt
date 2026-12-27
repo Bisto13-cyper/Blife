@@ -182,8 +182,11 @@ class BackupFormatTest {
 
     @Test
     fun `oversize backups are rejected before parsing and on encode`() {
-        val huge = " ".repeat(BackupFormat.MAX_TEXT_CHARS + 1)
-        assertThrows(BackupException::class.java) { BackupFormat.decodeAny(huge) }
+        // Boundary-test the gate itself: allocating a cap-sized string here
+        // OOMs the 320 MB CI test heap (Kotlin repeat builds a UTF-16 char[]
+        // first), which is exactly the failure this guards against regressing.
+        assertFalse(BackupFormat.textTooLarge(BackupFormat.MAX_TEXT_CHARS))
+        assertTrue(BackupFormat.textTooLarge(BackupFormat.MAX_TEXT_CHARS + 1))
 
         val tooManyRows = sample().copy(
             tables = mapOf("notes" to List(BackupFormat.MAX_ROWS_PER_TABLE + 1) { emptyMap() })

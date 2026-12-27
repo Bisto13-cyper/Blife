@@ -122,6 +122,12 @@ object BackupFormat {
     const val MAX_TOTAL_ASSET_BYTES = 128L * 1024 * 1024
     const val MAX_PREFERENCES = 4_096
 
+    /**
+     * The oversize gate, as a predicate on length so it can be boundary-tested
+     * without allocating a cap-sized string (which OOMs small test heaps).
+     */
+    internal fun textTooLarge(length: Int): Boolean = length > MAX_TEXT_CHARS
+
     private val IDENTIFIER = Regex("[A-Za-z_][A-Za-z0-9_]*")
     private val LEGACY_KEYS = listOf("tasks", "projects", "notes", "quickNotes", "achievements", "timeEntries")
 
@@ -219,7 +225,7 @@ object BackupFormat {
      * as unknown rather than rejected. Throws [BackupException] on anything unrestorable.
      */
     fun decodeAny(text: String, knownTables: Set<String>? = null): DecodedBackup {
-        if (text.length > MAX_TEXT_CHARS) {
+        if (textTooLarge(text.length)) {
             throw BackupException("backup file is larger than the backup limit")
         }
         val root = try {
