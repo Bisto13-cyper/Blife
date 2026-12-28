@@ -25,7 +25,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
@@ -52,6 +51,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -167,7 +169,7 @@ fun BlifeColorPickerDialog(
                     )
                     IconButton(onClick = { eyedropper = !eyedropper }) {
                         Icon(
-                            Icons.Filled.Colorize,
+                            EyedropperIcon,
                             contentDescription = stringResource(R.string.color_eyedropper),
                             tint = if (eyedropper) {
                                 MaterialTheme.colorScheme.primary
@@ -898,4 +900,40 @@ fun SettingsColorRow(
             }
         )
     }
+}
+
+/**
+ * Eyedropper glyph drawn locally: Icons.Filled.Colorize lives in
+ * material-icons-extended, which Blife does not depend on (core icons only),
+ * so referencing it broke CI compile while the local harness stub masked it.
+ */
+private val EyedropperIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "Eyedropper",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        path(fill = SolidColor(Color.Black)) {
+            // Pipette body, diagonal from top-right to bottom-left tip.
+            moveTo(20.7f, 3.3f)
+            lineTo(17.9f, 6.1f)
+            lineTo(19.9f, 8.1f)
+            lineTo(22.7f, 5.3f)
+            close()
+            moveTo(16.5f, 7.5f)
+            lineTo(5.6f, 18.4f)
+            lineTo(3.0f, 21.0f)
+            lineTo(5.6f, 18.4f)
+            lineTo(8.2f, 21.0f)
+            lineTo(19.1f, 10.1f)
+            close()
+            // Drop under the tip.
+            moveTo(3.0f, 21.0f)
+            lineTo(8.2f, 21.0f)
+            lineTo(5.6f, 18.4f)
+            close()
+        }
+    }.build()
 }
