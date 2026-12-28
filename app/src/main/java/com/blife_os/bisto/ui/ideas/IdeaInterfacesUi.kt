@@ -419,6 +419,15 @@ fun TodoIdeaScreen(
         ) {
             items(rows, key = { it.pageId.toString() + ":" + it.task.lineIndex }) { row ->
                 val key = row.pageId.toString() + ":" + row.task.lineIndex
+                // The editor shows the visible words (ink markup stripped), so
+                // writing an unchanged draft back would silently drop the
+                // task's ink. Only a real edit is written.
+                val commitEdit = {
+                    if (draft != NoteInkMarkup.visible(row.task.text)) {
+                        viewModel.setTodoText(row.pageId, row.task.lineIndex, draft)
+                    }
+                    editingKey = null
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -438,16 +447,10 @@ fun TodoIdeaScreen(
                             label = { Text(stringResource(R.string.idea_task_edit_hint)) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = {
-                                viewModel.setTodoText(row.pageId, row.task.lineIndex, draft)
-                                editingKey = null
-                            }),
+                            keyboardActions = KeyboardActions(onDone = { commitEdit() }),
                             modifier = Modifier.weight(1f)
                         )
-                        IconButton(onClick = {
-                            viewModel.setTodoText(row.pageId, row.task.lineIndex, draft)
-                            editingKey = null
-                        }) {
+                        IconButton(onClick = { commitEdit() }) {
                             Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.common_save))
                         }
                     } else {

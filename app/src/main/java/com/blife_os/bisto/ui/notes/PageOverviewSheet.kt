@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -164,6 +165,17 @@ fun PageOverviewContent(
             moved && target != from && from in pages.indices -> onMove(from, target)
             else -> Unit
         }
+    }
+
+    // The row detectors are keyed by (page.id, index), so a row whose id and
+    // index survive a change elsewhere in the list keeps its first
+    // composition's finishDrag — with that moment's `pages` and `onMove`.
+    // Deleting a page below this one in the same sheet session then left the
+    // drop clamp using the old page count, and a drag to the very bottom
+    // released onto an index that no longer exists (the move silently
+    // refused). Always finish through the latest composition.
+    val latestFinishDrag by rememberUpdatedState<(Boolean) -> Unit> { openMenuIfNoMove ->
+        finishDrag(openMenuIfNoMove)
     }
 
     // Dragging to the list's edge scrolls it, so a page can be taken from the
@@ -382,8 +394,8 @@ fun PageOverviewContent(
                                         onDragStart = { start ->
                                             beginDrag(page.id, index, start.y)
                                         },
-                                        onDragEnd = { finishDrag(openMenuIfNoMove = true) },
-                                        onDragCancel = { finishDrag(openMenuIfNoMove = false) },
+                                        onDragEnd = { latestFinishDrag(true) },
+                                        onDragCancel = { latestFinishDrag(false) },
                                         onDrag = { change, amount ->
                                             change.consume()
                                             updateDrag(amount.y)
@@ -456,8 +468,8 @@ fun PageOverviewContent(
                                         onDragStart = { start ->
                                             beginDrag(page.id, index, start.y)
                                         },
-                                        onDragEnd = { finishDrag(openMenuIfNoMove = false) },
-                                        onDragCancel = { finishDrag(openMenuIfNoMove = false) },
+                                        onDragEnd = { latestFinishDrag(false) },
+                                        onDragCancel = { latestFinishDrag(false) },
                                         onDrag = { change, amount ->
                                             change.consume()
                                             updateDrag(amount.y)

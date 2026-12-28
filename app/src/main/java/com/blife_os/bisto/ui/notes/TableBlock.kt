@@ -24,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -397,6 +398,14 @@ private fun ColumnResizeHandle(
 ) {
     val density = LocalDensity.current
     val label = stringResource(R.string.table_resize_column, column + 1)
+    // The detector below is keyed only by column, so it outlives the data it
+    // was first composed with: capturing onDrag/onDragEnd directly kept the
+    // first composition's `data`, and the second resize of a column started
+    // from the widths before the first resize (every column jumping back).
+    // Read the callbacks through rememberUpdatedState, as PageCanvasGestures
+    // does for the same reason.
+    val latestOnDrag by rememberUpdatedState(onDrag)
+    val latestOnDragEnd by rememberUpdatedState(onDragEnd)
     Box(
         modifier = modifier
             .width(16.dp)
@@ -405,8 +414,8 @@ private fun ColumnResizeHandle(
             .pointerInput(column) {
                 var remainder = 0f
                 detectHorizontalDragGestures(
-                    onDragEnd = { onDragEnd() },
-                    onDragCancel = { onDragEnd() },
+                    onDragEnd = { latestOnDragEnd() },
+                    onDragCancel = { latestOnDragEnd() },
                     onHorizontalDrag = { change, dragAmount ->
                         change.consume()
                         // Whole dp steps, keeping the remainder so slow drags count.
@@ -414,7 +423,7 @@ private fun ColumnResizeHandle(
                         val whole = remainder.roundToInt()
                         if (whole != 0) {
                             remainder -= whole
-                            onDrag(whole)
+                            latestOnDrag(whole)
                         }
                     }
                 )
