@@ -27,6 +27,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.blife_os.bisto.R
 import com.blife_os.bisto.core.Tables
@@ -75,6 +76,17 @@ fun TableEditorContent(
         var draft by remember { mutableStateOf("") }
         val columns = table.columns
         val rowCount = table.rowCount
+        // Row/column controls act on the cell being edited, not always the last one.
+        val focusedRow = if (focusedCell >= 0 && columns > 0) {
+            (focusedCell / columns).coerceIn(0, (rowCount - 1).coerceAtLeast(0))
+        } else {
+            rowCount - 1
+        }
+        val focusedColumn = if (focusedCell >= 0 && columns > 0) {
+            (focusedCell % columns).coerceIn(0, columns - 1)
+        } else {
+            columns - 1
+        }
 
         Text(
             text = stringResource(R.string.table_edit_title),
@@ -108,7 +120,14 @@ fun TableEditorContent(
                                 Tables.setCell(text, table, row, column, typed)?.let { onEdit(it, false) }
                             },
                             singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                textAlign = when (table.alignment(column)) {
+                                    Tables.ColumnAlign.DEFAULT -> TextAlign.Start
+                                    Tables.ColumnAlign.LEFT -> TextAlign.Left
+                                    Tables.ColumnAlign.CENTER -> TextAlign.Center
+                                    Tables.ColumnAlign.RIGHT -> TextAlign.Right
+                                }
+                            ),
                             label = {
                                 Text(
                                     text = if (row == 0) stringResource(R.string.table_column_label, column + 1)
@@ -148,19 +167,19 @@ fun TableEditorContent(
             TextButton(onClick = {
                 focusedCell = -1
                 focusManager.clearFocus()
-                onEdit(Tables.addRow(text, table, rowCount - 1), true)
+                onEdit(Tables.addRow(text, table, focusedRow), true)
             }) { Text(stringResource(R.string.table_add_row)) }
             TextButton(onClick = {
                 focusedCell = -1
                 focusManager.clearFocus()
-                onEdit(Tables.addColumn(text, table, columns - 1), true)
+                onEdit(Tables.addColumn(text, table, focusedColumn), true)
             }) { Text(stringResource(R.string.table_add_column)) }
             TextButton(
-                enabled = rowCount > 1,
+                enabled = rowCount > 1 && focusedRow > 0,
                 onClick = {
                     focusedCell = -1
                     focusManager.clearFocus()
-                    Tables.removeRow(text, table, rowCount - 1)?.let { onEdit(it, true) }
+                    Tables.removeRow(text, table, focusedRow)?.let { onEdit(it, true) }
                 }
             ) { Text(stringResource(R.string.table_remove_row)) }
             TextButton(
@@ -168,9 +187,30 @@ fun TableEditorContent(
                 onClick = {
                     focusedCell = -1
                     focusManager.clearFocus()
-                    Tables.removeColumn(text, table, columns - 1)?.let { onEdit(it, true) }
+                    Tables.removeColumn(text, table, focusedColumn)?.let { onEdit(it, true) }
                 }
             ) { Text(stringResource(R.string.table_remove_column)) }
+            TextButton(onClick = {
+                val align = table.alignment(focusedColumn)
+                Tables.setAlignment(
+                    text, table, focusedColumn, Tables.nextAlignment(align)
+                )?.let { onEdit(it, true) }
+            }) {
+                Text(
+                    stringResource(
+                        R.string.table_align_column,
+                        focusedColumn + 1,
+                        stringResource(
+                            when (table.alignment(focusedColumn)) {
+                                Tables.ColumnAlign.DEFAULT -> R.string.table_align_default
+                                Tables.ColumnAlign.LEFT -> R.string.table_align_left
+                                Tables.ColumnAlign.CENTER -> R.string.table_align_center
+                                Tables.ColumnAlign.RIGHT -> R.string.table_align_right
+                            }
+                        )
+                    )
+                )
+            }
         }
         TextButton(onClick = {
             focusManager.clearFocus()

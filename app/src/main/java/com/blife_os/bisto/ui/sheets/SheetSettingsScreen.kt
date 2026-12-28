@@ -39,6 +39,10 @@ import com.blife_os.bisto.core.SheetGroups
 import com.blife_os.bisto.core.SheetModel
 import com.blife_os.bisto.core.SheetTheme
 import com.blife_os.bisto.ui.components.BlifeTopBar
+import com.blife_os.bisto.ui.components.SettingsActionRow
+import com.blife_os.bisto.ui.components.SettingsDivider
+import com.blife_os.bisto.ui.components.SettingsNote
+import com.blife_os.bisto.ui.components.SettingsSection
 
 /**
  * The Sheets settings, shaped like the app's own settings: a tab per part, and each tab is its own
@@ -121,6 +125,7 @@ private fun ModelsTab(
     onImport: () -> Unit
 ) {
     var confirmingDelete by remember { mutableStateOf<SheetModel?>(null) }
+    SettingsSection(title = stringResource(R.string.sheet_models)) {
     // The way in to the model screen, at the top of its own tab, so it cannot be missed.
     Button(
         onClick = onNewModel,
@@ -173,8 +178,12 @@ private fun ModelsTab(
             }
         }
     }
-    HorizontalDivider(Modifier.padding(vertical = 8.dp))
-    TextButton(onClick = onImport) { Text(stringResource(R.string.sheet_import)) }
+    SettingsDivider()
+    SettingsActionRow(
+        title = stringResource(R.string.sheet_import),
+        onClick = onImport
+    )
+    }
     confirmingDelete?.let { model ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmingDelete = null },
@@ -205,11 +214,8 @@ private fun ThemesTab(
     onSaveTheme: (SheetTheme) -> Unit,
     onDeleteTheme: (String) -> Unit
 ) {
-    Text(
-        text = stringResource(R.string.sheet_theme_default_note),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
+    SettingsSection(title = stringResource(R.string.sheet_theme_title)) {
+    SettingsNote(stringResource(R.string.sheet_theme_default_note))
     Spacer(Modifier.size(6.dp))
     SheetThemeEditor(
         theme = defaultTheme,
@@ -219,22 +225,19 @@ private fun ThemesTab(
         onApplySaved = onTheme,
         onDeleteSaved = onDeleteTheme
     )
+    }
 }
 
 @Composable
 private fun ExchangeTab(onImport: () -> Unit) {
-    Text(
-        text = stringResource(R.string.sheet_exchange_body),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    Spacer(Modifier.size(8.dp))
-    TextButton(onClick = onImport) { Text(stringResource(R.string.sheet_import)) }
-    Text(
-        text = stringResource(R.string.sheet_export_hint),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
+    SettingsSection(title = stringResource(R.string.sheet_import_export)) {
+        SettingsNote(stringResource(R.string.sheet_exchange_body))
+        SettingsActionRow(
+            title = stringResource(R.string.sheet_import),
+            onClick = onImport
+        )
+        SettingsNote(stringResource(R.string.sheet_export_hint))
+    }
 }
 
 @Composable
@@ -245,6 +248,7 @@ private fun GroupsTab(
     onCreateGroup: (String) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
+    SettingsSection(title = stringResource(R.string.sheet_groups_title)) {
     groups.forEach { group ->
         val trail = SheetGroups.path(groups, group.id).joinToString(" / ") { it.name }
         Row(
@@ -272,5 +276,6 @@ private fun GroupsTab(
             onClick = { onCreateGroup(name); name = "" },
             enabled = name.isNotBlank()
         ) { Text(stringResource(R.string.sheet_group_new)) }
+    }
     }
 }

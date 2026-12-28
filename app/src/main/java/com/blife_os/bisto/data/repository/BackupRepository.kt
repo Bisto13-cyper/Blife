@@ -149,7 +149,13 @@ class BackupRepository(
             builder.append("## ").append(idea.title.ifBlank { "Untitled" }).append('\n')
             builder.append("Status: ").append(idea.status.name.lowercase())
                 .append(" · Priority: ").append(idea.priority.name.lowercase())
-                .append(" · ").append(if (idea.kind.name == "ONE_LINE") "one-line" else "full")
+                .append(" · ").append(
+                    when (idea.kind.name) {
+                        "ONE_LINE" -> "one-line"
+                        "TODO" -> "to-do"
+                        else -> "full"
+                    }
+                )
             idea.reminderAt?.let { at ->
                 builder.append(" · Reminder: ")
                     .append(java.time.Instant.ofEpochMilli(at).toString())

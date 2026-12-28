@@ -1,7 +1,13 @@
 package com.blife_os.bisto.ui.notes
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,7 +43,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,7 +53,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -60,15 +74,21 @@ import com.blife_os.bisto.core.PageOrder
 import com.blife_os.bisto.core.PaperStyle
 import com.blife_os.bisto.core.TextInk
 import com.blife_os.bisto.data.entity.NotePageEntity
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /**
  * The page selector behind the top-bar pill: every page of the open document, by number
  * and title, with the current page marked. Tap a page to go straight to it, type a number
  * in "Go to Page" to jump, add a page, or manage one page — rename, duplicate, move,
- * delete — from its overflow menu or by holding it. Selecting several pages to change
- * their look together is still here, behind the explicit Select button, so a long press
- * always means "this page's actions". Nothing here rewrites a page that chose its own
- * look without asking first.
+ * delete — from its overflow menu. Holding a page and dragging reorders it directly
+ * (bottom to top in one drag, with an insertion indicator; holding without dragging
+ * still opens its menu, and the ≡ handle drags without the hold). Pages without a
+ * custom name are called Page 1, Page 2, … by position and renumber on reorder;
+ * custom names are preserved. Selecting several pages (with Select All) can change
+ * their look together or delete exactly those pages after one confirmation naming
+ * the count. Nothing here rewrites a page that chose its own look without asking first.
  *
  * Page actions are keyed by page id, not index, so a list that changes under an open
  * menu or dialog can never act on the wrong page.
@@ -83,6 +103,7 @@ fun PageOverviewContent(
     onRename: (pageId: Long, title: String) -> Unit,
     onDuplicate: (Int) -> Unit,
     onDelete: (Int) -> Unit,
+    onDeleteMany: (List<Long>) -> Unit = {},
     onMove: (Int, Int) -> Unit,
     onBulk: (pageIds: List<Long>, field: PageField, value: String?, mode: PageDefaults.BulkMode) -> Unit,
     hasCustomisation: (pageIds: List<Long>, field: PageField) -> Boolean,
@@ -100,7 +121,72 @@ fun PageOverviewContent(
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = currentIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
     )
-    val untitled = stringResource(R.string.page_untitled)
+    var confirmingDeleteMany by remember { mutableStateOf(false) }
+    // Long-press drag reorder: the dragged row follows the finger, an indicator
+    // shows where it will land, and the move commits once on release.
+    var draggingId by remember { mutableStateOf<Long?>(null) }
+    var dragFromIndex by remember { mutableStateOf(-1) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var dragPointerY by remember { mutableFloatStateOf(0f) }
+    var itemHeightPx by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val dragTarget = if (draggingId != null) {
+        PageOrder.dragTargetIndex(dragFromIndex, dragOffsetY, itemHeightPx, pages.size)
+    } else {
+        -1
+    }
+
+    fun beginDrag(pageId: Long, index: Int, startYInRow: Float) {
+        draggingId = pageId
+        dragFromIndex = index
+        dragOffsetY = 0f
+        val itemOffset = listState.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.index == index }?.offset ?: 0
+        dragPointerY = itemOffset + startYInRow
+    }
+
+    fun updateDrag(amountY: Float) {
+        dragOffsetY += amountY
+        dragPointerY += amountY
+    }
+
+    fun finishDrag(openMenuIfNoMove: Boolean) {
+        val pageId = draggingId
+        val from = dragFromIndex
+        val target = PageOrder.dragTargetIndex(from, dragOffsetY, itemHeightPx, pages.size)
+        val moved = abs(dragOffsetY) > with(density) { 12.dp.toPx() }
+        draggingId = null
+        dragFromIndex = -1
+        dragOffsetY = 0f
+        when {
+            pageId == null -> Unit
+            !moved && openMenuIfNoMove -> menuFor = pageId
+            moved && target != from && from in pages.indices -> onMove(from, target)
+            else -> Unit
+        }
+    }
+
+    // Dragging to the list's edge scrolls it, so a page can be taken from the
+    // bottom to the top even when the whole document does not fit on screen.
+    LaunchedEffect(draggingId) {
+        if (draggingId == null) return@LaunchedEffect
+        val edgePx = with(density) { 56.dp.toPx() }
+        while (draggingId != null) {
+            delay(16)
+            val viewport = listState.layoutInfo.viewportEndOffset -
+                listState.layoutInfo.viewportStartOffset
+            if (viewport <= 0) continue
+            val step = when {
+                dragPointerY < edgePx -> -14f
+                dragPointerY > viewport - edgePx -> 14f
+                else -> 0f
+            }
+            if (step != 0f) {
+                val consumed = listState.scrollBy(step)
+                dragOffsetY += consumed
+            }
+        }
+    }
 
     fun submitGo() {
         val target = PageOrder.goToIndex(goText, pages.size)
@@ -129,9 +215,6 @@ fun PageOverviewContent(
                 TextButton(onClick = { selecting = false; chosen.clear() }) {
                     Text(stringResource(R.string.common_cancel))
                 }
-                TextButton(onClick = { bulkOpen = true }, enabled = chosen.isNotEmpty()) {
-                    Text(stringResource(R.string.pages_bulk))
-                }
             } else {
                 TextButton(onClick = { selecting = true }) {
                     Text(stringResource(R.string.pages_select))
@@ -143,6 +226,50 @@ fun PageOverviewContent(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        if (selecting) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+            ) {
+                Text(
+                    text = stringResource(R.string.pages_selected_count, chosen.size),
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Spacer(Modifier.size(8.dp))
+                TextButton(onClick = {
+                    if (chosen.size >= pages.size) {
+                        chosen.clear()
+                    } else {
+                        chosen.clear()
+                        chosen.addAll(pages.map { it.id })
+                    }
+                }) {
+                    Text(
+                        stringResource(
+                            if (chosen.size >= pages.size && pages.isNotEmpty()) {
+                                R.string.pages_deselect_all
+                            } else {
+                                R.string.pages_select_all
+                            }
+                        )
+                    )
+                }
+                TextButton(onClick = { bulkOpen = true }, enabled = chosen.isNotEmpty()) {
+                    Text(stringResource(R.string.pages_bulk))
+                }
+                TextButton(
+                    onClick = { confirmingDeleteMany = true },
+                    enabled = chosen.isNotEmpty()
+                ) {
+                    Text(
+                        stringResource(R.string.pages_delete_selected),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
         Spacer(Modifier.size(10.dp))
 
         // Go to Page: a number, a button, and an honest error when it names no page.
@@ -181,6 +308,7 @@ fun PageOverviewContent(
 
         LazyColumn(
             state = listState,
+            userScrollEnabled = draggingId == null,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 360.dp)
@@ -188,33 +316,79 @@ fun PageOverviewContent(
             itemsIndexed(pages, key = { _, page -> page.id }) { index, page ->
                 val selected = page.id in chosen
                 val isCurrent = index == currentIndex
+                val isDragging = draggingId == page.id
+                val autoName = stringResource(R.string.page_number, index + 1)
+                Column {
+                    // Insertion indicator: where the dragged page will land.
+                    if (draggingId != null && !isDragging && index == dragTarget &&
+                        dragTarget < dragFromIndex
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                    }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .onSizeChanged { itemHeightPx = it.height.toFloat() }
+                        .then(
+                            if (isDragging) {
+                                Modifier
+                                    .zIndex(1f)
+                                    .offset { IntOffset(0, dragOffsetY.roundToInt()) }
+                            } else {
+                                Modifier
+                            }
+                        )
                         .padding(vertical = 4.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(
                             when {
+                                isDragging -> MaterialTheme.colorScheme.primaryContainer
                                 selected -> MaterialTheme.colorScheme.primaryContainer
                                 isCurrent -> MaterialTheme.colorScheme.secondaryContainer
                                 else -> MaterialTheme.colorScheme.surface
                             }
                         )
-                        .semantics { this.selected = isCurrent }
-                        .combinedClickable(
-                            onClick = {
-                                if (selecting) {
-                                    if (selected) chosen.remove(page.id) else chosen.add(page.id)
-                                    if (chosen.isEmpty()) selecting = false
-                                } else {
-                                    onOpen(index)
-                                }
-                            },
-                            onLongClick = {
-                                if (selecting) {
-                                    if (selected) chosen.remove(page.id) else chosen.add(page.id)
-                                } else {
-                                    menuFor = page.id
+                        .then(
+                            if (isDragging) {
+                                Modifier.border(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.primary,
+                                    RoundedCornerShape(12.dp)
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .semantics { this.selected = isCurrent || selected }
+                        .clickable {
+                            if (selecting) {
+                                if (selected) chosen.remove(page.id) else chosen.add(page.id)
+                            } else if (draggingId == null) {
+                                onOpen(index)
+                            }
+                        }
+                        .then(
+                            if (selecting) {
+                                Modifier
+                            } else {
+                                Modifier.pointerInput(page.id, index) {
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = { start ->
+                                            beginDrag(page.id, index, start.y)
+                                        },
+                                        onDragEnd = { finishDrag(openMenuIfNoMove = true) },
+                                        onDragCancel = { finishDrag(openMenuIfNoMove = false) },
+                                        onDrag = { change, amount ->
+                                            change.consume()
+                                            updateDrag(amount.y)
+                                        }
+                                    )
                                 }
                             }
                         )
@@ -230,16 +404,20 @@ fun PageOverviewContent(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = PageOrder.displayTitle(page.title, untitled),
+                            text = PageOrder.displayTitle(page.title, index, autoName),
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = stringResource(R.string.page_number, index + 1) + " · " +
-                                page.text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
-                                    .ifBlank { stringResource(R.string.page_empty) },
+                            text = (if (PageOrder.isAutoTitle(page.title)) {
+                                ""
+                            } else {
+                                autoName + " · "
+                            }) + page.text.lineSequence()
+                                .firstOrNull { it.isNotBlank() }.orEmpty()
+                                .ifBlank { stringResource(R.string.page_empty) },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -270,6 +448,33 @@ fun PageOverviewContent(
                         )
                     }
                     if (!selecting) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .pointerInput(page.id, index) {
+                                    detectDragGestures(
+                                        onDragStart = { start ->
+                                            beginDrag(page.id, index, start.y)
+                                        },
+                                        onDragEnd = { finishDrag(openMenuIfNoMove = false) },
+                                        onDragCancel = { finishDrag(openMenuIfNoMove = false) },
+                                        onDrag = { change, amount ->
+                                            change.consume()
+                                            updateDrag(amount.y)
+                                        }
+                                    )
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "≡",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.semantics {
+                                    contentDescription = ""
+                                }
+                            )
+                        }
                         Box {
                             IconButton(onClick = { menuFor = page.id }) {
                                 Icon(
@@ -326,6 +531,18 @@ fun PageOverviewContent(
                         }
                     }
                 }
+                    if (draggingId != null && !isDragging && index == dragTarget &&
+                        dragTarget > dragFromIndex
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                    }
+                }
             }
         }
 
@@ -339,11 +556,15 @@ fun PageOverviewContent(
         }
     }
 
-    // Rename: explicit Save/Cancel; blank saves as untitled again.
+    // Rename: explicit Save/Cancel; blank saves as automatic (Page N) again.
     renamingId?.let { pageId ->
         val page = pages.firstOrNull { it.id == pageId }
         if (page != null) {
-            var draft by remember(pageId) { mutableStateOf(page.title) }
+            val pageIndex = pages.indexOfFirst { it.id == pageId }
+            val autoName = stringResource(R.string.page_number, pageIndex + 1)
+            var draft by remember(pageId) {
+                mutableStateOf(if (PageOrder.isAutoTitle(page.title)) "" else page.title)
+            }
             AlertDialog(
                 onDismissRequest = { renamingId = null },
                 title = { Text(stringResource(R.string.page_rename)) },
@@ -352,7 +573,7 @@ fun PageOverviewContent(
                         value = draft,
                         onValueChange = { draft = it },
                         label = { Text(stringResource(R.string.page_title_label)) },
-                        placeholder = { Text(untitled) },
+                        placeholder = { Text(autoName) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -385,7 +606,10 @@ fun PageOverviewContent(
                         stringResource(
                             if (pages.size <= 1) R.string.page_delete_last_body
                             else R.string.page_delete_body,
-                            PageOrder.displayTitle(page.title, untitled),
+                            PageOrder.displayTitle(
+                                page.title, index,
+                                stringResource(R.string.page_number, index + 1)
+                            ),
                             index + 1
                         )
                     )
@@ -408,6 +632,47 @@ fun PageOverviewContent(
                 }
             )
         }
+    }
+
+    // Delete selected: one confirmation naming the count; only the selected
+    // pages go, and deleting all of them leaves a fresh empty page.
+    if (confirmingDeleteMany) {
+        val count = chosen.count { id -> pages.any { it.id == id } }
+        AlertDialog(
+            onDismissRequest = { confirmingDeleteMany = false },
+            title = { Text(stringResource(R.string.pages_delete_many_title, count)) },
+            text = {
+                Text(
+                    stringResource(
+                        if (count >= pages.size) {
+                            R.string.pages_delete_many_all_body
+                        } else {
+                            R.string.pages_delete_many_body
+                        },
+                        count
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val ids = chosen.toList()
+                    confirmingDeleteMany = false
+                    selecting = false
+                    chosen.clear()
+                    onDeleteMany(ids)
+                }) {
+                    Text(
+                        stringResource(R.string.common_delete),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingDeleteMany = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
     }
 
     if (bulkOpen) {

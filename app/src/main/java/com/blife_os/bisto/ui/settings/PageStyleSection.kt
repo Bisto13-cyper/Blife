@@ -29,6 +29,10 @@ import com.blife_os.bisto.core.Contrast
 import com.blife_os.bisto.core.NoteInk
 import com.blife_os.bisto.core.TextInk
 import com.blife_os.bisto.data.prefs.Preferences
+import com.blife_os.bisto.ui.components.SettingsDivider
+import com.blife_os.bisto.ui.components.SettingsLabelledContent
+import com.blife_os.bisto.ui.components.SettingsNote
+import com.blife_os.bisto.ui.components.SettingsSection
 import com.blife_os.bisto.ui.components.TextInkDot
 
 /**
@@ -42,24 +46,9 @@ fun PageStyleSection(
     ground: Long,
     onUpdate: ((Preferences.PageStyle) -> Preferences.PageStyle) -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onBackground
-        )
-        Text(
-            text = stringResource(R.string.settings_page_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
-        )
-        Text(
-            text = stringResource(R.string.note_style_ink),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+    SettingsSection(title = title) {
+        SettingsNote(stringResource(R.string.settings_page_note))
+        SettingsLabelledContent(title = stringResource(R.string.note_style_ink)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -76,11 +65,9 @@ fun PageStyleSection(
                 )
             }
         }
-        Text(
-            text = stringResource(R.string.note_style_size),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        }
+        SettingsDivider()
+        SettingsLabelledContent(title = stringResource(R.string.note_style_size)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { onUpdate { it.copy(fontSp = (it.fontSp - 1f).coerceIn(12f, 28f)) } }) {
                 Text("\u2212", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
@@ -94,12 +81,9 @@ fun PageStyleSection(
                 Text("+", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-        Text(
-            text = stringResource(R.string.settings_page_colours),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp)
-        )
+        }
+        SettingsDivider()
+        SettingsLabelledContent(title = stringResource(R.string.settings_page_colours)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -130,6 +114,7 @@ fun PageStyleSection(
                         }
                 )
             }
+        }
         }
     }
 }

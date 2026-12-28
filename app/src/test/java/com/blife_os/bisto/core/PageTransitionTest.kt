@@ -43,6 +43,60 @@ class PageTransitionTest {
     }
 
     @Test
+    fun `a slow drag settles by progress past the threshold`() {
+        val width = 1000f
+        // Dragged left past 35%: next. Short of it: back to the same page.
+        assertEquals(1, PageTransition.settleDirection(-400f, width, 0f, true, true))
+        assertEquals(0, PageTransition.settleDirection(-300f, width, 0f, true, true))
+        assertEquals(-1, PageTransition.settleDirection(400f, width, 0f, true, true))
+        assertEquals(0, PageTransition.settleDirection(300f, width, 0f, true, true))
+        assertEquals(0, PageTransition.settleDirection(0f, width, 0f, true, true))
+    }
+
+    @Test
+    fun `release velocity wins over drag distance`() {
+        val width = 1000f
+        // A short quick flick turns the page.
+        assertEquals(1, PageTransition.settleDirection(-80f, width, -900f, true, true))
+        assertEquals(-1, PageTransition.settleDirection(80f, width, 900f, true, true))
+        // A quick flick back cancels a long drag.
+        assertEquals(0, PageTransition.settleDirection(-600f, width, 900f, true, true))
+        assertEquals(0, PageTransition.settleDirection(600f, width, -900f, true, true))
+    }
+
+    @Test
+    fun `a drag towards a missing page always settles back`() {
+        val width = 1000f
+        assertEquals(0, PageTransition.settleDirection(600f, width, 2000f, false, true))
+        assertEquals(0, PageTransition.settleDirection(-600f, width, -2000f, true, false))
+        assertEquals(0, PageTransition.settleDirection(-600f, 0f, -2000f, true, true))
+    }
+
+    @Test
+    fun `dragging towards a missing page rubber-bands instead of sliding away`() {
+        val width = 1000f
+        // First page dragged right: resisted and capped well under a canvas.
+        val resisted = PageTransition.clampDragOffset(800f, width, hasPrevious = false, hasNext = true)
+        assertEquals(250f, resisted)
+        // Towards a real neighbour the page follows the finger, one canvas at most.
+        assertEquals(-500f, PageTransition.clampDragOffset(-500f, width, true, true))
+        assertEquals(-1000f, PageTransition.clampDragOffset(-1400f, width, true, true))
+        assertEquals(0f, PageTransition.clampDragOffset(100f, 0f, true, true))
+    }
+
+    @Test
+    fun `settle duration follows remaining distance and fling speed`() {
+        val width = 1000f
+        assertEquals(0, PageTransition.settleDurationMs(500f, width, 0f, baseMs = 0))
+        // Half the canvas left at rest: half the ordinary slide.
+        assertEquals(140, PageTransition.settleDurationMs(500f, width, 0f, baseMs = 280))
+        // A fast fling completes sooner, but never as a flicker.
+        assertEquals(160, PageTransition.settleDurationMs(900f, width, -2000f, baseMs = 280))
+        assertEquals(90, PageTransition.settleDurationMs(10f, width, 0f, baseMs = 280))
+        assertEquals(280, PageTransition.settleDurationMs(1000f, width, 0f, baseMs = 280))
+    }
+
+    @Test
     fun `animations off means an instant page change`() {
         assertEquals(0, PageTransition.durationMs(0f))
         assertEquals(0, PageTransition.durationMs(-1f))

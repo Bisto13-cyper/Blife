@@ -25,6 +25,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.blife_os.bisto.R
 import com.blife_os.bisto.core.HistoryCore
 import com.blife_os.bisto.ui.notes.historySizeText
+import com.blife_os.bisto.ui.components.SettingsActionRow
+import com.blife_os.bisto.ui.components.SettingsDivider
+import com.blife_os.bisto.ui.components.SettingsLabelledContent
+import com.blife_os.bisto.ui.components.SettingsSection
+import com.blife_os.bisto.ui.components.SettingsSwitchRow
 
 /**
  * Version history settings (Phase 8, spec §8.1): enable/disable, capture
@@ -42,27 +47,16 @@ fun VersionHistorySection(viewModel: SettingsViewModel) {
 
     LaunchedEffect(Unit) { viewModel.refreshHistoryUsage() }
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(R.string.history_enabled),
-                    style = MaterialTheme.typography.titleSmall
-                )
-                Text(
-                    stringResource(R.string.history_enabled_sub),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+    SettingsSection(title = stringResource(R.string.history_settings_title)) {
+        SettingsSwitchRow(
+            title = stringResource(R.string.history_enabled),
+            body = stringResource(R.string.history_enabled_sub),
+            checked = policy.enabled,
+            onCheckedChange = { on ->
+                viewModel.updateHistorySettings { it.copy(enabled = on) }
             }
-            Switch(
-                checked = policy.enabled,
-                onCheckedChange = { on ->
-                    viewModel.updateHistorySettings { it.copy(enabled = on) }
-                }
-            )
-        }
-        Spacer(Modifier.height(14.dp))
+        )
+        SettingsDivider()
 
         ChoiceRow(
             title = stringResource(R.string.history_interval),
@@ -144,10 +138,13 @@ fun VersionHistorySection(viewModel: SettingsViewModel) {
                 )
             }
         }
-        Spacer(Modifier.height(10.dp))
-        TextButton(onClick = {
-            viewModel.previewHistoryCleanup { plan -> cleanupPlan = plan }
-        }) { Text(stringResource(R.string.history_cleanup)) }
+        SettingsDivider()
+        SettingsActionRow(
+            title = stringResource(R.string.history_cleanup),
+            onClick = {
+                viewModel.previewHistoryCleanup { plan -> cleanupPlan = plan }
+            }
+        )
         cleanupMessage?.let { message ->
             Text(
                 message,
@@ -210,8 +207,7 @@ private fun ChoiceRow(
     label: @Composable (Int) -> String,
     onSelect: (Int) -> Unit
 ) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
+    SettingsLabelledContent(title = title) {
         Row {
             options.forEach { option ->
                 TextButton(onClick = { onSelect(option) }) {

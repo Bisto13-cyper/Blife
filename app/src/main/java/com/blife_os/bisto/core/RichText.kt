@@ -43,7 +43,13 @@ object RichText {
     private const val CHECK_DONE_GLYPH = "\u2611 "
 
     /** The prefix a line starts with, how long it is, and the glyph that replaces it, if any. */
-    private data class Prefix(val kind: LineKind, val length: Int, val glyph: String? = null)
+    private data class Prefix(
+        val kind: LineKind,
+        val length: Int,
+        val glyph: String? = null,
+        /** Leading spaces kept visible before the marker (nested lists stay nested). */
+        val indent: Int = 0
+    )
 
     private fun prefixOf(line: String): Prefix? {
         // Indented conversions (up to 3 spaces, as MarkdownTyping stores them) hide the
@@ -53,7 +59,7 @@ object RichText {
             val rest = line.substring(indent)
             val inner = prefixOf(rest)
             if (inner != null && inner.length > 0) {
-                return Prefix(inner.kind, indent + inner.length, inner.glyph)
+                return Prefix(inner.kind, indent + inner.length, inner.glyph, indent)
             }
         }
         if (line.startsWith("### ")) return Prefix(LineKind.HEADING3, 4)
@@ -63,7 +69,10 @@ object RichText {
         if (line.startsWith("- [ ] ") || line == "- [ ]") return Prefix(LineKind.CHECK_OPEN, minOf(6, line.length), CHECK_OPEN_GLYPH)
         if (line.startsWith("- [x] ") || line.startsWith("- [X] ")) return Prefix(LineKind.CHECK_DONE, 6, CHECK_DONE_GLYPH)
         if (line == "- [x]" || line == "- [X]") return Prefix(LineKind.CHECK_DONE, 5, CHECK_DONE_GLYPH)
-        if (line.startsWith("• ") || line.startsWith("° ") || line.startsWith("٭ ")) return Prefix(LineKind.BULLET, 2)
+        if (line.length >= 2 && line[0] in "•°٭▪◦" && line[1] == ' ') {
+            return Prefix(LineKind.BULLET, 2, line.substring(0, 2))
+        }
+        if (line.length == 1 && line[0] in "•°٭▪◦") return Prefix(LineKind.BULLET, 1, line)
         if (NotePages.isBreak(line)) return Prefix(LineKind.DIVIDER, 0)
         if (isDividerLine(line)) return Prefix(LineKind.DIVIDER, 0)
         if (isTableRow(line)) return Prefix(LineKind.TABLE, 0)
@@ -95,10 +104,13 @@ object RichText {
 
     private fun existingNumber(line: String): Boolean {
         val trimmed = line.trimStart()
-        val digits = trimmed.takeWhile { it.isDigit() }.length
-        if (digits in 1..3 && trimmed.getOrNull(digits) == '.') return true
-        val roman = trimmed.takeWhile { it in "IVXLCDM" }
-        return roman.length in 1..10 && trimmed.getOrNull(roman.length) == '.'
+        val dot = trimmed.indexOfFirst { it == '.' || it == ')' }
+        if (dot !in 1..10) return false
+        // "1.5" and "e.g. this" are prose, not lists: a marker dot is followed by
+        // a space or the end of the line.
+        val after = trimmed.getOrNull(dot + 1)
+        if (after != null && after != ' ') return false
+        return ListFormat.orderedStyleOf(trimmed.substring(0, dot)) != null
     }
 
     /**
@@ -145,7 +157,14 @@ object RichText {
             val line = source.substring(lineStart, lineEnd)
             val lineVisibleStart = visible.length
             if (lineNumber in collapsedBody) {
-                for (k in 0..line.length) origToVisible[lineStart + k] = visible.length
+                // Hidden lines take no room, but every offset in them (the newline
+                // included) maps to the next visible position - never to 0, which
+                // threw the caret to the top of the block.
+                for (k in 0..line.length) {
+                    if (lineStart + k <= source.length) {
+                        origToVisible[lineStart + k] = visible.length
+                    }
+                }
                 lineNumber++
                 val nextStart = lineStart + line.length + 1
                 if (nextStart > source.length) break
@@ -155,18 +174,32 @@ object RichText {
             val toggle = com.blife_os.bisto.core.Toggles.header(line)
             if (toggle != null) {
                 val (collapsed, title) = toggle
-                val headerLine = line
-                for (k in 0 until headerLine.length) origToVisible[lineStart + k] = visible.length
+                for (k in 0 until line.length) origToVisible[lineStart + k] = visible.length
                 put(if (collapsed) '\u25B8' else '\u25BE', lineStart)
                 put(' ', lineStart)
                 val titleStart = visible.length
-                title.forEach { ch -> put(ch, lineStart) }
+                // Title characters map to their real offsets in the header line, so
+                // tapping or editing the title lands in the title, not at offset 0
+                // of the line (which inserted typed text before the toggle marker).
+                val titleAt = if (title.isEmpty()) line.length else line.indexOf(title)
+                title.forEachIndexed { index, ch ->
+                    val from = if (titleAt >= 0) lineStart + titleAt + index else lineStart
+                    put(ch, from)
+                    if (titleAt >= 0) origToVisible[from] = visible.length - 1
+                }
                 lines += LineInfo(lineVisibleStart, visible.length, LineKind.TEXT)
                 spans += TextSpan(titleStart, visible.length, SpanKind.BOLD)
                 lineNumber++
-                val nextStart = lineStart + line.length + 1
-                if (nextStart > source.length) break
-                lineStart = nextStart
+                if (newline < 0) {
+                    origToVisible[source.length] = visible.length
+                    break
+                }
+                // The header's newline is a real visible line break: dropping it
+                // glued the next line onto the title and left the newline offset
+                // mapped to 0.
+                origToVisible[lineEnd] = visible.length
+                put('\n', lineEnd)
+                lineStart = lineEnd + 1
                 continue
             }
             val prefix = prefixOf(line)
@@ -174,9 +207,15 @@ object RichText {
 
             // The marker at the front is hidden; a checkbox keeps its box as one visible glyph.
             if (prefix != null && prefix.length > 0) {
-                for (k in 0 until prefix.length) origToVisible[lineStart + k] = visible.length
+                for (k in 0 until prefix.indent) {
+                    put(' ', lineStart + k)
+                    origToVisible[lineStart + k] = visible.length - 1
+                }
+                for (k in prefix.indent until prefix.length) {
+                    origToVisible[lineStart + k] = visible.length
+                }
                 prefix.glyph?.let { glyph ->
-                    glyph.forEach { ch -> put(ch, lineStart) }
+                    glyph.forEach { ch -> put(ch, lineStart + prefix.indent) }
                 }
                 index = prefix.length
             }
@@ -325,11 +364,46 @@ object RichText {
             }
             origToVisible[lineEnd] = visible.length
             put('\n', lineEnd)
+            lineNumber++
             lineStart = lineEnd + 1
+        }
+
+        // Auto-recognition: bare URLs, emails and phone numbers read as links while
+        // typing, with no markdown needed. Markdown links and inline code already
+        // claimed their stretches and win; code/table/divider lines are left alone.
+        val visibleText = visible.toString()
+        for (found in Recognize.findAll(visibleText)) {
+            val inCodeLine = lines.any { line ->
+                (line.kind == LineKind.CODE || line.kind == LineKind.TABLE ||
+                    line.kind == LineKind.DIVIDER) &&
+                    found.start >= line.start && found.start < line.end
+            }
+            if (inCodeLine) continue
+            val claimed = spans.any { span ->
+                (span.kind == SpanKind.LINK || span.kind == SpanKind.CODE) &&
+                    found.start < span.end && span.start < found.end
+            }
+            if (!claimed) {
+                spans += TextSpan(found.start, found.end, SpanKind.LINK, linkTarget = found.target)
+            }
+        }
+
+        // The offset maps must be monotonic: a caret moving right in one coordinate
+        // system may stay put in the other (inside a hidden marker) but must never
+        // move backwards, or the IME and the field fight over the caret and it jumps.
+        for (i in 1..source.length) {
+            if (origToVisible[i] < origToVisible[i - 1]) {
+                origToVisible[i] = origToVisible[i - 1]
+            }
         }
 
         // One extra slot, so a caret at the very end of the text still has a home.
         visibleToOrig.add(source.length)
+        for (i in 1 until visibleToOrig.size) {
+            if (visibleToOrig[i] < visibleToOrig[i - 1]) {
+                visibleToOrig[i] = visibleToOrig[i - 1]
+            }
+        }
         return RenderedText(
             text = visible.toString(),
             spans = spans.filter { it.end > it.start },
@@ -497,7 +571,9 @@ object RichText {
             if (match.range.first > 0 && source[match.range.first - 1] == '!') continue
             if (offset in match.range.first..match.range.last) return match.groupValues[2]
         }
-        return null
+        // No markdown needed: a bare URL, email or phone number under the caret is
+        // a link too (https://…, mailto:…, tel:…).
+        return Recognize.at(source, offset)?.target
     }
 
     /** Wraps the selection in `<u>...</u>`, or takes the tags off when they are already there. */

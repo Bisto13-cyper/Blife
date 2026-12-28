@@ -164,6 +164,54 @@ class PageOrderTest {
     }
 
     @Test
+    fun automatic_page_names_come_from_position_and_custom_names_stay() {
+        assertTrue(PageOrder.isAutoTitle(""))
+        assertTrue(PageOrder.isAutoTitle("  "))
+        assertTrue(PageOrder.isAutoTitle("Page 3"))
+        assertTrue(PageOrder.isAutoTitle("صفحة 2"))
+        assertTrue(PageOrder.isAutoTitle("Untitled Page"))
+        assertEquals(false, PageOrder.isAutoTitle("Shopping"))
+        assertEquals(false, PageOrder.isAutoTitle("Page 3 notes"))
+        assertEquals(false, PageOrder.isAutoTitle("Shopping (Copy)"))
+        // Renumbering on reorder is just deriving the name from the new index.
+        assertEquals("Page 1", PageOrder.displayTitle("", 0, "Page 1"))
+        assertEquals("Page 3", PageOrder.displayTitle("", 2, "Page 3"))
+        assertEquals("Page 3", PageOrder.displayTitle("Page 1", 2, "Page 3"))
+        assertEquals("Shopping", PageOrder.displayTitle("Shopping", 2, "Page 3"))
+    }
+
+    @Test
+    fun deleting_several_pages_lands_on_a_valid_surviving_page() {
+        // Current survives: same page, index shifts past deleted pages before it.
+        assertEquals(1, PageOrder.indexAfterDeleteMany(5, setOf(0, 1), currentIndex = 3))
+        // Current deleted: the next survivor slides into view.
+        assertEquals(1, PageOrder.indexAfterDeleteMany(5, setOf(1, 2), currentIndex = 2))
+        // Current and everything after it deleted: previous survivor.
+        assertEquals(1, PageOrder.indexAfterDeleteMany(5, setOf(2, 3, 4), currentIndex = 4))
+        // Everything deleted: the fresh empty replacement at 0.
+        assertEquals(0, PageOrder.indexAfterDeleteMany(3, setOf(0, 1, 2), currentIndex = 1))
+        // Nothing (valid) deleted: unchanged.
+        assertEquals(2, PageOrder.indexAfterDeleteMany(4, emptySet(), currentIndex = 2))
+        assertEquals(2, PageOrder.indexAfterDeleteMany(4, setOf(9), currentIndex = 2))
+        // Unselected pages are the survivors, in order.
+        assertEquals(0, PageOrder.indexAfterDeleteMany(4, setOf(1, 2, 3), currentIndex = 0))
+    }
+
+    @Test
+    fun a_list_drag_can_take_the_bottom_page_straight_to_the_top() {
+        val row = 72f
+        assertEquals(0, PageOrder.dragTargetIndex(from = 4, dragOffsetPx = -4 * row, row, count = 5))
+        assertEquals(4, PageOrder.dragTargetIndex(from = 0, dragOffsetPx = 4 * row, row, count = 5))
+        // Half a row is the tipping point; less than that stays.
+        assertEquals(2, PageOrder.dragTargetIndex(from = 2, dragOffsetPx = row * 0.4f, row, count = 5))
+        assertEquals(3, PageOrder.dragTargetIndex(from = 2, dragOffsetPx = row * 0.6f, row, count = 5))
+        // Clamped to the list, never past either end.
+        assertEquals(0, PageOrder.dragTargetIndex(from = 1, dragOffsetPx = -99 * row, row, count = 5))
+        assertEquals(4, PageOrder.dragTargetIndex(from = 3, dragOffsetPx = 99 * row, row, count = 5))
+        assertEquals(1, PageOrder.dragTargetIndex(from = 1, dragOffsetPx = 50f, 0f, count = 5))
+    }
+
+    @Test
     fun the_page_counter_never_reads_zero_or_more_than_the_total() {
         assertEquals("1 / 1", PageOrder.label(0, 0))
         assertEquals("1 / 3", PageOrder.label(-2, 3))

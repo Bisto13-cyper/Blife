@@ -24,12 +24,13 @@ import com.blife_os.bisto.R
 
 /**
  * The bar that appears once something is selected: how many, a tag for all of them, one delete for
- * all of them, and a way out.
+ * all of them, and a way out. [onTag] is null where bulk tagging would edit
+ * details from outside the item itself (Ideas, Round 15 item 12).
  */
 @Composable
 fun SelectionBar(
     count: Int,
-    onTag: () -> Unit,
+    onTag: (() -> Unit)?,
     onDelete: () -> Unit,
     onCancel: () -> Unit
 ) {
@@ -48,7 +49,9 @@ fun SelectionBar(
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.weight(1f)
         )
-        TextButton(onClick = onTag) { Text(stringResource(R.string.selection_tag)) }
+        if (onTag != null) {
+            TextButton(onClick = onTag) { Text(stringResource(R.string.selection_tag)) }
+        }
         TextButton(onClick = onDelete) {
             Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
         }

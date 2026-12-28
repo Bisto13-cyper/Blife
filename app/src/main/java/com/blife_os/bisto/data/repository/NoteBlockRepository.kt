@@ -315,23 +315,56 @@ class NoteBlockRepository(private val db: BlifeDatabase) {
         db.withTransaction {
             val existing = pages.forOwner(ownerId, ownerKind)
             val page = existing.getOrNull(index) ?: return@withTransaction emptySet()
-            val deletedTexts = listOf(page.text) + blocks.forPage(page.id).map { it.content }
+            deletePagesLocked(ownerKind, ownerId, existing, listOf(page))
+        }
+
+    /**
+     * Deletes exactly the pages named by [pageIds] — never an unselected page,
+     * however the list changed since they were chosen — in one transaction with
+     * the same cleanup as [deletePage]: blocks and relation rows die with each
+     * page, now-unreferenced image files are returned, version history (the
+     * document's) is left alone, and deleting every page leaves one fresh empty
+     * page so the document always has a valid page to show.
+     */
+    suspend fun deletePages(
+        ownerKind: String,
+        ownerId: Long,
+        pageIds: Collection<Long>
+    ): Set<String> = db.withTransaction {
+        val existing = pages.forOwner(ownerId, ownerKind)
+        val targets = existing.filter { it.id in pageIds }
+        if (targets.isEmpty()) return@withTransaction emptySet()
+        deletePagesLocked(ownerKind, ownerId, existing, targets)
+    }
+
+    /** Caller holds the transaction. [targets] must be pages of this document. */
+    private suspend fun deletePagesLocked(
+        ownerKind: String,
+        ownerId: Long,
+        existing: List<NotePageEntity>,
+        targets: List<NotePageEntity>
+    ): Set<String> {
+        val deletedTexts = targets.flatMap { page ->
+            listOf(page.text) + blocks.forPage(page.id).map { it.content }
+        }
+        targets.forEach { page ->
             blocks.deleteForPage(page.id)
             pages.delete(page)
             db.relationDao().deleteForEntity("note_page", page.stableId)
-            if (existing.size <= 1) {
-                val freshId = pages.insert(
-                    NotePageEntity(ownerId = ownerId, ownerKind = ownerKind, position = 0, text = "")
-                )
-                ensureBlocksLocked(freshId, "")
-            }
-            renumberPagesLocked(ownerKind, ownerId)
-            syncBodyLocked(ownerKind, ownerId)
-            DeleteCascade.imageTargetsToDelete(
-                deletedTexts = deletedTexts,
-                remainingTexts = pages.textsExceptPage(-1L)
-            )
         }
+        if (targets.size >= existing.size) {
+            val freshId = pages.insert(
+                NotePageEntity(ownerId = ownerId, ownerKind = ownerKind, position = 0, text = "")
+            )
+            ensureBlocksLocked(freshId, "")
+        }
+        renumberPagesLocked(ownerKind, ownerId)
+        syncBodyLocked(ownerKind, ownerId)
+        return DeleteCascade.imageTargetsToDelete(
+            deletedTexts = deletedTexts,
+            remainingTexts = pages.textsExceptPage(-1L)
+        )
+    }
 
     suspend fun movePage(ownerKind: String, ownerId: Long, from: Int, to: Int) {
         db.withTransaction {

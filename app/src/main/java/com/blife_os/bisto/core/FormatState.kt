@@ -20,7 +20,9 @@ data class ActiveFormats(
     /** 0 = normal text, 1..3 = heading level of the caret's line. */
     val headingLevel: Int = 0,
     /** The ink colouring the selection / waiting at the caret, or null for default ink. */
-    val ink: NoteInk? = null
+    val ink: NoteInk? = null,
+    /** Ordered-list style of the caret's line (NUMBER/ROMAN/a./A./أ.), if it is one. */
+    val listStyle: ListStyle? = null
 ) {
     /** The toolbar actions that should draw in their active state. */
     fun activeActions(): Set<EditorAction> = buildSet {
@@ -97,7 +99,13 @@ object FormatState {
                 LineKind.HEADING3 -> 3
                 else -> 0
             },
-            ink = spanActive(SpanKind.INK)?.ink ?: pendingInk
+            ink = spanActive(SpanKind.INK)?.ink ?: pendingInk,
+            listStyle = run {
+                val lineStart = text.lastIndexOf('\n', (from - 1).coerceAtLeast(0))
+                    .let { if (it < 0 || from == 0) 0 else it + 1 }
+                val lineEnd = text.indexOf('\n', from).let { if (it < 0) text.length else it }
+                MarkdownTyping.classify(text.substring(lineStart, lineEnd)).style
+            }
         )
     }
 }

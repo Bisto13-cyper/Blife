@@ -30,10 +30,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -86,6 +89,8 @@ import com.blife_os.bisto.core.SheetType
 import com.blife_os.bisto.data.entity.SheetEntity
 import com.blife_os.bisto.data.entity.SheetRowEntity
 import com.blife_os.bisto.ui.components.BlifeTopBar
+import com.blife_os.bisto.ui.components.SettingsSection
+import com.blife_os.bisto.ui.components.SettingsSwitchRow
 import com.blife_os.bisto.ui.components.rememberImagePicker
 import com.blife_os.bisto.ui.components.UriImage
 
@@ -396,6 +401,13 @@ fun SheetEditorScreen(
                 subtitle = current?.let { typeLabel(it.type) },
                 onBack = onBack,
                 extraActions = {
+                    // One row beside Exit, like the Notes top bar (item 15):
+                    // icon actions only — undo, redo, search, the settings
+                    // gear — and everything else in the overflow. The old
+                    // bar also carried two wide text buttons (Related,
+                    // Settings) after four icon buttons; together they were
+                    // wider than the phone, so the title was crushed and
+                    // the last controls overflowed under/off the bar.
                     IconButton(onClick = { viewModel.undo() }, enabled = canUndo, modifier = Modifier.semantics { contentDescription = undoLabel }) {
                         Text(
                             text = "\u21B6",
@@ -419,36 +431,47 @@ fun SheetEditorScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    IconButton(onClick = {
-                        if (!viewModel.addColumn()) {
-                            scope.launch {
-                                snackbarHost.showSnackbar(
-                                    exportContext.getString(R.string.sheet_max_columns)
-                                )
-                            }
-                        }
-                    }) {
-                        Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.sheet_add_column))
-                    }
-                    // Named, not a bare gear: this is the settings of the sheet he has open, and he
-                    // asked for it to be visible in the sheet itself, not only in the global hub.
-                    androidx.compose.material3.TextButton(onClick = { relatedOpen = true }) {
-                        Text(
-                            text = stringResource(R.string.idea_related),
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                    androidx.compose.material3.TextButton(onClick = { settingsOpen = true }) {
+                    // The settings of the sheet he has open, beside Exit —
+                    // a gear like Notes, named for accessibility.
+                    IconButton(onClick = { settingsOpen = true }) {
                         Icon(
                             Icons.Filled.Settings,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            contentDescription = stringResource(R.string.sheet_settings)
                         )
-                        Spacer(Modifier.size(4.dp))
-                        Text(
-                            text = stringResource(R.string.sheet_settings),
-                            style = MaterialTheme.typography.labelLarge
-                        )
+                    }
+                    Box {
+                        var menu by remember { mutableStateOf(false) }
+                        IconButton(onClick = { menu = true }) {
+                            Icon(
+                                Icons.Filled.MoreVert,
+                                contentDescription = stringResource(R.string.notes_overflow)
+                            )
+                        }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.sheet_add_column)) },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Add, contentDescription = null)
+                                },
+                                onClick = {
+                                    menu = false
+                                    if (!viewModel.addColumn()) {
+                                        scope.launch {
+                                            snackbarHost.showSnackbar(
+                                                exportContext.getString(R.string.sheet_max_columns)
+                                            )
+                                        }
+                                    }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.idea_related)) },
+                                onClick = {
+                                    menu = false
+                                    relatedOpen = true
+                                }
+                            )
+                        }
                     }
                 }
             )
@@ -1749,11 +1772,7 @@ private fun SheetSettingsDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.size(12.dp))
-                Text(
-                    text = stringResource(R.string.sheet_section_appearance),
-                    style = MaterialTheme.typography.titleMedium
-                )
+                SettingsSection(title = stringResource(R.string.sheet_section_appearance)) {
                 Text(
                     text = stringResource(R.string.sheet_theme_title),
                     style = MaterialTheme.typography.labelLarge
@@ -1798,30 +1817,16 @@ private fun SheetSettingsDialog(
                         }
                     }
                 }
-                Spacer(Modifier.size(12.dp))
-                Text(
-                    text = stringResource(R.string.sheet_section_data),
-                    style = MaterialTheme.typography.titleMedium
-                )
+                }
+                SettingsSection(title = stringResource(R.string.sheet_section_data)) {
                 if (sheet.type == SheetType.EXAMES || sheet.type == SheetType.WEIGHTED) {
                     Spacer(Modifier.size(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.sheet_restrict_title),
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Text(
-                                text = stringResource(R.string.sheet_restrict_body),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = sheet.restrictScores,
-                            onCheckedChange = onRestrictScores
-                        )
-                    }
+                    SettingsSwitchRow(
+                        title = stringResource(R.string.sheet_restrict_title),
+                        body = stringResource(R.string.sheet_restrict_body),
+                        checked = sheet.restrictScores,
+                        onCheckedChange = onRestrictScores
+                    )
                     Spacer(Modifier.size(10.dp))
                     Text(
                         text = stringResource(R.string.sheet_band_settings),
@@ -1874,11 +1879,8 @@ private fun SheetSettingsDialog(
                     style = MaterialTheme.typography.titleSmall
                 )
                 TintPicker(tint = sheet.tint, onTint = onTint)
-                Spacer(Modifier.size(12.dp))
-                Text(
-                    text = stringResource(R.string.sheet_section_exchange),
-                    style = MaterialTheme.typography.titleMedium
-                )
+                }
+                SettingsSection(title = stringResource(R.string.sheet_section_exchange)) {
                 Text(
                     text = stringResource(R.string.sheet_export),
                     style = MaterialTheme.typography.titleSmall
@@ -1896,11 +1898,8 @@ private fun SheetSettingsDialog(
                         Text(stringResource(R.string.sheet_export_bcsv))
                     }
                 }
-                Spacer(Modifier.size(12.dp))
-                Text(
-                    text = stringResource(R.string.sheet_section_model),
-                    style = MaterialTheme.typography.titleMedium
-                )
+                }
+                SettingsSection(title = stringResource(R.string.sheet_section_model)) {
                 val sourceModel = savedModels.firstOrNull { it.id == sheet.sourceModelId }
                 if (sourceModel != null) {
                     Text(
@@ -1955,6 +1954,7 @@ private fun SheetSettingsDialog(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
+                }
                 }
                 Spacer(Modifier.size(12.dp))
                 Text(

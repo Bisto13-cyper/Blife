@@ -40,6 +40,11 @@ import com.blife_os.bisto.core.PageSeparator
 import com.blife_os.bisto.core.PaperStyle
 import com.blife_os.bisto.core.SheetTints
 import com.blife_os.bisto.core.TextInk
+import com.blife_os.bisto.ui.components.SettingsDivider
+import com.blife_os.bisto.ui.components.SettingsLabelledContent
+import com.blife_os.bisto.ui.components.SettingsNote
+import com.blife_os.bisto.ui.components.SettingsSection
+import com.blife_os.bisto.ui.components.SettingsSwitchRow
 
 /**
  * Shared rows for the page-settings layers, used by the full-screen Notes settings
@@ -57,15 +62,8 @@ fun CoverIconContent(
     onClearCover: (() -> Unit)?,
     onIconChange: ((String) -> Unit)?
 ) {
-    Text(
-        text = stringResource(R.string.doc_cover),
-        style = MaterialTheme.typography.titleMedium
-    )
-    Text(
-        text = stringResource(R.string.doc_cover_icon_note),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
+    SettingsSection(title = stringResource(R.string.doc_cover)) {
+    SettingsNote(stringResource(R.string.doc_cover_icon_note))
     Spacer(Modifier.size(8.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (coverUri != null) {
@@ -116,6 +114,7 @@ fun CoverIconContent(
             }
         }
     }
+    }
 }
 
 /**
@@ -130,16 +129,8 @@ fun DefaultsLookContent(
     val look = defaults.look
     fun update(block: (PageLook) -> PageLook) = onDefaults { it.copy(look = block(it.look)) }
 
-    Text(
-        text = stringResource(R.string.page_defaults_look),
-        style = MaterialTheme.typography.titleMedium
-    )
-    Text(
-        text = stringResource(R.string.page_settings_defaults_note),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    Spacer(Modifier.size(8.dp))
+    SettingsSection(title = stringResource(R.string.page_defaults_look)) {
+    SettingsNote(stringResource(R.string.page_settings_defaults_note))
 
     LabelledRow(stringResource(R.string.page_paper)) {
         PaperChips(selected = look.paper) { key -> update { it.copy(paper = key) } }
@@ -171,6 +162,7 @@ fun DefaultsLookContent(
             )
         }
     }
+    }
 }
 
 /** Global behaviour: swipe on the page itself, and which way the pages turn. */
@@ -181,27 +173,14 @@ fun SwipeSettingsContent(
     swipeEnabled: Boolean,
     onSwipeEnabled: (Boolean) -> Unit
 ) {
-    Text(
-        text = stringResource(R.string.swipe_title),
-        style = MaterialTheme.typography.titleMedium
+    SettingsSection(title = stringResource(R.string.swipe_title)) {
+    SettingsNote(stringResource(R.string.swipe_body))
+    SettingsSwitchRow(
+        title = stringResource(R.string.swipe_enable),
+        checked = swipeEnabled,
+        onCheckedChange = onSwipeEnabled
     )
-    Text(
-        text = stringResource(R.string.swipe_body),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    Spacer(Modifier.size(6.dp))
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = stringResource(R.string.swipe_enable),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f)
-        )
-        Switch(checked = swipeEnabled, onCheckedChange = onSwipeEnabled)
-    }
+    SettingsDivider()
     LabelledRow(stringResource(R.string.page_nav)) {
         listOf(
             PageNav.HORIZONTAL to R.string.page_nav_horizontal,
@@ -213,6 +192,7 @@ fun SwipeSettingsContent(
                 label = { Text(stringResource(label)) }
             )
         }
+    }
     }
 }
 
@@ -310,8 +290,7 @@ internal fun BackgroundSwatches(selected: String?, onPick: (String?) -> Unit) {
 
 @Composable
 internal fun LabelledRow(title: String, content: @Composable () -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Text(text = title, style = MaterialTheme.typography.labelLarge)
+    SettingsLabelledContent(title = title) {
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),

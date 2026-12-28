@@ -38,6 +38,10 @@ import com.blife_os.bisto.core.ThemeResolution
 import com.blife_os.bisto.core.ThemeSchedule
 import com.blife_os.bisto.core.ThemeSlot
 import com.blife_os.bisto.data.prefs.Preferences
+import com.blife_os.bisto.ui.components.SettingsDivider
+import com.blife_os.bisto.ui.components.SettingsLabelledContent
+import com.blife_os.bisto.ui.components.SettingsSection
+import com.blife_os.bisto.ui.components.SettingsSwitchRow
 import com.blife_os.bisto.ui.theme.BlifePalette
 
 private fun formatMinute(minute: Int): String {
@@ -79,31 +83,14 @@ fun ThemeSettingsSection(
     val slots = ThemeSchedule.sorted(settings.slots)
     val issues = ThemeSchedule.issues(settings.slots)
 
-    Text(
-        text = stringResource(R.string.settings_themes_section).uppercase(),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 22.dp, bottom = 6.dp)
+    SettingsSection(title = stringResource(R.string.settings_themes_section)) {
+    SettingsSwitchRow(
+        title = stringResource(R.string.theme_schedule_switch),
+        body = stringResource(R.string.theme_schedule_body),
+        checked = settings.scheduleEnabled,
+        onCheckedChange = { on -> onUpdate { it.copy(scheduleEnabled = on) } }
     )
-
-    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(stringResource(R.string.theme_schedule_switch), style = MaterialTheme.typography.titleMedium)
-            Text(
-                stringResource(R.string.theme_schedule_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Switch(
-            checked = settings.scheduleEnabled,
-            onCheckedChange = { on -> onUpdate { it.copy(scheduleEnabled = on) } },
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                checkedTrackColor = MaterialTheme.colorScheme.primary
-            )
-        )
-    }
+    SettingsDivider()
 
     if (settings.scheduleEnabled) {
         slots.forEach { slot ->
@@ -171,31 +158,16 @@ fun ThemeSettingsSection(
         ) { Text(stringResource(R.string.theme_add_slot)) }
 
         // My idea, not his: boundaries that follow sunrise and sunset instead of the clock.
-        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(stringResource(R.string.theme_follow_sun), style = MaterialTheme.typography.titleMedium)
-                Text(
-                    stringResource(R.string.theme_follow_sun_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(
-                checked = settings.followSun,
-                onCheckedChange = { on -> onUpdate { it.copy(followSun = on) } },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                    checkedTrackColor = MaterialTheme.colorScheme.primary
-                )
-            )
-        }
-    } else {
-        Text(
-            text = stringResource(R.string.theme_pinned_title),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 6.dp)
+        SettingsDivider()
+        SettingsSwitchRow(
+            title = stringResource(R.string.theme_follow_sun),
+            body = stringResource(R.string.theme_follow_sun_body),
+            checked = settings.followSun,
+            onCheckedChange = { on -> onUpdate { it.copy(followSun = on) } }
         )
+    } else {
+        SettingsLabelledContent(title = stringResource(R.string.theme_pinned_title)) {
+        Column {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
             ThemeMode.entries.forEach { mode ->
                 ChoiceChip(
@@ -222,27 +194,18 @@ fun ThemeSettingsSection(
                 )
             }
         }
+        }
+        }
     }
 
+    SettingsDivider()
     // My idea: a night slot can dim rather than recolour.
-    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(stringResource(R.string.theme_dim_night), style = MaterialTheme.typography.titleMedium)
-            Text(
-                stringResource(R.string.theme_dim_night_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Switch(
-            checked = settings.nightDim,
-            onCheckedChange = { on -> onUpdate { it.copy(nightDim = on) } },
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                checkedTrackColor = MaterialTheme.colorScheme.primary
-            )
-        )
-    }
+    SettingsSwitchRow(
+        title = stringResource(R.string.theme_dim_night),
+        body = stringResource(R.string.theme_dim_night_body),
+        checked = settings.nightDim,
+        onCheckedChange = { on -> onUpdate { it.copy(nightDim = on) } }
+    )
 
     if (previewing != null) {
         Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -257,6 +220,8 @@ fun ThemeSettingsSection(
             )
             TextButton(onClick = onClearPreview) { Text(stringResource(R.string.theme_back_to_schedule)) }
         }
+    }
+
     }
 
     editing?.let { slot ->

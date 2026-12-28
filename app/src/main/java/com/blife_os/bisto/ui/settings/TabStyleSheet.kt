@@ -25,6 +25,9 @@ import com.blife_os.bisto.R
 import com.blife_os.bisto.core.EditorAction
 import com.blife_os.bisto.core.EditorToolbarModel
 import com.blife_os.bisto.data.prefs.Preferences
+import com.blife_os.bisto.ui.components.SettingsDivider
+import com.blife_os.bisto.ui.components.SettingsNote
+import com.blife_os.bisto.ui.components.SettingsSection
 
 /**
  * What the gear inside the Notes or Ideas tab opens: that tab's own text colour, page colour,
@@ -75,18 +78,9 @@ fun TabStyleSheetContent(
                 )
             }
         }
-        Spacer(Modifier.size(10.dp))
-        Text(
-            text = stringResource(R.string.tab_bar_title),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(
-            text = stringResource(R.string.tab_bar_body),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 8.dp)
-        )
+        SettingsSection(title = stringResource(R.string.tab_bar_title)) {
+        SettingsNote(stringResource(R.string.tab_bar_body))
+        Spacer(Modifier.size(8.dp))
         // Only editing tools are configurable for the bottom toolbar; page navigation and
         // the settings gear are fixed top-bar controls.
         EditorAction.values()
@@ -123,6 +117,7 @@ fun TabStyleSheetContent(
                 }
                 Checkbox(checked = on, onCheckedChange = { if (!locked) onToggleAction(action) })
             }
+        }
         }
     }
 }

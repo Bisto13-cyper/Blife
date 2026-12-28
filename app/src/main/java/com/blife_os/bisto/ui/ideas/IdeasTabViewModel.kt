@@ -3,7 +3,9 @@ package com.blife_os.bisto.ui.ideas
 import android.app.Application
 import androidx.lifecycle.viewModelScope
 import com.blife_os.bisto.core.EditorAction
+import com.blife_os.bisto.core.IdeaInterfaces
 import com.blife_os.bisto.core.IdeaWorkflows
+import com.blife_os.bisto.core.model.IdeaKind
 import com.blife_os.bisto.core.RelatedItemsSource
 import com.blife_os.bisto.core.model.IdeaStatus
 import com.blife_os.bisto.core.model.Priority
@@ -100,18 +102,14 @@ class IdeasTabViewModel(application: Application) :
     }
 
     /**
-     * A to-do list idea: a full idea whose first page is seeded with empty checklist
-     * blocks, ready to type into and tick off. Each "- [ ] " line is separated by a
-     * blank line, so [com.blife_os.bisto.core.BlockSplit] cuts it into its own CHECK
-     * block; the trailing space keeps the line a checklist line once words follow it.
-     * Seeding goes through the block repository's page import, so blocks, page text and
-     * the derived idea body are written in one transaction like any other document.
+     * A to-do idea (kind TODO since Round 15): it opens in the dedicated task
+     * interface with an empty list and the add field ready. Tasks are stored
+     * as checklist lines on its page, exactly where the old seeded full-idea
+     * to-do lists kept them, so backup/export/convert see the same data.
      */
     fun createTodo(groupId: Long = 0L, onCreated: (Long) -> Unit) {
         viewModelScope.launch {
-            val id = ideaRepo.createFull(groupId = groupId)
-            blockRepo.importPages(ownerKind, id, listOf(TODO_SEED))
-            onCreated(id)
+            onCreated(ideaRepo.createTodo(groupId = groupId))
         }
     }
 
@@ -125,13 +123,26 @@ class IdeasTabViewModel(application: Application) :
         }
     }
 
-    /** Promote a one-line idea in place, then open it: same id, same everything. */
-    fun promote(ideaId: Long, onPromoted: (Long) -> Unit) {
+    /**
+     * Promote a one-line/to-do idea to a full idea in place: same id, same
+     * everything. The override marker stops a legacy checklist-only body
+     * from being guessed back into the to-do face (see IdeaInterfaces).
+     */
+    fun promote(ideaId: Long, onPromoted: (Long) -> Unit = {}) {
+        _editing.value?.takeIf { it.id == ideaId }?.let {
+            prefs.setIdeaFullOverride(it.stableId, true)
+            _editing.value = it.copy(kind = IdeaKind.FULL, updatedAt = System.currentTimeMillis())
+        }
         viewModelScope.launch {
+            val idea = db.ideaDao().byId(ideaId)
+            if (idea != null) prefs.setIdeaFullOverride(idea.stableId, true)
             ideaRepo.promote(ideaId)
             onPromoted(ideaId)
         }
     }
+
+    /** Stable ids of legacy to-do ideas the owner promoted to full ideas. */
+    val fullOverrides: StateFlow<Set<String>> = prefs.ideaFullOverrides
 
     fun setStatus(ideaId: Long, status: IdeaStatus) {
         _editing.value?.takeIf { it.id == ideaId }?.let {
@@ -139,16 +150,6 @@ class IdeasTabViewModel(application: Application) :
         }
         viewModelScope.launch {
             applyReminder(ideaId, ideaRepo.setStatus(ideaId, status))
-        }
-    }
-
-    fun cycleStatus(ideaId: Long) {
-        viewModelScope.launch {
-            val decision = ideaRepo.cycleStatus(ideaId)
-            applyReminder(ideaId, decision)
-            _editing.value?.takeIf { it.id == ideaId }?.let {
-                _editing.value = db.ideaDao().byId(ideaId)
-            }
         }
     }
 
@@ -200,11 +201,121 @@ class IdeasTabViewModel(application: Application) :
         }
     }
 
+    /**
+     * Loads the idea row only. Which face it opens with (one-line, to-do or
+     * full page) is decided from the row; the document pages load only for
+     * the full face, so opening a one-line idea never materialises pages.
+     */
     fun load(ideaId: Long) {
         if (loadedId == ideaId && _editing.value?.id == ideaId) { reopenDocument(); return }
         loadedId = ideaId
+        _todoPages.value = emptyList()
+        todoLoadedId = 0L
         viewModelScope.launch { _editing.value = db.ideaDao().byId(ideaId) }
+    }
+
+    private var documentLoadedId: Long = 0L
+
+    /** The full face: load pages/blocks through the shared document engine. */
+    fun openFullDocument(ideaId: Long) {
+        if (documentLoadedId == ideaId) { reopenDocument(); return }
+        documentLoadedId = ideaId
         loadDocument(ideaId)
+    }
+
+    // ---------- one-line face ----------
+
+    /** Saves the compact entry: first line is the title, any rest is the body. */
+    fun saveOneLine(text: String) {
+        val idea = _editing.value ?: return
+        val (title, body) = IdeaInterfaces.splitOneLine(text)
+        if (title.isEmpty()) return
+        _editing.value = idea.copy(
+            title = title, notes = body, updatedAt = System.currentTimeMillis()
+        )
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            db.ideaDao().setTitle(idea.id, title, now)
+            // A one-line idea that somehow has pages keeps them in step, so a
+            // later promotion cannot resurrect the old body over this edit.
+            if (blockRepo.pagesFor(ownerKind, idea.id).isEmpty()) {
+                db.ideaDao().setBody(idea.id, body, now)
+            } else {
+                blockRepo.replaceBody(ownerKind, idea.id, body)
+            }
+        }
+    }
+
+    // ---------- to-do face ----------
+
+    /** Page texts of the open to-do idea; rows derive from these in the UI. */
+    private val _todoPages = MutableStateFlow<List<Pair<Long, String>>>(emptyList())
+    val todoPages: StateFlow<List<Pair<Long, String>>> = _todoPages.asStateFlow()
+    private var todoLoadedId: Long = 0L
+
+    fun loadTodo(ideaId: Long) {
+        if (todoLoadedId == ideaId) return
+        todoLoadedId = ideaId
+        viewModelScope.launch {
+            val idea = db.ideaDao().byId(ideaId)
+            val pages = blockRepo.ensureDocument(ownerKind, ideaId, idea?.notes.orEmpty())
+            _todoPages.value = pages.map { it.id to it.text }
+        }
+    }
+
+    /** First edit in the to-do face makes a legacy list's kind explicit. */
+    private fun markTodoKind() {
+        val idea = _editing.value ?: return
+        if (idea.kind == IdeaKind.TODO) return
+        prefs.setIdeaFullOverride(idea.stableId, false)
+        _editing.value = idea.copy(kind = IdeaKind.TODO, updatedAt = System.currentTimeMillis())
+        viewModelScope.launch { ideaRepo.setKind(idea.id, IdeaKind.TODO) }
+    }
+
+    private fun rewriteTodoPage(pageId: Long, newText: String) {
+        _todoPages.value = _todoPages.value.map {
+            if (it.first == pageId) pageId to newText else it
+        }
+        markTodoKind()
+        runSave { blockRepo.rewrite(pageId, newText) }
+    }
+
+    fun toggleTodo(pageId: Long, lineIndex: Int) {
+        val text = _todoPages.value.firstOrNull { it.first == pageId }?.second ?: return
+        rewriteTodoPage(pageId, IdeaInterfaces.toggleTask(text, lineIndex))
+    }
+
+    fun setTodoText(pageId: Long, lineIndex: Int, text: String) {
+        val page = _todoPages.value.firstOrNull { it.first == pageId }?.second ?: return
+        rewriteTodoPage(pageId, IdeaInterfaces.setTaskText(page, lineIndex, text))
+    }
+
+    fun removeTodo(pageId: Long, lineIndex: Int) {
+        val page = _todoPages.value.firstOrNull { it.first == pageId }?.second ?: return
+        rewriteTodoPage(pageId, IdeaInterfaces.removeTask(page, lineIndex))
+    }
+
+    fun clearCompletedTodo() {
+        _todoPages.value.forEach { (pageId, text) ->
+            val next = IdeaInterfaces.clearCompleted(text)
+            if (next != text) rewriteTodoPage(pageId, next)
+        }
+    }
+
+    /** Adds a task to the last page (or the first, materialised, page). */
+    fun addTodo(text: String) {
+        if (text.isBlank()) return
+        val idea = _editing.value ?: return
+        val last = _todoPages.value.lastOrNull()
+        if (last == null) {
+            viewModelScope.launch {
+                val pages = blockRepo.ensureDocument(ownerKind, idea.id, idea.notes)
+                _todoPages.value = pages.map { it.id to it.text }
+                addTodo(text)
+            }
+            return
+        }
+        rewriteTodoPage(last.first, IdeaInterfaces.appendTask(last.second, text))
     }
 
     fun setTitle(title: String) {
@@ -239,12 +350,10 @@ class IdeasTabViewModel(application: Application) :
             deleteImageFiles(orphaned)
             _editing.value = null
             loadedId = 0L
+            documentLoadedId = 0L
+            todoLoadedId = 0L
             onDone()
         }
     }
 
-    companion object {
-        /** Three empty checklist blocks: type in one, tick it, move to the next. */
-        const val TODO_SEED: String = "- [ ] \n\n- [ ] \n\n- [ ] "
-    }
 }

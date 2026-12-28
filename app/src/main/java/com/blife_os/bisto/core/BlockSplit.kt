@@ -34,6 +34,12 @@ object BlockSplit {
             trimmed.startsWith("•") || trimmed.startsWith("°") || trimmed.startsWith("٭") ||
             trimmed.startsWith("▪") || trimmed.startsWith("◦")) return Kind.LIST
         if (trimmed.matches(Regex("^\\d{1,3}\\. .*"))) return Kind.LIST
+        // Ordered letter lists (a. A. أ. I.) are lists in storage too, so their
+        // style survives a rewrite exactly as written.
+        val ordered = Regex("^([^\\s.]{1,10})[.)] .*").find(trimmed)
+        if (ordered != null && ListFormat.orderedStyleOf(ordered.groupValues[1]) != null) {
+            return Kind.LIST
+        }
         if (trimmed.startsWith("![")) return Kind.IMAGE
         if (trimmed.length >= 3 && trimmed.all { it == '\u2500' || it == '-' }) return Kind.DIVIDER
         return Kind.TEXT

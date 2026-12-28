@@ -16,7 +16,13 @@ enum class ListStyle {
     /** 1. 2. 3. - the first number is the writer's choice, so a list can start at 3. */
     NUMBER,
     /** I. II. III. - Roman numerals, up to the thousands. */
-    ROMAN
+    ROMAN,
+    /** a. b. c. ... z. aa. ab. - lower-case letters, spreadsheet-style past z. */
+    LOWER_ALPHA,
+    /** A. B. C. ... Z. AA. AB. */
+    UPPER_ALPHA,
+    /** أ. ب. ج. ... in the Arabic alphabet order, doubling past the last letter. */
+    ARABIC_ALPHA
 }
 
 data class TextEdit(val text: String, val selectionStart: Int, val selectionEnd: Int)
@@ -31,7 +37,10 @@ object ListFormat {
 
     private const val DIVIDER_WIDTH = 26
 
-    private val bulletGlyphs = listOf('•', '°', '٭')
+    private val bulletGlyphs = listOf('•', '°', '٭', '▪', '◦')
+
+    /** The Arabic alphabet in its usual order, for أ. ب. ج. lists. */
+    const val ARABIC_ALPHABET = "أبجدهوزحطيكلمنسعفصقرشتثخذضظغ"
 
     /** A checklist line: indent, then "- [ ]"/"- [x]" and whatever words follow (maybe none). */
     private val checkLine = Regex("^(\\s*)- \\[[ xX]](?: (.*))?$")
@@ -39,8 +48,12 @@ object ListFormat {
     /** A dash-bullet line: indent, then "- " and whatever words follow (maybe none). */
     private val dashLine = Regex("^(\\s*)- (.*)$")
 
-    private val markerLine = Regex("^([•°٭]|\\d{1,3}\\.|[IVXLCDM]{1,10}\\.)\\s*$")
-    private val existingMarker = Regex("^\\s*(?:[•°٭▪◦]|\\d{1,4}[.)]|[IVXLCDM]{1,12}[.)])\\s+")
+    private val markerLine = Regex(
+        "^\\s*([•°٭▪◦]|\\d{1,3}\\.|[IVXLCDM]{1,10}\\.|[a-z]{1,3}\\.|[A-Z]{1,3}\\.|[$ARABIC_ALPHABET]{1,3}\\.)\\s*$"
+    )
+    private val existingMarker = Regex(
+        "^\\s*(?:[•°٭▪◦]|\\d{1,4}[.)]|[IVXLCDM]{1,12}[.)]|[a-z]{1,3}[.)]|[A-Z]{1,3}[.)]|[$ARABIC_ALPHABET]{1,3}[.)])\\s+"
+    )
 
     /** Roman numeral for 1..3999; anything else falls back to the decimal number. */
     fun roman(value: Int): String {
@@ -78,6 +91,71 @@ object ListFormat {
         return total
     }
 
+    /**
+     * The label for [value] (1-based) in an alphabetic style: a..z then aa, ab (bijective
+     * base-26, so there is no zero digit and z is followed by aa, never ba). The Arabic
+     * style counts the same way over its 28 letters. Non-alphabetic styles return the
+     * decimal number, so callers can ask any style for its label.
+     */
+    fun alphaLabel(style: ListStyle, value: Int): String {
+        val alphabet = when (style) {
+            ListStyle.LOWER_ALPHA -> "abcdefghijklmnopqrstuvwxyz"
+            ListStyle.UPPER_ALPHA -> "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            ListStyle.ARABIC_ALPHA -> ARABIC_ALPHABET
+            else -> return value.toString()
+        }
+        if (value <= 0) return value.toString()
+        val out = StringBuilder()
+        var rest = value
+        while (rest > 0) {
+            rest -= 1
+            out.append(alphabet[rest % alphabet.length])
+            rest /= alphabet.length
+        }
+        return out.reverse().toString()
+    }
+
+    /** The 1-based value of an alphabetic label in [style], or null when it is not one. */
+    fun alphaValue(style: ListStyle, label: String): Int? {
+        val alphabet = when (style) {
+            ListStyle.LOWER_ALPHA -> "abcdefghijklmnopqrstuvwxyz"
+            ListStyle.UPPER_ALPHA -> "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            ListStyle.ARABIC_ALPHA -> ARABIC_ALPHABET
+            else -> return null
+        }
+        if (label.isEmpty() || label.any { it !in alphabet }) return null
+        var value = 0
+        for (ch in label) value = value * alphabet.length + alphabet.indexOf(ch) + 1
+        return value
+    }
+
+    /**
+     * Which ordered style a marker token (without its dot) belongs to, and its value.
+     * Upper-case Roman wins over upper-case alpha for tokens made only of Roman letters
+     * (I. V. X. stay Roman, as they always have); A. B. E. and friends are alpha.
+     */
+    fun orderedStyleOf(token: String): Pair<ListStyle, Int>? {
+        token.toIntOrNull()?.let { return ListStyle.NUMBER to it }
+        if (token.isNotEmpty() && token.all { it in "IVXLCDM" }) {
+            romanValue(token)?.let { return ListStyle.ROMAN to it }
+        }
+        alphaValue(ListStyle.LOWER_ALPHA, token)?.let { return ListStyle.LOWER_ALPHA to it }
+        alphaValue(ListStyle.UPPER_ALPHA, token)?.let { return ListStyle.UPPER_ALPHA to it }
+        alphaValue(ListStyle.ARABIC_ALPHA, token)?.let { return ListStyle.ARABIC_ALPHA to it }
+        return null
+    }
+
+    /** The bare label (no dot, no gap) of the [value]th item in [style]. */
+    fun label(style: ListStyle, value: Int): String = when (style) {
+        ListStyle.NUMBER -> value.toString()
+        ListStyle.ROMAN -> roman(value)
+        ListStyle.LOWER_ALPHA, ListStyle.UPPER_ALPHA, ListStyle.ARABIC_ALPHA ->
+            alphaLabel(style, value)
+        ListStyle.DOT -> "•"
+        ListStyle.RING -> "°"
+        ListStyle.STAR -> "٭"
+    }
+
     /** The marker text for the [index]th line of a list that starts at [startNumber]. */
     fun marker(style: ListStyle, index: Int, startNumber: Int = 1): String {
         val number = startNumber + index
@@ -87,6 +165,8 @@ object ListFormat {
             ListStyle.STAR -> "٭$GAP"
             ListStyle.NUMBER -> "$number.$GAP"
             ListStyle.ROMAN -> "${roman(number)}.$GAP"
+            ListStyle.LOWER_ALPHA, ListStyle.UPPER_ALPHA, ListStyle.ARABIC_ALPHA ->
+                "${alphaLabel(style, number)}.$GAP"
         }
     }
 
@@ -130,8 +210,13 @@ object ListFormat {
         val block = text.substring(blockStart, blockEnd)
         val lines = block.split("\n")
         val rebuilt = lines.mapIndexed { index, line ->
-            val body = stripMarker(line)
-            if (body.isBlank()) body else marker(style, index, startNumber) + body
+            // Keep the line's own indent: applying a style to a nested list must not
+            // flatten it to the margin. stripMarker eats the indent with the marker,
+            // so read it back off the line first.
+            val indent = line.takeWhile { it == ' ' || it == '\t' }
+            val stripped = stripMarker(line)
+            val body = if (stripped == line) line.removePrefix(indent) else stripped
+            if (body.isBlank()) body else indent + marker(style, index, startNumber) + body
         }.joinToString("\n")
         val next = text.substring(0, blockStart) + rebuilt + text.substring(blockEnd)
         return TextEdit(next, blockStart, blockStart + rebuilt.length)
@@ -197,13 +282,14 @@ object ListFormat {
         }
 
         val prefix = markerMatch.value
-        val nextPrefix = when {
-            prefix.trimEnd().endsWith(".") && prefix.trimEnd().dropLast(1).toIntOrNull() != null ->
-                "${prefix.trimEnd().dropLast(1).toInt() + 1}.$GAP"
-            prefix.trimEnd().endsWith(".") && romanValue(prefix.trimEnd().dropLast(1)) != null ->
-                "${roman(romanValue(prefix.trimEnd().dropLast(1))!! + 1)}.$GAP"
-            else -> prefix
-        }
+        val trimmedPrefix = prefix.trim()
+        val ordered = if (trimmedPrefix.endsWith(".") || trimmedPrefix.endsWith(")")) {
+            orderedStyleOf(trimmedPrefix.dropLast(1))
+        } else null
+        val indent = prefix.takeWhile { it == ' ' || it == '\t' }
+        val nextPrefix = if (ordered != null) {
+            indent + label(ordered.first, ordered.second + 1) + "." + GAP
+        } else prefix
         val insertion = nextPrefix
         val newText = text.substring(0, caret) + insertion + text.substring(caret)
         val newCaret = caret + insertion.length
@@ -212,7 +298,9 @@ object ListFormat {
         return renumber(newText, newCaret) ?: TextEdit(newText, newCaret, newCaret)
     }
 
-    private data class MarkerInfo(val roman: Boolean, val value: Int, val length: Int)
+    private data class MarkerInfo(val style: ListStyle, val value: Int, val length: Int) {
+        val roman: Boolean get() = style == ListStyle.ROMAN
+    }
 
     private fun markerAt(line: String): MarkerInfo? {
         val match = existingMarker.find(line) ?: return null
@@ -221,10 +309,8 @@ object ListFormat {
         val last = token.last()
         if (last != '.' && last != ')') return null
         val core = token.dropLast(1)
-        val decimal = core.toIntOrNull()
-        if (decimal != null) return MarkerInfo(false, decimal, match.value.length)
-        val roman = romanValue(core) ?: return null
-        return MarkerInfo(true, roman, match.value.length)
+        val ordered = orderedStyleOf(core) ?: return null
+        return MarkerInfo(ordered.first, ordered.second, match.value.length)
     }
 
     /**
@@ -250,13 +336,13 @@ object ListFormat {
         var top = caretLine
         while (top > 0) {
             val previous = markerAt(text.substring(starts[top - 1], ends[top - 1])) ?: break
-            if (previous.roman != marker.roman) break
+            if (previous.style != marker.style) break
             top -= 1
         }
         var bottom = caretLine
         while (bottom < starts.size - 1) {
             val next = markerAt(text.substring(starts[bottom + 1], ends[bottom + 1])) ?: break
-            if (next.roman != marker.roman) break
+            if (next.style != marker.style) break
             bottom += 1
         }
         if (top == bottom) return null
@@ -274,7 +360,8 @@ object ListFormat {
             }
             val old = markerAt(body) ?: continue
             val number = startNumber + (line - top)
-            val written = if (old.roman) "${roman(number)}.$GAP" else "$number.$GAP"
+            val indent = body.takeWhile { it == ' ' || it == '\t' }
+            val written = indent + label(old.style, number) + "." + GAP
             builder.append(written).append(body.substring(old.length))
             if (line == caretLine) {
                 val offsetInLine = caretAt - starts[line]
@@ -302,20 +389,20 @@ object ListFormat {
         // A marker typed with nothing after it becomes a list item with the gap already there.
         val bare = markerLine.find(line.trim())
         if (bare != null && caret >= end) {
-            val canonical = when {
-                bare.value.startsWith(".") -> bare.value + GAP
-                bare.value.first() in bulletGlyphs -> bare.value + GAP
-                bare.value.dropLast(1).toIntOrNull() != null -> bare.value + GAP
-                else -> bare.value + GAP
-            }
+            // Keep the indent: a nested item typed behind spaces stays nested.
+            val indent = line.takeWhile { it == ' ' || it == '\t' }
+            val canonical = indent + bare.value.trim() + GAP
             val newText = text.substring(0, start) + canonical + text.substring(end)
             return TextEdit(newText, start + canonical.length, start + canonical.length)
         }
 
         // A space typed right after a finished marker must not add a third gap.
-        val extraGap = Regex("^([•°٭]|\\d{1,3}\\.|[IVXLCDM]{1,10}\\.)\\s{3,}$")
+        val extraGap = Regex(
+            "^\\s*([•°٭▪◦]|\\d{1,3}\\.|[IVXLCDM]{1,10}\\.|[a-z]{1,3}\\.|[A-Z]{1,3}\\.|[$ARABIC_ALPHABET]{1,3}\\.)\\s{3,}$"
+        )
         if (extraGap.matches(line) && caret >= end) {
-            val canonical = line.trim() + GAP
+            val indent = line.takeWhile { it == ' ' || it == '\t' }
+            val canonical = indent + line.trim() + GAP
             val newText = text.substring(0, start) + canonical + text.substring(end)
             return TextEdit(newText, start + canonical.length, start + canonical.length)
         }

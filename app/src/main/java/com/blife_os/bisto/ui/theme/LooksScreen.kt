@@ -47,6 +47,8 @@ import com.blife_os.bisto.R
 import com.blife_os.bisto.core.Look
 import com.blife_os.bisto.core.Looks
 import com.blife_os.bisto.ui.components.BlifeTopBar
+import com.blife_os.bisto.ui.components.SettingsDivider
+import com.blife_os.bisto.ui.components.SettingsSection
 import com.blife_os.bisto.ui.settings.SettingsViewModel
 
 /**
@@ -98,31 +100,20 @@ fun LooksScreen(
                 ) { Text(stringResource(R.string.looks_make_new)) }
             }
             item {
-                Text(
-                    text = stringResource(R.string.looks_saved).uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp)
-                )
-            }
-            items(Looks.presets + saved, key = { it.name }) { entry ->
+                SettingsSection(title = stringResource(R.string.looks_saved)) {
+                (Looks.presets + saved).forEach { entry ->
                 LookListRow(
                     look = entry,
                     current = entry.name == look.name,
                     onOpen = { draft = entry },
                     onDelete = if (Looks.presets.any { it.name == entry.name }) null else ({ viewModel.deleteLook(entry.name) })
                 )
-            }
-
-            item {
-                Text(
-                    text = stringResource(R.string.looks_edit).uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 10.dp)
-                )
+                }
+                }
             }
             item {
+                SettingsSection(title = stringResource(R.string.looks_edit)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = draft.name,
@@ -137,41 +128,32 @@ fun LooksScreen(
                         )
                     }
                 }
-            }
-            item {
                 LookColourRow(
                     label = stringResource(R.string.appearance_ground),
                     hex = draft.background,
                     onHex = { draft = draft.copy(background = it) },
                     onRecent = { openRecentFor = "background" }
                 )
-            }
-            item {
                 LookColourRow(
                     label = stringResource(R.string.appearance_cards),
                     hex = draft.surface,
                     onHex = { draft = draft.copy(surface = it) },
                     onRecent = { openRecentFor = "surface" }
                 )
-            }
-            item {
                 LookColourRow(
                     label = stringResource(R.string.appearance_accent),
                     hex = draft.accent,
                     onHex = { draft = draft.copy(accent = it) },
                     onRecent = { openRecentFor = "accent" }
                 )
-            }
-            item {
                 LookColourRow(
                     label = stringResource(R.string.appearance_text),
                     hex = draft.ink,
                     onHex = { draft = draft.copy(ink = it) },
                     onRecent = { openRecentFor = "ink" }
                 )
-            }
             if (!Looks.readable(draft)) {
-                item {
+                run {
                     Text(
                         text = stringResource(R.string.appearance_ink_fixed),
                         style = MaterialTheme.typography.labelSmall,
@@ -179,7 +161,6 @@ fun LooksScreen(
                     )
                 }
             }
-            item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
@@ -198,6 +179,8 @@ fun LooksScreen(
                         },
                         modifier = Modifier.weight(1f)
                     ) { Text(stringResource(R.string.looks_apply)) }
+                }
+                }
                 }
             }
             item { Spacer(Modifier.height(28.dp)) }

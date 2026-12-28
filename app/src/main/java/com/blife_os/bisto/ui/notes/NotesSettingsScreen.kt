@@ -63,6 +63,12 @@ import com.blife_os.bisto.core.PageField
 import com.blife_os.bisto.core.PageLook
 import com.blife_os.bisto.core.PageOverrides
 import com.blife_os.bisto.core.PageSeparator
+import com.blife_os.bisto.ui.components.SettingsActionRow
+import com.blife_os.bisto.ui.components.SettingsDivider
+import com.blife_os.bisto.ui.components.SettingsLabelledContent
+import com.blife_os.bisto.ui.components.SettingsNote
+import com.blife_os.bisto.ui.components.SettingsSection
+import com.blife_os.bisto.ui.components.SettingsSwitchRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -166,30 +172,27 @@ fun NotesSettingsScreen(
                 .padding(horizontal = 18.dp)
                 .padding(bottom = 32.dp)
         ) {
-            Text(
-                text = stringResource(R.string.notes_settings_shared_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 10.dp)
-            )
+            SettingsNote(stringResource(R.string.notes_settings_shared_note))
 
             // ---------- General (Notes-wide) ----------
-            Category(R.string.notes_cat_general, R.string.notes_scope_wide)
-            SwitchRow(
+            SettingsSection(stringResource(R.string.notes_cat_general), stringResource(R.string.notes_scope_wide)) {
+            SettingsSwitchRow(
                 title = stringResource(R.string.notes_animations),
                 body = stringResource(R.string.notes_animations_body),
                 checked = animationsEnabled,
                 onCheckedChange = onAnimationsEnabled
             )
-            SwitchRow(
+            SettingsSwitchRow(
                 title = stringResource(R.string.history_enabled),
                 body = stringResource(R.string.history_enabled_sub),
                 checked = historyEnabled,
                 onCheckedChange = onHistoryEnabled
             )
 
+            }
+
             // ---------- Page Appearance (Page Settings: this page only) ----------
-            Category(R.string.notes_cat_page_appearance, R.string.notes_scope_page)
+            SettingsSection(stringResource(R.string.notes_cat_page_appearance), stringResource(R.string.notes_scope_page)) {
             Text(
                 text = stringResource(R.string.page_settings_inherit_note),
                 style = MaterialTheme.typography.bodySmall,
@@ -266,8 +269,10 @@ fun NotesSettingsScreen(
                 )
             }
 
+            }
+
             // ---------- Typography ----------
-            Category(R.string.notes_cat_typography, R.string.notes_scope_page)
+            SettingsSection(stringResource(R.string.notes_cat_typography), stringResource(R.string.notes_scope_page)) {
             SettingRow(
                 title = stringResource(R.string.page_font_size),
                 inherited = PageField.SIZE !in overridden,
@@ -300,8 +305,10 @@ fun NotesSettingsScreen(
                 }
             }
 
+            }
+
             // ---------- Layout / Interaction (Notes-wide) ----------
-            Category(R.string.notes_cat_layout, R.string.notes_scope_wide)
+            SettingsSection(stringResource(R.string.notes_cat_layout), stringResource(R.string.notes_scope_wide)) {
             SwipeSettingsContent(
                 defaults = defaults,
                 onDefaults = onDefaults,
@@ -331,8 +338,10 @@ fun NotesSettingsScreen(
                 }
             }
 
+            }
+
             // ---------- Toolbar (Notes-wide) ----------
-            Category(R.string.notes_cat_toolbar, R.string.notes_scope_wide)
+            SettingsSection(stringResource(R.string.notes_cat_toolbar), stringResource(R.string.notes_scope_wide)) {
             LabelledRow(stringResource(R.string.notes_toolbar_density)) {
                 FilterChip(
                     selected = toolbarCompact,
@@ -434,8 +443,10 @@ fun NotesSettingsScreen(
                 }
             }
 
+            }
+
             // ---------- Default Page Settings ----------
-            Category(R.string.notes_cat_default_page, R.string.notes_scope_default)
+            SettingsSection(stringResource(R.string.notes_cat_default_page), stringResource(R.string.notes_scope_default)) {
             Text(
                 text = stringResource(R.string.page_settings_defaults_note),
                 style = MaterialTheme.typography.bodySmall,
@@ -448,16 +459,18 @@ fun NotesSettingsScreen(
                 }
             }
 
-            // ---------- Import / Export ----------
-            Category(R.string.notes_cat_import_export, R.string.notes_scope_document)
-            if (showMarkdown) {
-                ActionRow(R.string.notes_export_page_md, onExportPageMarkdown)
-                ActionRow(R.string.notes_export_doc_md, onExportDocumentMarkdown)
-                ActionRow(R.string.import_md_file, onImportMarkdownFile)
-                ActionRow(R.string.import_md_folder, onImportMarkdownFolder)
             }
-            ActionRow(R.string.notes_export_page_pdf, onExportPagePdf)
-            ActionRow(R.string.notes_export_doc_pdf, onExportDocumentPdf)
+
+            // ---------- Import / Export ----------
+            SettingsSection(stringResource(R.string.notes_cat_import_export), stringResource(R.string.notes_scope_document)) {
+            if (showMarkdown) {
+                SettingsActionRow(title = stringResource(R.string.notes_export_page_md), onClick = onExportPageMarkdown)
+                SettingsActionRow(title = stringResource(R.string.notes_export_doc_md), onClick = onExportDocumentMarkdown)
+                SettingsActionRow(title = stringResource(R.string.import_md_file), onClick = onImportMarkdownFile)
+                SettingsActionRow(title = stringResource(R.string.import_md_folder), onClick = onImportMarkdownFolder)
+            }
+            SettingsActionRow(title = stringResource(R.string.notes_export_page_pdf), onClick = onExportPagePdf)
+            SettingsActionRow(title = stringResource(R.string.notes_export_doc_pdf), onClick = onExportDocumentPdf)
             Text(
                 text = stringResource(R.string.notes_import_export_limits),
                 style = MaterialTheme.typography.bodySmall,
@@ -465,66 +478,20 @@ fun NotesSettingsScreen(
                 modifier = Modifier.padding(top = 6.dp)
             )
 
+            }
+
             // ---------- Storage / Media ----------
-            Category(R.string.notes_cat_storage, R.string.notes_scope_wide)
+            SettingsSection(stringResource(R.string.notes_cat_storage), stringResource(R.string.notes_scope_wide)) {
             StorageSection(
                 documentPageCount = documentPageCount,
                 documentTextBytes = documentTextBytes,
                 onMessage = onMessage
             )
+            }
         }
     }
 }
 
-/** Category heading with its scope label, so the three scopes are never ambiguous. */
-@Composable
-private fun Category(titleRes: Int, scopeRes: Int) {
-    Spacer(Modifier.size(22.dp))
-    Text(
-        text = stringResource(titleRes),
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold
-    )
-    Text(
-        text = stringResource(scopeRes),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.primary
-    )
-    Spacer(Modifier.size(6.dp))
-}
-
-@Composable
-private fun SwitchRow(
-    title: String,
-    body: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
-    }
-}
-
-@Composable
-private fun ActionRow(labelRes: Int, onClick: () -> Unit) {
-    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = stringResource(labelRes),
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
 
 /** The default page look rows (without the separator, which lives under Layout). */
 @Composable

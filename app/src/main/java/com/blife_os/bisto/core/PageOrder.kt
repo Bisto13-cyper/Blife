@@ -111,6 +111,30 @@ object PageOrder {
         cleanTitle(title).ifBlank { untitledLabel }
 
     /**
+     * True when [title] is not a name the writer chose: blank, the old untitled
+     * label, or an automatic "Page N" / "صفحة N" in either language. Such pages
+     * are named by position (Page 1, Page 2, …) and renumber when the order
+     * changes; a custom name is never touched by a reorder.
+     */
+    fun isAutoTitle(title: String): Boolean {
+        val clean = cleanTitle(title)
+        if (clean.isBlank()) return true
+        if (clean == "Untitled Page" || clean == "صفحة بدون عنوان") return true
+        return AUTO_TITLE.matches(clean)
+    }
+
+    private val AUTO_TITLE = Regex("^(Page|صفحة)\\s+\\d+$")
+
+    /**
+     * What a page is called on screen at [index]: its custom title, or the
+     * automatic positional name ([autoLabel] already localised, e.g. "Page 3").
+     * Because the automatic name is derived from position and never stored,
+     * reordering renumbers automatic pages and leaves custom names alone.
+     */
+    fun displayTitle(title: String, index: Int, autoLabel: String): String =
+        if (isAutoTitle(title)) autoLabel else cleanTitle(title)
+
+    /**
      * The title a duplicate is born with: "Original (Copy)", built from the words the
      * screen shows (an untitled page copies as "Untitled Page (Copy)"). The suffix is
      * passed in already localised; duplicating a copy appends it again, so a copy of a
@@ -152,6 +176,43 @@ object PageOrder {
             to <= current && current < from -> current + 1
             else -> current
         }
+    }
+
+    /**
+     * Which index is current after deleting every page in [deletedIndices] from a
+     * document of [countBefore] pages showing [currentIndex]. The same page stays
+     * current when it survives; when it is deleted the next surviving page (the one
+     * that slides into view) is current, or the previous surviving one at the end.
+     * Deleting everything lands on the fresh empty replacement at 0. Unselected
+     * pages are never removed by this calculation, only counted as survivors.
+     */
+    fun indexAfterDeleteMany(
+        countBefore: Int,
+        deletedIndices: Set<Int>,
+        currentIndex: Int
+    ): Int {
+        if (countBefore <= 0) return 0
+        val deleted = deletedIndices.filter { it in 0 until countBefore }.toSet()
+        val survivors = (0 until countBefore).filter { it !in deleted }
+        if (survivors.isEmpty()) return 0
+        val current = currentIndex.coerceIn(0, countBefore - 1)
+        val survivor = when {
+            current in survivors -> current
+            else -> survivors.firstOrNull { it > current } ?: survivors.last()
+        }
+        return survivors.indexOf(survivor)
+    }
+
+    /**
+     * Where a long-press drag in the page list would drop the page from [from]:
+     * the drag travel in whole rows, clamped to the list, so the bottom page can
+     * be taken straight to the top in one drag. [itemHeightPx] is one row's height.
+     */
+    fun dragTargetIndex(from: Int, dragOffsetPx: Float, itemHeightPx: Float, count: Int): Int {
+        if (count <= 0 || from !in 0 until count) return from.coerceAtLeast(0)
+        if (itemHeightPx <= 0f || dragOffsetPx.isNaN()) return from
+        val rows = kotlin.math.round(dragOffsetPx / itemHeightPx).toInt()
+        return (from + rows).coerceIn(0, count - 1)
     }
 
     /** Where "move up/down" sends the page at [index], or null at the end it already sits on. */

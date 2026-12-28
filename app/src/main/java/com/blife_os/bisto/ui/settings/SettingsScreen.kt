@@ -48,6 +48,12 @@ import com.blife_os.bisto.core.Feature
 import com.blife_os.bisto.core.ThemeResolution
 import com.blife_os.bisto.data.prefs.Preferences
 import com.blife_os.bisto.ui.components.BlifeTopBar
+import com.blife_os.bisto.ui.components.SettingsCardGroup
+import com.blife_os.bisto.ui.components.SettingsDivider
+import com.blife_os.bisto.ui.components.SettingsNavRow
+import com.blife_os.bisto.ui.components.SettingsNote
+import com.blife_os.bisto.ui.components.SettingsSection
+import com.blife_os.bisto.ui.components.SettingsSwitchRow
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as BlifeApplication
@@ -218,94 +224,56 @@ private fun SettingsHub(
             )
         ) {
             item {
-                HubRow(
-                    title = stringResource(R.string.settings_hub_look_title),
-                    body = stringResource(R.string.settings_hub_look_body),
-                    onClick = onAppearance
-                )
-            }
-            item {
-                HubRow(
-                    title = stringResource(R.string.settings_hub_themes_title),
-                    body = stringResource(R.string.settings_hub_themes_body),
-                    onClick = onThemes
-                )
-            }
-            item {
-                HubRow(
-                    title = stringResource(R.string.settings_hub_people_title),
-                    body = stringResource(R.string.settings_hub_people_body),
-                    onClick = onPeople
-                )
-            }
-            item {
-                HubRow(
-                    title = stringResource(R.string.settings_hub_features_title),
-                    body = stringResource(R.string.settings_hub_features_body),
-                    onClick = onFeatures
-                )
-            }
-            item {
-                HubRow(
-                    title = stringResource(R.string.history_settings_title),
-                    body = stringResource(R.string.history_settings_sub),
-                    onClick = onHistory
-                )
-            }
-            item {
-                HubRow(
-                    title = stringResource(R.string.settings_hub_shortcuts_title),
-                    body = stringResource(R.string.settings_hub_shortcuts_body),
-                    onClick = onShortcuts
-                )
-            }
-            item {
-                HubRow(
-                    title = stringResource(R.string.settings_hub_crash_title),
-                    body = stringResource(R.string.settings_hub_crash_body),
-                    onClick = onCrash
-                )
-            }
-            item {
-                Text(
-                    text = stringResource(R.string.settings_where_tabs),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 18.dp)
-                )
+                Spacer(Modifier.size(8.dp))
+                SettingsCardGroup {
+                    SettingsNavRow(
+                        title = stringResource(R.string.settings_hub_look_title),
+                        body = stringResource(R.string.settings_hub_look_body),
+                        onClick = onAppearance
+                    )
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = stringResource(R.string.settings_hub_themes_title),
+                        body = stringResource(R.string.settings_hub_themes_body),
+                        onClick = onThemes
+                    )
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = stringResource(R.string.settings_hub_people_title),
+                        body = stringResource(R.string.settings_hub_people_body),
+                        onClick = onPeople
+                    )
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = stringResource(R.string.settings_hub_features_title),
+                        body = stringResource(R.string.settings_hub_features_body),
+                        onClick = onFeatures
+                    )
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = stringResource(R.string.history_settings_title),
+                        body = stringResource(R.string.history_settings_sub),
+                        onClick = onHistory
+                    )
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = stringResource(R.string.settings_hub_shortcuts_title),
+                        body = stringResource(R.string.settings_hub_shortcuts_body),
+                        onClick = onShortcuts
+                    )
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = stringResource(R.string.settings_hub_crash_title),
+                        body = stringResource(R.string.settings_hub_crash_body),
+                        onClick = onCrash
+                    )
+                }
+                SettingsNote(stringResource(R.string.settings_where_tabs))
             }
         }
     }
 }
 
-@Composable
-private fun HubRow(title: String, body: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 5.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .clickable(onClick = onClick)
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.size(3.dp))
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Text(
-            text = "\u203A",
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
 
 @Composable
 private fun SectionScreen(
@@ -369,19 +337,17 @@ private fun FeaturesScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
         body = R.string.settings_hub_features_body,
         onBack = onBack
     ) {
-        Text(
-            text = stringResource(R.string.settings_note),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 10.dp)
-        )
-        rows.forEach { row ->
-            FeatureSwitch(
-                title = stringResource(row.title),
-                body = stringResource(row.body),
-                checked = state[row.feature] ?: row.feature.defaultOn,
-                onChange = { viewModel.toggle(row.feature, it) }
-            )
+        SettingsNote(stringResource(R.string.settings_note))
+        SettingsSection(title = stringResource(R.string.settings_hub_features_title)) {
+            rows.forEachIndexed { index, row ->
+                if (index > 0) SettingsDivider()
+                SettingsSwitchRow(
+                    title = stringResource(row.title),
+                    body = stringResource(row.body),
+                    checked = state[row.feature] ?: row.feature.defaultOn,
+                    onCheckedChange = { viewModel.toggle(row.feature, it) }
+                )
+            }
         }
     }
 }
@@ -393,6 +359,7 @@ private fun ShortcutsScreen(onBack: () -> Unit) {
         body = R.string.settings_hub_shortcuts_body,
         onBack = onBack
     ) {
+        SettingsSection(title = stringResource(R.string.settings_hub_shortcuts_title)) {
         ShortcutRow("1.  ", stringResource(R.string.shortcut_number))
         ShortcutRow("3.  ", stringResource(R.string.shortcut_number_start))
         ShortcutRow("I.  ", stringResource(R.string.shortcut_roman))
@@ -402,12 +369,8 @@ private fun ShortcutsScreen(onBack: () -> Unit) {
         ShortcutRow(stringResource(R.string.shortcut_enter_key), stringResource(R.string.shortcut_enter))
         ShortcutRow(stringResource(R.string.shortcut_enter_twice_key), stringResource(R.string.shortcut_enter_twice))
         ShortcutRow("---", stringResource(R.string.shortcut_divider))
-        Text(
-            text = stringResource(R.string.settings_where_tabs),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 18.dp)
-        )
+        }
+        SettingsNote(stringResource(R.string.settings_where_tabs))
     }
 }
 
@@ -418,38 +381,12 @@ private fun CrashScreen(onBack: () -> Unit) {
         body = R.string.settings_hub_crash_body,
         onBack = onBack
     ) {
-        CrashLogCard()
+        SettingsSection(title = stringResource(R.string.crash_title)) {
+            CrashLogCard()
+        }
     }
 }
 
-@Composable
-private fun FeatureSwitch(title: String, body: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.size(3.dp))
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Spacer(Modifier.size(12.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                checkedTrackColor = MaterialTheme.colorScheme.primary
-            )
-        )
-    }
-}
 
 @Composable
 private fun ShortcutRow(key: String, meaning: String) {

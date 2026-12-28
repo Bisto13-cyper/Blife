@@ -54,12 +54,21 @@ fun BlifeTopBar(
     TopAppBar(
         title = {
             Column {
-                Text(text = title, style = MaterialTheme.typography.headlineSmall)
+                // One line, ellipsised: a long title must never squeeze the
+                // actions beside it off the bar (Sheets toolbar, item 15).
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 if (subtitle != null) {
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

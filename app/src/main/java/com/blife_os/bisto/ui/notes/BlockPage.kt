@@ -18,11 +18,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -37,6 +39,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -63,10 +66,15 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blife_os.bisto.core.BlockTapBounds
+import com.blife_os.bisto.core.CaretMapping
+import com.blife_os.bisto.core.RichText
+import com.blife_os.bisto.core.WordSelection
 import com.blife_os.bisto.core.BlockAlign
 import com.blife_os.bisto.core.BlockAlignCodec
 import com.blife_os.bisto.core.Delimiters
@@ -118,6 +126,10 @@ fun BlockPage(
     onImageRelink: (index: Int) -> Unit = {},
     /** A message for the writer (attachment opened/refused), as a string resource. */
     onMessage: (Int) -> Unit = {},
+    /** A table block's layout data changed (column widths). */
+    onTableDataChange: (index: Int, data: String) -> Unit = { _, _ -> },
+    /** A finger is on a table grid: the canvas must not turn the page under it. */
+    onTableTouch: (Boolean) -> Unit = {},
     /**
      * The frozen copy of the page sliding out during a page change: drawn exactly as it was,
      * but nothing in it can be focused, selected, tapped or typed into. The ancestor canvas
@@ -236,6 +248,30 @@ fun BlockPage(
                         onDown = { onImageMove(index, false) },
                         onRemove = { onImageRemove(index) }
                     )
+                } else if (block.kind == com.blife_os.bisto.core.BlockSplit.Kind.TABLE.name &&
+                    com.blife_os.bisto.core.Tables.tables(
+                        block.content.trimEnd('\n')
+                    ).isNotEmpty()
+                ) {
+                    // A real grid of cells, never the pipe text it is stored as.
+                    // Old/imported pipe tables land here too and render as tables
+                    // with no migration and no data change until a cell is edited.
+                    val separator = block.content.takeLastWhile { it == '\n' }
+                    val shownTable = block.content.dropLast(separator.length)
+                    TableBlock(
+                        text = shownTable,
+                        data = block.data,
+                        textColor = textColor,
+                        fontSp = fontSp,
+                        lettering = lettering,
+                        readOnly = readOnly,
+                        onTextChange = { next ->
+                            onTextChange(block.id, next + separator, TextRange.Zero)
+                        },
+                        onDataChange = { next -> onTableDataChange(index, next) },
+                        onFocused = { onFocusBlock(index) },
+                        onTouchActive = onTableTouch
+                    )
                 } else if (attachment != null) {
                     AttachmentRow(
                         label = attachment.first,
@@ -334,21 +370,33 @@ private fun BlockField(
         mutableStateOf(TextFieldValue(shown, start))
     }
     var lastEmitted by remember(block.id) { mutableStateOf(shown) }
+    // Recent texts this field itself emitted. A lagging save echo can deliver an older
+    // one after newer typing; recognising it as our own echo (instead of an external
+    // change) stops the text and caret jumping backwards mid-word. An undo/toolbar
+    // change back to an old text carries a requested selection, so it still applies.
+    val emittedHistory = remember(block.id) { mutableListOf(shown) }
 
-    // External change (undo, toolbar, table): take the stored text, keep the caret where it
-    // was (clamped) instead of throwing it to the end. Our own typing is recognised by
-    // lastEmitted and never round-trips through here.
+    // External change (undo, toolbar, table): take the stored text and map the selection
+    // through the change, so an edit above the caret shifts it with its words and an
+    // edit below leaves it alone. Clamping the numeric offset (the old behaviour) moved
+    // the caret onto different words whenever text changed above it.
     LaunchedEffect(shown) {
-        if (shown != lastEmitted && value.text != shown) {
+        val ownEcho = requestedSelection == null && (shown == lastEmitted ||
+            shown in emittedHistory ||
+            (value.text.startsWith(shown) && value.text.trimEnd('\n') == shown))
+        if (!ownEcho && value.text != shown) {
             val wanted = requestedSelection
             val range = if (wanted != null) {
                 TextRange(wanted.min.coerceIn(0, shown.length), wanted.max.coerceIn(0, shown.length))
             } else {
-                val caret = value.selection.min.coerceIn(0, shown.length)
-                TextRange(caret, value.selection.max.coerceIn(caret, shown.length))
+                val (from, to) = CaretMapping.mapSelection(
+                    value.text, shown, value.selection.min, value.selection.max
+                )
+                TextRange(from, to)
             }
             value = TextFieldValue(shown, range)
             lastEmitted = shown
+            emittedHistory += shown
         }
     }
     LaunchedEffect(requestedSelection) {
@@ -363,12 +411,95 @@ private fun BlockField(
     fun emit(next: TextFieldValue) {
         value = next
         lastEmitted = next.text
+        emittedHistory += next.text
+        if (emittedHistory.size > 24) emittedHistory.removeAt(0)
         onTextChange(next.text + separator, next.selection)
     }
 
+    // A divider block is exactly one content row: a rule across the content bounds,
+    // with the transparent single-line field over it so focus, Enter and Backspace
+    // keep working without the stored ─ characters wrapping or overflowing.
+    val isDivider = !shown.contains('\n') && shown.trim().let { trimmed ->
+        trimmed.length >= 3 && trimmed.all { it == '─' || it == '-' }
+    }
+    val layoutHolder = remember(block.id) { arrayOfNulls<TextLayoutResult>(1) }
+    val latestOnSelectionChange by rememberUpdatedState(onSelectionChange)
+    // Double-tap word selection, observed in the Initial pass and never consuming:
+    // single tap still places the caret natively, long-press still starts native
+    // selection, and the canvas swipe observer still sees every event. On the second
+    // quick tap the word under the finger is selected (smart ranges for links and
+    // numbers via WordSelection), mapped through the visual transformation.
+    val doubleTap = if (readOnly) Modifier else Modifier.pointerInput(block.id) {
+        var lastUpTime = 0L
+        var lastUpX = 0f
+        var lastUpY = 0f
+        awaitPointerEventScope {
+            while (true) {
+                val down = awaitPointerEvent(
+                    androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                ).changes.firstOrNull { it.pressed && !it.previousPressed } ?: continue
+                var up: androidx.compose.ui.input.pointer.PointerInputChange? = null
+                var moved = false
+                while (up == null) {
+                    val event = awaitPointerEvent(
+                        androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                    )
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if ((change.position - down.position).getDistance() >
+                        viewConfiguration.touchSlop
+                    ) moved = true
+                    if (!change.pressed && change.previousPressed) up = change
+                }
+                val tap = up ?: continue
+                val quick = tap.uptimeMillis - down.uptimeMillis <
+                    viewConfiguration.longPressTimeoutMillis
+                if (!quick || moved) {
+                    lastUpTime = 0L
+                    continue
+                }
+                val isDouble = lastUpTime != 0L &&
+                    tap.uptimeMillis - lastUpTime <= viewConfiguration.doubleTapTimeoutMillis &&
+                    kotlin.math.hypot(tap.position.x - lastUpX, tap.position.y - lastUpY) <=
+                    viewConfiguration.touchSlop * 2
+                if (isDouble) {
+                    lastUpTime = 0L
+                    val layout = layoutHolder[0]
+                    if (layout != null) {
+                        val visibleOffset = layout.getOffsetForPosition(tap.position)
+                        val rendered = RichText.render(value.text)
+                        val original = rendered.visibleToOrig[
+                            visibleOffset.coerceIn(0, rendered.visibleToOrig.size - 1)
+                        ]
+                        WordSelection.rangeAt(value.text, original)?.let { range ->
+                            val selection = TextRange(range.first, range.last + 1)
+                            value = value.copy(selection = selection)
+                            latestOnSelectionChange(selection)
+                        }
+                    }
+                } else {
+                    lastUpTime = tap.uptimeMillis
+                    lastUpX = tap.position.x
+                    lastUpY = tap.position.y
+                }
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxWidth()) {
+        if (isDivider) {
+            HorizontalDivider(
+                modifier = Modifier
+                    .align(androidx.compose.ui.Alignment.Center)
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                color = textColor.copy(alpha = 0.45f)
+            )
+        }
     BasicTextField(
         value = value,
         readOnly = readOnly,
+        maxLines = if (isDivider) 1 else Int.MAX_VALUE,
+        onTextLayout = { layoutHolder[0] = it },
         onValueChange = { next ->
             val previous = value
             if (next.text == previous.text) {
@@ -393,7 +524,7 @@ private fun BlockField(
             }
         },
         textStyle = TextStyle(
-            color = textColor,
+            color = if (isDivider) Color.Transparent else textColor,
             fontFamily = lettering,
             fontSize = fontSp.sp,
             lineHeight = (fontSp * lineSpacing).sp,
@@ -405,16 +536,23 @@ private fun BlockField(
                 BlockAlign.END -> androidx.compose.ui.text.style.TextAlign.End
             }
         ),
-        cursorBrush = SolidColor(textColor),
-        visualTransformation = transformation,
+        cursorBrush = SolidColor(if (isDivider) Color.Transparent else textColor),
+        visualTransformation = if (isDivider) VisualTransformation.None else transformation,
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.Sentences,
             imeAction = ImeAction.Default
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 40.dp)
-            .padding(horizontal = 2.dp, vertical = 4.dp)
+            .then(
+                if (isDivider) {
+                    Modifier.height((fontSp * lineSpacing).dp).clipToBounds()
+                } else {
+                    Modifier.heightIn(min = 40.dp)
+                }
+            )
+            .padding(horizontal = 2.dp, vertical = if (isDivider) 0.dp else 4.dp)
+            .then(doubleTap)
             .then(
                 if (bringIntoView != null) Modifier.bringIntoViewRequester(bringIntoView)
                 else Modifier
@@ -437,6 +575,7 @@ private fun BlockField(
                 }
             }
     )
+    }
 }
 
 private val ENTER_AFTER = TextEdit("", -1, -1)

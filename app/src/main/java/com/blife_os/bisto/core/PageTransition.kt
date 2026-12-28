@@ -1,5 +1,6 @@
 package com.blife_os.bisto.core
 
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Which way a page change travels, from the reader's point of view. */
@@ -58,4 +59,80 @@ object PageTransition {
 
     /** Where the outgoing page ends: always the opposite side from where the new one entered. */
     fun exitTo(direction: PageTransitionDirection): Int = -enterFrom(direction)
+
+    // ---------- interactive horizontal drag ----------
+
+    /** Fraction of the canvas a slow drag must cross before release turns the page. */
+    const val SETTLE_FRACTION = 0.35f
+
+    /** Release speed (px/s) that turns the page however short the drag was. */
+    const val FLING_VELOCITY_PX_PER_SEC = 700f
+
+    /**
+     * Where a released drag settles: +1 next page, -1 previous, 0 back to the page
+     * being read. Velocity wins over distance (a quick flick turns, a quick flick
+     * back cancels a long drag), then distance decides a slow drag. A direction
+     * with no page to go to always settles back, however hard the flick.
+     * [offsetPx] is the drag translation: negative = dragged left = towards next.
+     */
+    fun settleDirection(
+        offsetPx: Float,
+        widthPx: Float,
+        velocityPxPerSec: Float,
+        hasPrevious: Boolean,
+        hasNext: Boolean
+    ): Int {
+        if (widthPx <= 0f || offsetPx.isNaN() || velocityPxPerSec.isNaN()) return 0
+        // A fling in the direction the pages already moved turns; a fling back
+        // against a long drag cancels to the current page instead of jumping
+        // past it to the page on the other side.
+        if (velocityPxPerSec <= -FLING_VELOCITY_PX_PER_SEC) {
+            return if (offsetPx <= 0f && hasNext) 1 else 0
+        }
+        if (velocityPxPerSec >= FLING_VELOCITY_PX_PER_SEC) {
+            return if (offsetPx >= 0f && hasPrevious) -1 else 0
+        }
+        val progress = offsetPx / widthPx
+        return when {
+            progress <= -SETTLE_FRACTION && hasNext -> 1
+            progress >= SETTLE_FRACTION && hasPrevious -> -1
+            else -> 0
+        }
+    }
+
+    /**
+     * The translation actually drawn for a raw drag [offsetPx]: one canvas at most,
+     * and rubber-banded towards a side with no page, so the first page resists
+     * instead of sliding away into blank space.
+     */
+    fun clampDragOffset(
+        offsetPx: Float,
+        widthPx: Float,
+        hasPrevious: Boolean,
+        hasNext: Boolean
+    ): Float {
+        if (widthPx <= 0f || offsetPx.isNaN()) return 0f
+        val towardsMissing = (offsetPx > 0f && !hasPrevious) || (offsetPx < 0f && !hasNext)
+        val drawn = if (towardsMissing) offsetPx * 0.35f else offsetPx
+        val cap = if (towardsMissing) widthPx * 0.25f else widthPx
+        return drawn.coerceIn(-cap, cap)
+    }
+
+    /**
+     * How long the completion slide runs after release: proportional to the distance
+     * left, shortened by a fast fling, never longer than the ordinary slide and
+     * never a flicker. Animations off ([baseMs] 0) stays instant.
+     */
+    fun settleDurationMs(
+        remainingPx: Float,
+        widthPx: Float,
+        velocityPxPerSec: Float,
+        baseMs: Int
+    ): Int {
+        if (baseMs <= 0 || widthPx <= 0f) return 0
+        val fraction = (abs(remainingPx) / widthPx).coerceIn(0f, 1f)
+        var duration = (baseMs * fraction).roundToInt()
+        if (abs(velocityPxPerSec) >= 1500f) duration = minOf(duration, 160)
+        return duration.coerceIn(minOf(90, baseMs), baseMs)
+    }
 }

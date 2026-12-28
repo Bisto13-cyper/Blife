@@ -76,7 +76,9 @@ object MarkdownTyping {
         val indent: String = "",
         val marker: String = "",
         val typedMarker: String = "",
-        val contentStart: Int = edit.selectionStart
+        val contentStart: Int = edit.selectionStart,
+        /** The ordered style of the line the caret ends on (NUMBER/ROMAN/alpha), if any. */
+        val style: ListStyle? = null
     )
 
     /**
@@ -92,7 +94,9 @@ object MarkdownTyping {
         val headingLevel: Int? = null,
         val checked: Boolean? = null,
         val number: Int? = null,
-        val roman: Boolean = false
+        val roman: Boolean = false,
+        /** Ordered style (NUMBER/ROMAN/LOWER_ALPHA/UPPER_ALPHA/ARABIC_ALPHA), if numbered. */
+        val style: ListStyle? = null
     ) {
         /** The [BlockSplit.Kind] this line's block is stored as. */
         val kind: BlockSplit.Kind
@@ -119,7 +123,9 @@ object MarkdownTyping {
     private val quotePrefix = Regex("^>(?: |$)")
     private val glyphBulletPrefix = Regex("^([•°٭▪◦])(?: +|$)")
     private val dashBulletPrefix = Regex("^[-+*] +")
-    private val numberedPrefix = Regex("^(\\d{1,3}|[IVXLCDM]{1,10})[.)](?: +|$)")
+    private val numberedPrefix = Regex(
+        "^(\\d{1,3}|[IVXLCDM]{1,10}|[a-z]{1,3}|[A-Z]{1,3}|[${ListFormat.ARABIC_ALPHABET}]{1,3})[.)](?: +|$)"
+    )
 
     /**
      * Reads [line] (one line, no newline) as a block line. This recognises every stored form,
@@ -177,13 +183,13 @@ object MarkdownTyping {
         }
         numberedPrefix.find(rest)?.let { match ->
             val token = match.groupValues[1]
-            val decimal = token.toIntOrNull()
-            val value = decimal ?: ListFormat.romanValue(token)
-            if (value != null) {
+            val ordered = ListFormat.orderedStyleOf(token)
+            if (ordered != null) {
                 return Line(
                     LineKind.NUMBERED, indent, indent.length + match.value.length,
                     line.substring(0, indent.length + match.value.length),
-                    number = value, roman = decimal == null
+                    number = ordered.second, roman = ordered.first == ListStyle.ROMAN,
+                    style = ordered.first
                 )
             }
         }
@@ -248,7 +254,7 @@ object MarkdownTyping {
                 TextEdit(next, newCaret, newCaret), action, line.kind, line.lineKind,
                 headingLevel = line.headingLevel, checked = line.checked, number = line.number,
                 indent = line.indent, marker = canonical, typedMarker = head,
-                contentStart = newCaret
+                contentStart = newCaret, style = line.style
             )
         }
 
@@ -310,7 +316,7 @@ object MarkdownTyping {
                     val canonical = indent + number + "." + ListFormat.GAP
                     return converted(
                         Action.CONVERT, canonical,
-                        Line(LineKind.NUMBERED, indent, canonical.length, canonical, number = number)
+                        Line(LineKind.NUMBERED, indent, canonical.length, canonical, number = number, style = ListStyle.NUMBER)
                     )
                 }
                 ch == ' ' && body.matches(Regex("[IVXLCDM]{1,10}[.)] ")) -> {
@@ -321,7 +327,26 @@ object MarkdownTyping {
                             Action.CONVERT, canonical,
                             Line(
                                 LineKind.NUMBERED, indent, canonical.length, canonical,
-                                number = value, roman = true
+                                number = value, roman = true, style = ListStyle.ROMAN
+                            )
+                        )
+                    }
+                }
+                // a. / A. / أ. and friends: any ordered token followed by a space.
+                ch == ' ' && body.matches(
+                    Regex("([a-z]{1,3}|[A-Z]{1,3}|[${ListFormat.ARABIC_ALPHABET}]{1,3})[.)] ")
+                ) -> {
+                    val token = body.dropLast(2)
+                    val ordered = ListFormat.orderedStyleOf(token)
+                    if (ordered != null) {
+                        val canonical = indent + ListFormat.label(ordered.first, ordered.second) +
+                            "." + ListFormat.GAP
+                        return converted(
+                            Action.CONVERT, canonical,
+                            Line(
+                                LineKind.NUMBERED, indent, canonical.length, canonical,
+                                number = ordered.second,
+                                roman = ordered.first == ListStyle.ROMAN, style = ordered.first
                             )
                         )
                     }
@@ -397,7 +422,8 @@ object MarkdownTyping {
             return Result(
                 TextEdit(next, newCaret, newCaret), Action.CONTINUE, line.kind, line.lineKind,
                 headingLevel = line.headingLevel, checked = line.checked, number = line.number,
-                indent = line.indent, marker = line.marker, contentStart = newCaret
+                indent = line.indent, marker = line.marker, contentStart = newCaret,
+                style = line.style
             )
         }
 
@@ -416,11 +442,11 @@ object MarkdownTyping {
             }
             LineKind.NUMBERED -> {
                 val number = (line.number ?: 1) + 1
-                val token = if (line.roman) ListFormat.roman(number) else number.toString()
-                nextMarker = line.indent + token + "." + ListFormat.GAP
+                val style = line.style ?: if (line.roman) ListStyle.ROMAN else ListStyle.NUMBER
+                nextMarker = line.indent + ListFormat.label(style, number) + "." + ListFormat.GAP
                 nextLine = Line(
                     LineKind.NUMBERED, line.indent, nextMarker.length, nextMarker,
-                    number = number, roman = line.roman
+                    number = number, roman = style == ListStyle.ROMAN, style = style
                 )
             }
             else -> {
@@ -440,7 +466,7 @@ object MarkdownTyping {
             TextEdit(next, newCaret, newCaret), Action.CONTINUE, nextLine.kind, nextLine.lineKind,
             headingLevel = nextLine.headingLevel, checked = nextLine.checked,
             number = nextLine.number, indent = nextLine.indent, marker = nextMarker,
-            contentStart = newCaret
+            contentStart = newCaret, style = nextLine.style
         )
     }
 
@@ -571,11 +597,11 @@ object MarkdownTyping {
         var index = caretLine + 1
         while (index < lines.size) {
             val line = classify(lines[index])
-            if (line.lineKind != LineKind.NUMBERED || line.roman != inserted.roman ||
+            if (line.lineKind != LineKind.NUMBERED || line.style != inserted.style ||
                 line.indent != inserted.indent
             ) break
-            val token = if (line.roman) ListFormat.roman(expected) else expected.toString()
-            val marker = line.indent + token + "." + ListFormat.GAP
+            val style = inserted.style ?: ListStyle.NUMBER
+            val marker = line.indent + ListFormat.label(style, expected) + "." + ListFormat.GAP
             lines[index] = marker + lines[index].substring(line.prefixLength)
             expected++
             index++
@@ -593,7 +619,7 @@ object MarkdownTyping {
             line.kind, line.lineKind,
             headingLevel = line.headingLevel, checked = line.checked, number = line.number,
             indent = line.indent, marker = line.marker, typedMarker = typedMarker,
-            contentStart = start + line.prefixLength
+            contentStart = start + line.prefixLength, style = line.style
         )
     }
 }

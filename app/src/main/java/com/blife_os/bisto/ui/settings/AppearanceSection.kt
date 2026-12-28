@@ -40,7 +40,9 @@ import com.blife_os.bisto.R
 import com.blife_os.bisto.core.Look
 import com.blife_os.bisto.core.LookNameProblem
 import com.blife_os.bisto.core.Looks
-import com.blife_os.bisto.ui.components.SectionHeader
+import com.blife_os.bisto.ui.components.SettingsNote
+import com.blife_os.bisto.ui.components.SettingsSection
+import com.blife_os.bisto.ui.components.SettingsSwitchRow
 
 /**
  * Appearance: the looks that come with the app, the one in force, the one he builds himself, and
@@ -83,7 +85,7 @@ fun AppearanceSection(viewModel: SettingsViewModel) {
         }
     }
 
-    SectionHeader(stringResource(R.string.appearance_presets))
+    SettingsSection(title = stringResource(R.string.appearance_presets)) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Looks.presets.forEach { preset ->
             FilterChip(
@@ -94,7 +96,9 @@ fun AppearanceSection(viewModel: SettingsViewModel) {
         }
     }
 
-    SectionHeader(stringResource(R.string.appearance_this_look))
+    }
+
+    SettingsSection(title = stringResource(R.string.appearance_this_look)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(text = look.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         Text(
@@ -140,7 +144,9 @@ fun AppearanceSection(viewModel: SettingsViewModel) {
         valueText = "${look.motion}"
     ) { viewModel.setLook(look.copy(motion = it.toInt())) }
 
-    SectionHeader(stringResource(R.string.appearance_save))
+    }
+
+    SettingsSection(title = stringResource(R.string.appearance_save)) {
     val problem = Looks.nameProblem(name, saved)
     Row(verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
@@ -166,8 +172,10 @@ fun AppearanceSection(viewModel: SettingsViewModel) {
         ) { Text(stringResource(R.string.appearance_save_action)) }
     }
 
+    }
+
     if (saved.isNotEmpty()) {
-        SectionHeader(stringResource(R.string.appearance_mine))
+        SettingsSection(title = stringResource(R.string.appearance_mine)) {
         saved.forEach { mine ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Swatches(mine)
@@ -181,9 +189,10 @@ fun AppearanceSection(viewModel: SettingsViewModel) {
                 }
             }
         }
+        }
     }
 
-    SectionHeader(stringResource(R.string.appearance_file))
+    SettingsSection(title = stringResource(R.string.appearance_file)) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         TextButton(onClick = {
             pendingExport = Looks.encode(look)
@@ -201,12 +210,8 @@ fun AppearanceSection(viewModel: SettingsViewModel) {
             modifier = Modifier.padding(top = 4.dp)
         )
     }
-    Text(
-        text = stringResource(R.string.appearance_file_note),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 8.dp, bottom = 16.dp)
-    )
+    SettingsNote(stringResource(R.string.appearance_file_note))
+    }
 }
 
 private val SWATCHES = listOf(

@@ -65,6 +65,19 @@ class IdeaRepository(private val db: BlifeDatabase) {
         )
     }
 
+    /** A to-do idea: kind TODO explicitly, so it never depends on the legacy guess. */
+    suspend fun createTodo(title: String = "", groupId: Long = 0L): Long {
+        val position = (ideas.maxPositionInGroup(groupId) ?: -1) + 1
+        return ideas.insert(
+            IdeaEntity(title = title, kind = IdeaKind.TODO, groupId = groupId, position = position)
+        )
+    }
+
+    /** Kind only, in place: identity, group, tags, dates and reminder survive. */
+    suspend fun setKind(id: Long, kind: IdeaKind) {
+        ideas.setKind(id, kind, System.currentTimeMillis())
+    }
+
     /** Promote in place: the same row, so identity/group/tags/reminder all survive. */
     suspend fun promote(id: Long): IdeaEntity? {
         val idea = ideas.byId(id) ?: return null

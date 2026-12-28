@@ -15,14 +15,22 @@ package com.blife_os.bisto.core
  */
 object Tables {
 
+    /** Column alignment as stored in the separator line (`:---`, `:---:`, `---:`). */
+    enum class ColumnAlign { DEFAULT, LEFT, CENTER, RIGHT }
+
     /** A table in the page, as lines of cells. */
     data class Table(
         val startLine: Int,
         val endLine: Int,
         /** One entry per line: the header first, the `---` line at [separatorIndex]. */
         val lines: List<List<String>>,
-        val separatorIndex: Int
+        val separatorIndex: Int,
+        /** Per-column alignment read from the separator; DEFAULT when it says nothing. */
+        val alignments: List<ColumnAlign> = emptyList()
     ) {
+        fun alignment(column: Int): ColumnAlign =
+            alignments.getOrNull(column) ?: ColumnAlign.DEFAULT
+
         val columns: Int get() = lines.maxOfOrNull { it.size } ?: 0
 
         /** Editable rows: the header counts, the `---` line does not. */
@@ -48,6 +56,28 @@ object Tables {
             val trimmed = cell.trim()
             trimmed.isNotEmpty() && trimmed.all { it == '-' || it == ':' } && trimmed.count { it == '-' } >= 1
         }
+
+    private fun alignmentOf(cell: String): ColumnAlign {
+        val trimmed = cell.trim()
+        val left = trimmed.startsWith(":")
+        val right = trimmed.endsWith(":") && trimmed.length > 1
+        return when {
+            left && right -> ColumnAlign.CENTER
+            left -> ColumnAlign.LEFT
+            right -> ColumnAlign.RIGHT
+            else -> ColumnAlign.DEFAULT
+        }
+    }
+
+    private fun separatorCell(align: ColumnAlign, width: Int): String {
+        val w = width.coerceAtLeast(3)
+        return when (align) {
+            ColumnAlign.DEFAULT -> "-".repeat(w)
+            ColumnAlign.LEFT -> ":" + "-".repeat(w - 1)
+            ColumnAlign.CENTER -> ":" + "-".repeat(w - 2) + ":"
+            ColumnAlign.RIGHT -> "-".repeat(w - 1) + ":"
+        }
+    }
 
     /** The cells of one line, with `\|` read back as a bar inside the cell. */
     fun cellsOf(line: String): List<String> {
@@ -92,7 +122,12 @@ object Tables {
             while (end + 1 < all.size && isTableLine(all[end + 1])) end++
             val rows = (start..end).map { cellsOf(all[it]) }
             val separator = rows.indexOfFirst { isSeparator(it) }
-            found += Table(start, end, rows, separator)
+            val alignments = if (separator >= 0) {
+                rows[separator].map { alignmentOf(it) }
+            } else {
+                emptyList()
+            }
+            found += Table(start, end, rows, separator, alignments)
             index = end + 1
         }
         return found
@@ -106,9 +141,17 @@ object Tables {
 
     // ---------- writing ----------
 
-    /** A cell's text as it is safe to store: one line, and no unescaped bar. */
+    /**
+     * A cell's model text: one line, trimmed. Bars stay raw in the model and are
+     * escaped exactly once, in [build], when the table is written back — escaping
+     * here as well double-escaped the edited cell, and not escaping in [build]
+     * split every *other* cell containing a bar into two columns on re-read.
+     */
     fun sanitise(value: String): String =
-        value.replace("\r", " ").replace("\n", " ").replace("|", "\\|").trim()
+        value.replace("\r", " ").replace("\n", " ").trim()
+
+    /** A cell as stored: a bar inside it is escaped so it opens no new column. */
+    private fun escapeCell(value: String): String = value.replace("|", "\\|")
 
     private class Built(val lines: List<String>, val cellStarts: List<List<Int>>)
 
@@ -116,10 +159,17 @@ object Tables {
         List(columns) { index -> cells.getOrNull(index).orEmpty() }
 
     /** Draws the table as aligned Markdown, and remembers where each cell's text starts. */
-    private fun build(lines: List<List<String>>, separatorIndex: Int, columns: Int): Built {
+    private fun build(
+        lines: List<List<String>>,
+        separatorIndex: Int,
+        columns: Int,
+        alignments: List<ColumnAlign> = emptyList()
+    ): Built {
         val padded = lines.map { pad(it, columns) }
         val widths = IntArray(columns) { column ->
-            padded.maxOf { row -> row.getOrNull(column).orEmpty().length }.coerceAtLeast(3)
+            padded.maxOf { row ->
+                escapeCell(row.getOrNull(column).orEmpty()).length
+            }.coerceAtLeast(3)
         }
         val rendered = mutableListOf<String>()
         val starts = mutableListOf<List<Int>>()
@@ -129,7 +179,11 @@ object Tables {
             row.forEachIndexed { column, cell ->
                 builder.append(' ')
                 lineStart += builder.length
-                val text = if (lineIndex == separatorIndex) "-".repeat(widths[column]) else cell
+                val text = if (lineIndex == separatorIndex) {
+                    separatorCell(alignments.getOrNull(column) ?: ColumnAlign.DEFAULT, widths[column])
+                } else {
+                    escapeCell(cell)
+                }
                 builder.append(text)
                 if (lineIndex != separatorIndex) {
                     repeat((widths[column] - text.length).coerceAtLeast(0)) { builder.append(' ') }
@@ -152,7 +206,8 @@ object Tables {
         lines: List<List<String>>,
         caretRow: Int,
         caretColumn: Int,
-        atEnd: Boolean = true
+        atEnd: Boolean = true,
+        alignments: List<ColumnAlign> = table.alignments
     ): TextEdit {
         val columns = lines.maxOfOrNull { it.size }?.coerceAtLeast(1) ?: 1
         // The separator always sits directly under the header: a table without one is not a table.
@@ -164,7 +219,7 @@ object Tables {
             listOf(lines.first()) + listOf(List(columns) { "---" }) + lines.drop(1)
         }
         val separatorIndex = if (withSeparator.size >= 2) 1 else -1
-        val built = build(withSeparator, separatorIndex, columns)
+        val built = build(withSeparator, separatorIndex, columns, alignments)
 
         val all = document.split("\n").toMutableList()
         val start = table.startLine.coerceIn(0, all.size)
@@ -182,7 +237,7 @@ object Tables {
         caret += cellStart ?: 0
         if (atEnd) {
             val text = withSeparator.getOrNull(lineIndex)?.getOrNull(caretColumn).orEmpty()
-            caret += text.length
+            caret += escapeCell(text).length
         }
         val safe = caret.coerceIn(0, next.length)
         return TextEdit(next, safe, safe)
@@ -233,7 +288,12 @@ object Tables {
             padded.add(at, "")
             padded.toList()
         }
-        return rebuild(text, table, rows, caretRow = 0, caretColumn = at)
+        val alignments = table.alignments.toMutableList()
+        while (alignments.size < table.columns) alignments += ColumnAlign.DEFAULT
+        if (at in 0..alignments.size) alignments.add(at, ColumnAlign.DEFAULT)
+        return rebuild(
+            text, table, rows, caretRow = 0, caretColumn = at, alignments = alignments
+        )
     }
 
     /** Takes a row away. The header row stays, because a table without one is not a table. */
@@ -250,7 +310,12 @@ object Tables {
     fun removeColumn(text: String, table: Table, column: Int): TextEdit? {
         if (table.columns <= 1 || column !in 0 until table.columns) return null
         val rows = table.lines.map { row -> pad(row, table.columns).filterIndexed { index, _ -> index != column } }
-        return rebuild(text, table, rows, caretRow = 0, caretColumn = (column - 1).coerceAtLeast(0))
+        val alignments = List(table.columns) { table.alignment(it) }
+            .filterIndexed { index, _ -> index != column }
+        return rebuild(
+            text, table, rows, caretRow = 0,
+            caretColumn = (column - 1).coerceAtLeast(0), alignments = alignments
+        )
     }
 
     /** Rewrites one cell. */
@@ -264,6 +329,86 @@ object Tables {
         target[column] = sanitise(value)
         return rebuild(text, table, rows.map { it.toList() }, caretRow = row, caretColumn = column)
     }
+
+    /** Sets one column's alignment; it is stored in the separator line, so Markdown
+     *  export and backup carry it with no extra format. */
+    fun setAlignment(
+        text: String,
+        table: Table,
+        column: Int,
+        align: ColumnAlign
+    ): TextEdit? {
+        if (column !in 0 until table.columns) return null
+        val alignments = List(table.columns) { table.alignment(it) }.toMutableList()
+        alignments[column] = align
+        return rebuild(
+            text, table, table.lines, caretRow = 0, caretColumn = column,
+            alignments = alignments
+        )
+    }
+
+    /** The next alignment in the cycle a tap on the align button walks. */
+    fun nextAlignment(align: ColumnAlign): ColumnAlign = when (align) {
+        ColumnAlign.DEFAULT -> ColumnAlign.LEFT
+        ColumnAlign.LEFT -> ColumnAlign.CENTER
+        ColumnAlign.CENTER -> ColumnAlign.RIGHT
+        ColumnAlign.RIGHT -> ColumnAlign.DEFAULT
+    }
+
+    // ---------- column widths (layout only, kept in the block's data) ----------
+
+    const val DEFAULT_COLUMN_WIDTH_DP = 132
+    const val MIN_COLUMN_WIDTH_DP = 72
+    const val MAX_COLUMN_WIDTH_DP = 360
+
+    /**
+     * Column widths in dp from the block's data field (`tableWidths=120-160-96`),
+     * padded/truncated to [columns] so adding or removing a column elsewhere can
+     * never break the layout. Widths are presentation only: the pipe text (and so
+     * Markdown export) is untouched, and backup carries the data field as it
+     * already carries an image's width.
+     */
+    fun parseWidths(data: String, columns: Int): List<Int> {
+        val stored = data.split(",")
+            .firstOrNull { it.startsWith("tableWidths=") }
+            ?.removePrefix("tableWidths=")
+            ?.split("-")
+            ?.mapNotNull { it.toIntOrNull() }
+            .orEmpty()
+        return List(columns.coerceAtLeast(0)) { index ->
+            (stored.getOrNull(index) ?: DEFAULT_COLUMN_WIDTH_DP)
+                .coerceIn(MIN_COLUMN_WIDTH_DP, MAX_COLUMN_WIDTH_DP)
+        }
+    }
+
+    /** [data] with the widths set, every other part (alignment etc.) kept. */
+    fun encodeWidths(data: String, widths: List<Int>): String {
+        val kept = data.split(",").filter {
+            it.isNotEmpty() && !it.startsWith("tableWidths=")
+        }
+        val clamped = widths.map { it.coerceIn(MIN_COLUMN_WIDTH_DP, MAX_COLUMN_WIDTH_DP) }
+        val parts = if (clamped.isEmpty() ||
+            clamped.all { it == DEFAULT_COLUMN_WIDTH_DP }
+        ) {
+            kept
+        } else {
+            kept + ("tableWidths=" + clamped.joinToString("-"))
+        }
+        return parts.joinToString(",")
+    }
+
+    /** Widths after a column is inserted at [at] / removed at [at]. */
+    fun widthsAfterAdd(widths: List<Int>, at: Int): List<Int> =
+        widths.toMutableList().apply {
+            add(at.coerceIn(0, size), DEFAULT_COLUMN_WIDTH_DP)
+        }
+
+    fun widthsAfterRemove(widths: List<Int>, at: Int): List<Int> =
+        if (at in widths.indices && widths.size > 1) {
+            widths.filterIndexed { index, _ -> index != at }
+        } else {
+            widths
+        }
 
     /** Where the next cell is, wrapping to the next row and back to the first cell. */
     fun nextCell(table: Table, row: Int, column: Int): Pair<Int, Int> {

@@ -8,6 +8,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
@@ -37,6 +38,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
@@ -65,6 +67,8 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,6 +78,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.geometry.Offset
@@ -124,7 +131,9 @@ import com.blife_os.bisto.ui.components.TagRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /**
  * The one document editor, shared by Notes and Ideas.
@@ -617,6 +626,9 @@ fun DocumentEditorScreen(
         val open = page ?: return
         val block = focusedBlock() ?: return
         if (block.kind == com.blife_os.bisto.core.BlockSplit.Kind.IMAGE.name) return
+        // A table's cells are edited in the grid; a whole-block text transform
+        // here would rewrite pipe lines the writer cannot see.
+        if (block.kind == com.blife_os.bisto.core.BlockSplit.Kind.TABLE.name) return
         val shown = shownOf(block)
         val sel = if (block.id == focusBlockId) selection else TextRange(shown.length)
         val edit = transform(shown, sel.min.coerceIn(0, shown.length), sel.max.coerceIn(0, shown.length))
@@ -763,24 +775,10 @@ fun DocumentEditorScreen(
         }
     }
 
-    // Tap-to-write + full-page swipe, observed from the canvas ancestor (see
-    // PageCanvasGestures for why the old overlay sibling ate every tap). Inert for page
-    // turns while text is selected; taps still resolve so blank space can place the caret.
-    val canvasGestures = rememberPageCanvasGestures(
-        vertical = defaults.nav == PageNav.VERTICAL,
-        swipeEnabled = swipeEnabled && selection.min == selection.max,
-        atTop = scroll.value == 0,
-        atBottom = scroll.value >= scroll.maxValue,
-        onPrevious = { previousPage() },
-        onNext = { nextPage() },
-        onTap = { offset -> onCanvasTap(offset) }
-    )
-
     // Page-change slide: duration follows the system animator scale, so animations-off
     // (and reduced-motion setups that zero it) get an instant change. While a slide runs,
     // tap-to-write is held — the content is translated, so a tap's offset would map to the
-    // wrong block — but swipes are not: a rapid second swipe retargets the slide to the
-    // newest page instead of queueing behind the first.
+    // wrong block.
     val animatorScale = remember {
         android.provider.Settings.Global.getFloat(
             context.contentResolver,
@@ -791,12 +789,146 @@ fun DocumentEditorScreen(
     // Reduced motion, two ways: the Notes-wide animation switch, and the system
     // animator scale Step 4 already honoured. Either one off = instant page change.
     val transitionMs = if (pageAnimations) PageTransition.durationMs(animatorScale) else 0
+
+    // Interactive horizontal page drag: the current page and its neighbour are
+    // both drawn, translated by [dragOffsetPx], so stopping midway shows part
+    // of each. Release settles by progress + velocity (PageTransition), the
+    // completion slide runs from wherever the finger left the pages, and only
+    // then does the page actually change — with the AnimatedContent slide
+    // suppressed, because the pages have already travelled.
+    var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+    var canvasWidthPx by remember { mutableIntStateOf(0) }
+    var dragSettling by remember { mutableStateOf(false) }
+    var dragFromPageId by remember { mutableStateOf(0L) }
+    var suppressSlide by remember { mutableStateOf(false) }
+    var tableTouchActive by remember { mutableStateOf(false) }
+    var settleJob by remember { mutableStateOf<Job?>(null) }
+
+    fun settleDrag(offsetPx: Float, velocityPxPerSec: Float) {
+        val width = canvasWidthPx.toFloat()
+        if (width <= 0f || dragSettling) {
+            dragOffsetPx = 0f
+            return
+        }
+        val hasPrevious = displayedIndex > 0
+        // Past the last page the neighbour is a fresh page, as swipe-to-create
+        // has always promised; its preview is the blank page being created.
+        val decision = PageTransition.settleDirection(
+            offsetPx = offsetPx,
+            widthPx = width,
+            velocityPxPerSec = velocityPxPerSec,
+            hasPrevious = hasPrevious,
+            hasNext = pages.isNotEmpty()
+        )
+        val target = when (decision) {
+            1 -> -width
+            -1 -> width
+            else -> 0f
+        }
+        val duration = PageTransition.settleDurationMs(
+            remainingPx = target - dragOffsetPx,
+            widthPx = width,
+            velocityPxPerSec = velocityPxPerSec,
+            baseMs = transitionMs
+        )
+        val fromIndex = displayedIndex
+        val fromPageId = blocksPageId
+        // Settling from the moment of release: a new touch during the completion
+        // slide cannot start a second drag from a translated canvas and jump.
+        dragFromPageId = fromPageId
+        if (decision != 0) suppressSlide = true
+        dragSettling = true
+        settleJob?.cancel()
+        settleJob = scope.launch {
+            if (duration > 0) {
+                animate(
+                    initialValue = dragOffsetPx,
+                    targetValue = target,
+                    initialVelocity = velocityPxPerSec,
+                    animationSpec = tween(duration, easing = FastOutSlowInEasing)
+                ) { value, _ -> dragOffsetPx = value }
+            } else {
+                dragOffsetPx = target
+            }
+            if (decision == 0) {
+                dragOffsetPx = 0f
+                dragSettling = false
+            } else {
+                // Keep the neighbour covering the canvas until its blocks are
+                // loaded; the blocksPageId effect then resets the offset with
+                // no second slide and no flash of the page just left.
+                rememberCaret()
+                when {
+                    decision < 0 -> goPage(fromIndex - 1)
+                    fromIndex + 1 in pages.indices -> goPage(fromIndex + 1)
+                    else -> {
+                        viewModel.addPage(documentId)
+                        lastPageCreatedAt = System.currentTimeMillis()
+                    }
+                }
+                // Safety net: a load that never lands must not strand the
+                // canvas translated with the neighbour frozen over it.
+                delay(1500)
+                if (dragSettling && blocksPageId == dragFromPageId) {
+                    dragSettling = false
+                    suppressSlide = false
+                    dragOffsetPx = 0f
+                }
+            }
+        }
+    }
+
+    // Tap-to-write + full-page swipe, observed from the canvas ancestor (see
+    // PageCanvasGestures for why the old overlay sibling ate every tap). Inert for page
+    // turns while text is selected, while a table grid has the finger (scrolling
+    // or resizing it must not flip pages), and while a drag is settling; taps
+    // still resolve so blank space can place the caret.
+    val canvasGestures = rememberPageCanvasGestures(
+        vertical = defaults.nav == PageNav.VERTICAL,
+        swipeEnabled = swipeEnabled && selection.min == selection.max &&
+            blocksReady && !dragSettling && !tableTouchActive,
+        atTop = scroll.value == 0,
+        atBottom = scroll.value >= scroll.maxValue,
+        onPrevious = { previousPage() },
+        onNext = { nextPage() },
+        onTap = { offset -> if (!dragSettling && dragOffsetPx == 0f) onCanvasTap(offset) },
+        onHorizontalDrag = { raw ->
+            if (!dragSettling) {
+                settleJob?.cancel()
+                dragOffsetPx = PageTransition.clampDragOffset(
+                    offsetPx = raw,
+                    widthPx = canvasWidthPx.toFloat(),
+                    hasPrevious = displayedIndex > 0,
+                    hasNext = pages.isNotEmpty()
+                )
+            }
+        },
+        onHorizontalDragEnd = { offsetPx, velocity ->
+            settleDrag(
+                PageTransition.clampDragOffset(
+                    offsetPx = offsetPx,
+                    widthPx = canvasWidthPx.toFloat(),
+                    hasPrevious = displayedIndex > 0,
+                    hasNext = pages.isNotEmpty()
+                ),
+                velocity
+            )
+        },
+        onHorizontalDragCancel = { settleDrag(0f, 0f) }
+    )
+
     var lastDisplayedId by remember(documentId) { mutableStateOf(0L) }
     LaunchedEffect(blocksPageId) {
         val previous = lastDisplayedId
         lastDisplayedId = blocksPageId
-        if (previous != 0L && blocksPageId != 0L && previous != blocksPageId &&
-            transitionMs > 0
+        if (dragSettling && blocksPageId != 0L && blocksPageId != dragFromPageId) {
+            // The dragged-to page is loaded and already covering the canvas:
+            // drop the translation and the neighbour preview in the same frame.
+            dragSettling = false
+            suppressSlide = false
+            dragOffsetPx = 0f
+        } else if (previous != 0L && blocksPageId != 0L && previous != blocksPageId &&
+            transitionMs > 0 && !suppressSlide
         ) {
             transitionRunning = true
             delay(transitionMs.toLong())
@@ -1045,12 +1177,16 @@ fun DocumentEditorScreen(
                                 )
                             }
                         }) { Text(stringResource(R.string.editor_open_link)) }
-                        TextButton(onClick = {
-                            val block = caretBlock
-                            if (block != null) {
-                                linkEditing = findLinkEdit(block.id, shownOf(block), selection.min)
+                        // Edit only for a real markdown link; an auto-recognised URL
+                        // or phone number is opened (https/tel) as written.
+                        val markdownLink = caretBlock?.let { block ->
+                            findLinkEdit(block.id, shownOf(block), selection.min)
+                        }
+                        if (markdownLink != null) {
+                            TextButton(onClick = { linkEditing = markdownLink }) {
+                                Text(stringResource(R.string.editor_edit_link))
                             }
-                        }) { Text(stringResource(R.string.editor_edit_link)) }
+                        }
                     }
                 }
                 // Expandable editing panels above the toolbar: heading level, alignment,
@@ -1077,6 +1213,27 @@ fun DocumentEditorScreen(
                                     ) {
                                         applyFocused { t, s, e ->
                                             RichText.setHeading(t, s, e, level)
+                                        }
+                                        toolbarPanel = null
+                                    }
+                                }
+                            }
+                            EditorAction.NUMBER -> {
+                                // Ordered styles side by side; the caret line's own
+                                // style draws selected, applying one renumbers in it.
+                                listOf(
+                                    ListStyle.NUMBER to "1.",
+                                    ListStyle.ROMAN to "I.",
+                                    ListStyle.LOWER_ALPHA to "a.",
+                                    ListStyle.UPPER_ALPHA to "A.",
+                                    ListStyle.ARABIC_ALPHA to "أ."
+                                ).forEach { (style, label) ->
+                                    PanelChoice(
+                                        label = label,
+                                        selected = activeFormats.listStyle == style
+                                    ) {
+                                        applyFocused { t, s, e ->
+                                            ListFormat.apply(t, s, e, style)
                                         }
                                         toolbarPanel = null
                                     }
@@ -1156,7 +1313,7 @@ fun DocumentEditorScreen(
                     onColour = { toolbarPanel = if (toolbarPanel == EditorAction.COLOUR) null else EditorAction.COLOUR },
                     onHeading = { toolbarPanel = if (toolbarPanel == EditorAction.HEADING) null else EditorAction.HEADING },
                     onBullet = { applyFocused { t, s, e -> ListFormat.apply(t, s, e, ListStyle.DOT) } },
-                    onNumber = { applyFocused { t, s, e -> ListFormat.apply(t, s, e, ListStyle.NUMBER) } },
+                    onNumber = { toolbarPanel = if (toolbarPanel == EditorAction.NUMBER) null else EditorAction.NUMBER },
                     onCheck = { applyFocused { t, s, _ -> RichText.toggleCheck(t, s) } },
                     onQuote = { applyFocused { t, s, e -> RichText.togglePrefix(t, s, e, "> ") } },
                     onAlign = { toolbarPanel = if (toolbarPanel == EditorAction.ALIGN) null else EditorAction.ALIGN },
@@ -1231,17 +1388,12 @@ fun DocumentEditorScreen(
                     onAdd = { tag -> onTagsChange(com.blife_os.bisto.core.Tags.add(tags, tag)) },
                     onRemove = { tag -> onTagsChange(com.blife_os.bisto.core.Tags.remove(tags, tag)) }
                 )
-                if (saveState != SaveState.SAVED || (page != null && page.id in heldBack)) {
-                    SaveStateRow(
-                        state = saveState,
-                        heldBack = page != null && page.id in heldBack,
-                        onRetry = { viewModel.retrySave() }
-                    )
-                }
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .weight(1f)
+                        .clipToBounds()
+                        .onSizeChanged { canvasWidthPx = it.width }
                         .then(canvasGestures)
                 ) {
                     when (defaults.separator) {
@@ -1268,7 +1420,133 @@ fun DocumentEditorScreen(
                     // typed into mid-slide — and each page carries its own opaque ground, so
                     // the two never show through each other. A rapid second swipe retargets
                     // this animation to the newest page; the skipped page never flashes.
+                    // The neighbour page during an interactive drag, drawn beside
+                    // the current one so both are visible at once and stopping
+                    // midway shows part of each. It is a frozen preview built from
+                    // the neighbour's stored text (its blocks load for real only
+                    // when the drag settles onto it); past the last page it is the
+                    // blank fresh page a release would create.
+                    if (dragOffsetPx != 0f && defaults.nav != PageNav.VERTICAL &&
+                        canvasWidthPx > 0
+                    ) {
+                        val neighbourIndex = if (dragOffsetPx < 0f) {
+                            displayedIndex + 1
+                        } else {
+                            displayedIndex - 1
+                        }
+                        val neighbour = pages.getOrNull(neighbourIndex)
+                        val creating = dragOffsetPx < 0f && neighbour == null &&
+                            displayedIndex == pages.lastIndex
+                        if (neighbour != null || creating) {
+                            val neighbourLook = PageDefaults.resolvePageLook(
+                                defaults.look,
+                                PageOverrides.fromDocument(documentInk, documentFontSp),
+                                PageOverrides(
+                                    paper = neighbour?.paper,
+                                    background = neighbour?.background,
+                                    ink = neighbour?.ink,
+                                    fontSp = neighbour?.fontSp,
+                                    font = neighbour?.font
+                                )
+                            )
+                            val neighbourTextColor = Color(
+                                TextInk.fromKey(neighbourLook.ink).resolve(ground)
+                            )
+                            val neighbourLettering = when (neighbourLook.font) {
+                                "serif" -> FontFamily.Serif
+                                "mono" -> FontFamily.Monospace
+                                else -> FontFamily.SansSerif
+                            }
+                            val neighbourBackground = com.blife_os.bisto.core.SheetTints
+                                .parseHex(neighbourLook.background)
+                                ?.let { Color(it) } ?: MaterialTheme.colorScheme.background
+                            val neighbourBlocks = remember(neighbour?.id, neighbour?.text) {
+                                val text = neighbour?.text.orEmpty()
+                                val seeds = com.blife_os.bisto.core.BlockSplit.split(text)
+                                if (seeds.isEmpty()) {
+                                    listOf(
+                                        NoteBlockEntity(
+                                            id = "preview-empty",
+                                            pageId = neighbour?.id ?: 0L,
+                                            position = 0,
+                                            kind = com.blife_os.bisto.core.BlockSplit
+                                                .Kind.TEXT.name,
+                                            content = ""
+                                        )
+                                    )
+                                } else {
+                                    seeds.mapIndexed { index, seed ->
+                                        NoteBlockEntity(
+                                            id = "preview-${neighbour?.id}-$index",
+                                            pageId = neighbour?.id ?: 0L,
+                                            position = index,
+                                            kind = seed.kind.name,
+                                            content = seed.content
+                                        )
+                                    }
+                                }
+                            }
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .offset {
+                                        IntOffset(
+                                            (dragOffsetPx + if (dragOffsetPx < 0f) {
+                                                canvasWidthPx
+                                            } else {
+                                                -canvasWidthPx
+                                            }).roundToInt(),
+                                            0
+                                        )
+                                    }
+                                    .background(neighbourBackground)
+                            ) {
+                                PagePaper(
+                                    style = PaperStyle.fromKey(neighbourLook.paper),
+                                    colour = MaterialTheme.colorScheme.onSurface
+                                        .copy(alpha = 0.12f)
+                                )
+                                BoxWithConstraints(Modifier.fillMaxSize()) {
+                                    val neighbourHeight = maxHeight
+                                    Box(
+                                        Modifier.fillMaxSize().verticalScroll(
+                                            rememberScrollState(
+                                                neighbour?.let {
+                                                    viewModel.scrollByPage[it.id]
+                                                } ?: 0
+                                            )
+                                        )
+                                    ) {
+                                        Column(Modifier.heightIn(min = neighbourHeight)) {
+                                            BlockPage(
+                                                blocks = neighbourBlocks,
+                                                colours = colours.copy(
+                                                    text = neighbourTextColor
+                                                ),
+                                                textColor = neighbourTextColor,
+                                                fontSp = neighbourLook.fontSp,
+                                                lettering = neighbourLettering,
+                                                lineSpacing = lineSpacing,
+                                                onTextChange = { _, _, _ -> },
+                                                onSelectionChange = { _, _ -> },
+                                                onEnterAfter = {},
+                                                onBackspaceInEmpty = {},
+                                                onInsertBetween = {},
+                                                readOnly = true
+                                            )
+                                            Spacer(Modifier.height(160.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     key(documentId) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .offset { IntOffset(dragOffsetPx.roundToInt(), 0) }
+                    ) {
                     AnimatedContent(
                         targetState = PageKey(blocksPageId, displayedIndex),
                         contentKey = { it.id },
@@ -1278,7 +1556,7 @@ fun DocumentEditorScreen(
                                 samePage = initialState.id == targetState.id
                             )
                             if (transitionMs == 0 || initialState.id == 0L ||
-                                direction == PageTransitionDirection.NONE
+                                direction == PageTransitionDirection.NONE || suppressSlide
                             ) {
                                 EnterTransition.None togetherWith ExitTransition.None
                             } else if (defaults.nav == PageNav.VERTICAL) {
@@ -1321,6 +1599,12 @@ fun DocumentEditorScreen(
                                     displayedHistory?.record(pageValue())
                                     focusBlockId = id
                                     selection = sel
+                                    // A requested selection is one-shot: once the field
+                                    // reports its own, the stale request must never be
+                                    // re-applied to this or another block (caret jump).
+                                    if (focusSelection != null && focusSelection != sel) {
+                                        focusSelection = null
+                                    }
                                     focusedIndex = blocks.indexOfFirst { it.id == id }.coerceAtLeast(0)
                                     viewModel.setBlockContent(open.id, id, text)
                                     rememberCaret()
@@ -1328,6 +1612,9 @@ fun DocumentEditorScreen(
                                 onSelectionChange = { id, sel ->
                                     focusBlockId = id
                                     selection = sel
+                                    if (focusSelection != null && focusSelection != sel) {
+                                        focusSelection = null
+                                    }
                                     focusedIndex = blocks.indexOfFirst { it.id == id }.coerceAtLeast(0)
                                     rememberCaret()
                                 },
@@ -1412,6 +1699,13 @@ fun DocumentEditorScreen(
                                     relinkPicker.launch("image/*")
                                 },
                                 onMessage = { res -> message = context.getString(res) },
+                                onTableDataChange = { index, data ->
+                                    val open = displayedPage ?: return@BlockPage
+                                    blocks.getOrNull(index)?.let { block ->
+                                        viewModel.setBlockData(open.id, block.id, data)
+                                    }
+                                },
+                                onTableTouch = { active -> tableTouchActive = active },
                                 onImageMove = { index, up ->
                                     val open = displayedPage ?: return@BlockPage
                                     val to = if (up) index - 1 else index + 1
@@ -1478,6 +1772,17 @@ fun DocumentEditorScreen(
                       }
                     }
                     }
+                    }
+                    // Overlay, not layout: saving state never moves the page.
+                    if (saveState != SaveState.SAVED || (page != null && page.id in heldBack)) {
+                        Box(Modifier.align(Alignment.TopEnd)) {
+                            SaveStateRow(
+                                state = saveState,
+                                heldBack = page != null && page.id in heldBack,
+                                onRetry = { viewModel.retrySave() }
+                            )
+                        }
+                    }
                 }
                 if (overview) {
                     ModalBottomSheet(
@@ -1496,6 +1801,7 @@ fun DocumentEditorScreen(
                             onRename = { pageId, title -> viewModel.renamePage(pageId, title) },
                             onDuplicate = { index -> viewModel.duplicatePage(documentId, index) },
                             onDelete = { index -> viewModel.deletePage(documentId, index) },
+                            onDeleteMany = { ids -> viewModel.deletePages(documentId, ids) },
                             onMove = { from, to -> viewModel.movePage(documentId, from, to) },
                             onBulk = { ids, field, value, mode ->
                                 viewModel.applyBulk(documentId, ids, field, value, mode)
@@ -1940,10 +2246,19 @@ private fun PageSelector(current: Int, total: Int, onClick: () -> Unit) {
     }
 }
 
+/**
+ * Saving/saved/failed as an overlay pill in the canvas corner, never a layout row:
+ * appearing or disappearing must not push the page, caret or scroll position around
+ * while typing (the old in-column row did exactly that on every autosave).
+ */
 @Composable
 private fun SaveStateRow(state: SaveState, heldBack: Boolean, onRetry: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        modifier = Modifier
+            .padding(8.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+            .padding(horizontal = 10.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -1958,8 +2273,7 @@ private fun SaveStateRow(state: SaveState, heldBack: Boolean, onRetry: () -> Uni
                 MaterialTheme.colorScheme.error
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            modifier = Modifier.weight(1f)
+            }
         )
         if (state == SaveState.FAILED) {
             TextButton(onClick = onRetry) {

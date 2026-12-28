@@ -18,11 +18,14 @@ enum class ProjectStatus { ACTIVE, PAUSED, DONE }
 enum class IdeaStatus { IDEA, PLANNED, STARTED, DONE, PARKED }
 
 /**
- * One-line ideas are captured in a breath and live as a title; full ideas open into the
- * shared document page. Promoting one to the other changes only this field — the row, its
- * id, group, tags and (from Phase 7) its relationships are the same idea throughout.
+ * One-line ideas are captured in a breath and live as a title; to-do ideas are a
+ * checklist of tasks; full ideas open into the shared document page. Promoting one
+ * to another changes only this field — the row, its id, group, tags and (from
+ * Phase 7) its relationships are the same idea throughout. Stored by name in the
+ * existing TEXT column, so TODO needed no schema change; to-do lists made before
+ * it existed are FULL rows whose page is only checklist lines (see IdeaInterfaces).
  */
-enum class IdeaKind { ONE_LINE, FULL }
+enum class IdeaKind { ONE_LINE, TODO, FULL }
 
 enum class GoalStatus { OPEN, DONE, DROPPED }
 

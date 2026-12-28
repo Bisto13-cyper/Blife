@@ -1,7 +1,7 @@
-# Blife 0.49.0 — phone test checklist
+# Blife 0.50.0 — phone test checklist
 
 For the owner, in order. The Notes/Ideas editor specification (Steps
-1–7, 0.49.0) is compile- and unit-tested but has not run on a real
+1–7, 0.49.0) and Round 15 (0.50.0) are compile- and unit-tested but has not run on a real
 phone yet, so this pass is the device proof — section 4 (the nine
 tap-to-write tests) and the Definition-of-Done checklist at the end are
 the parts that only a device can settle. Stop at the first failure,
@@ -15,7 +15,7 @@ note the step number, and keep the backup from step 0.
 2. Note your current version (Settings/About) — from 0.48.1 the new
    build migrates the database **v34 → v35** (page titles) on first
    open; from 0.38.1 it migrates **v28 → v35**.
-3. Install the 0.49.0 debug APK over the old one (same
+3. Install the 0.50.0 debug APK over the old one (same
    `com.blife_os.bisto.debug` package; do not uninstall first, or the
    data goes with it).
 
@@ -25,7 +25,7 @@ note the step number, and keep the backup from step 0.
       real tasks/habits.
 - [ ] Notes, Ideas, Sheets, People, Projects, Roadmap all show your
       existing content with titles/covers intact.
-- [ ] Settings shows version 0.49.0.
+- [ ] Settings shows version 0.50.0.
 
 ## 2. Notes editor (Phase 1–2)
 
@@ -192,6 +192,85 @@ until the owner runs it.
 - [ ] No data loss: existing notes/ideas/pages/relations/history
       intact after install and after the settings pass; a fresh
       backup exports and restores.
+
+## Round 15 final — 14 scenarios (0.50.0)
+
+Editor stability, tables and page order (parts A+B), then idea faces,
+unified settings and the Sheets toolbar (part C). No schema change in
+0.50.0 (still v35); existing one-line and to-do ideas must open with
+their data intact.
+
+- [ ] 1. Markdown typing: type `# `, `- `, `- [ ] `, `> `, `**bold**`
+      in a note and an idea — each converts as typed, caret stays where
+      you were writing, Backspace at the marker reverts it, and a link
+      typed/pasted opens on tap without moving the caret.
+- [ ] 2. Table: insert a table, type in cells, add/remove a row and a
+      column, leave and reopen — the grid, cell text and column widths
+      survive; tapping a cell edits that cell only.
+- [ ] 3. Page order: in the page overview, drag pages to reorder;
+      swipe/selector order follows the new order; multi-select pages
+      and delete/move them without losing the pages you kept.
+- [ ] 4. Idea details stay inside: on the Ideas shelf (list, grid and
+      board), in search results and on Home, cards show status but
+      tapping it changes nothing, there is no Details button and no
+      bulk Tag; long-press selection still moves/reorders/deletes.
+      Opening the idea is the only way to edit status, priority,
+      reminder, tags and related items — and all of those still work
+      inside, in each of the three faces.
+- [ ] 5. Related/person/project: from a person or project, a linked
+      idea opens (viewing kept); its details cannot be edited from
+      there. Inside the idea, Related still links/unlinks and opens.
+- [ ] 6. One-line capture: + → One-line, type and Add three entries in
+      a row without the dialog closing; each shows as a short saved
+      entry, Done closes, and all three are on the shelf in the open
+      group.
+- [ ] 7. One-line face: open a one-line idea — compact entry only, no
+      page/title/document controls, keyboard ready; edit the text,
+      Save (or Done/back), reopen and the new text is there; "Add
+      another" saves more entries beside it; Details → Open as full
+      idea promotes the same idea to a page with its text intact.
+- [ ] 8. Existing one-line ideas from before 0.50.0 open in the
+      compact face (not promoted to a page) with title, group, tags,
+      status and reminder unchanged.
+- [ ] 9. To-do creation: + → To-do list opens an empty task list with
+      the add field; add three tasks in a row (focus stays), name the
+      list, leave and reopen — title and tasks are there.
+- [ ] 10. To-do use: tap a checkbox — the task completes immediately
+      (tick, strikethrough, progress count) with no editor opening;
+      tap again to reopen it; tap task text to edit it; delete a task;
+      Clear completed asks first and removes only completed tasks.
+      Rows are comfortable, checkbox and text aligned, in Arabic/RTL
+      too.
+- [ ] 11. Existing to-do lists from before 0.50.0 (checklist pages)
+      open in the task face with every task and tick intact; ticking
+      one, then Details → Open as full idea, shows the same checklist
+      on a page and it stays a full idea on reopen. A full idea with
+      prose plus checklist lines still opens as a full idea.
+- [ ] 12. Unified settings: app Settings hub and each section
+      (Appearance/Looks, Themes, People, Features, History,
+      Shortcuts, Crash), Notes/Ideas gear settings, tab style sheet,
+      Sheets settings hub and in-sheet Sheet settings, and Idea
+      details all show the same titled sections, card groups,
+      dividers and row spacing/typography; every switch/chip/action
+      still changes its real value, and Notes-wide vs default-page vs
+      per-page scopes behave exactly as before (defaults never rewrite
+      an overridden page).
+- [ ] 13. Sheets toolbar: open a sheet with a long title — Exit,
+      undo, redo, search, settings gear and overflow sit in one row
+      beside the (ellipsised) title, nothing underneath or under the
+      status bar; gear opens Sheet settings, overflow reaches Add
+      column and Related, search/undo/redo work, grid content starts
+      below the bar with room to scroll. On the Sheets shelf,
+      long-press to select: count, add-to-group, copy, delete,
+      settings gear and Exit are one compact row; Sheets settings and
+      the model editor open full-screen with their top bar at the top,
+      below the status bar, not under the profile strip.
+- [ ] 14. Regression sweep: Notes and full Ideas open/edit/exit with
+      gear settings and overflow as before; a sheet edits cells and
+      exits cleanly; backup export then restore keeps one-line, to-do
+      (ticks included) and full ideas, groups and relations; Arabic
+      UI shows the new one-line/to-do/settings strings with no English
+      leftovers.
 
 ## If something fails
 

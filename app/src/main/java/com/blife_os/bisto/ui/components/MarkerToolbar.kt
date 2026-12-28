@@ -1,6 +1,8 @@
 package com.blife_os.bisto.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,7 +45,7 @@ fun MarkerToolbar(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -52,6 +54,9 @@ fun MarkerToolbar(
             MarkerButton("٭") { onMarker(ListStyle.STAR) }
             MarkerButton("1.") { onMarker(ListStyle.NUMBER) }
             MarkerButton("I.") { onMarker(ListStyle.ROMAN) }
+            MarkerButton("a.") { onMarker(ListStyle.LOWER_ALPHA) }
+            MarkerButton("A.") { onMarker(ListStyle.UPPER_ALPHA) }
+            MarkerButton("أ.") { onMarker(ListStyle.ARABIC_ALPHA) }
         }
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 6.dp),

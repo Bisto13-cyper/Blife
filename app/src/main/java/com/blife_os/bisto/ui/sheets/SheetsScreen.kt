@@ -43,6 +43,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -58,7 +62,10 @@ import com.blife_os.bisto.core.SheetType
 import com.blife_os.bisto.data.entity.SheetEntity
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
@@ -460,33 +467,67 @@ fun SheetsScreen(
         containerColor = Color.Transparent,
         topBar = {
             if (selecting) {
-                // The bar sits at the top, where his thumb is not covering the sheets he picked.
+                // One compact row (item 15): count, then icon controls with
+                // the settings gear beside Exit. Five wide text buttons
+                // overflowed the phone width and wrapped underneath each
+                // other; icons keep every control on the bar, named for
+                // accessibility, and the count ellipsises instead.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.surface)
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = stringResource(R.string.sheet_selected, chosen.size),
                         style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(start = 8.dp).weight(1f)
                     )
-                    TextButton(onClick = { addingToGroup = true }, enabled = chosen.isNotEmpty()) {
-                        Text(stringResource(R.string.sheet_add_to_group))
+                    IconButton(
+                        onClick = { addingToGroup = true },
+                        enabled = chosen.isNotEmpty()
+                    ) {
+                        Icon(
+                            Icons.Filled.Add,
+                            contentDescription = stringResource(R.string.sheet_add_to_group)
+                        )
                     }
-                    TextButton(onClick = { bulkOpen = true }, enabled = chosen.isNotEmpty()) {
-                        Text("\u2699", style = MaterialTheme.typography.titleMedium)
+                    IconButton(
+                        onClick = { viewModel.duplicateMany(chosen.toList()) },
+                        enabled = chosen.isNotEmpty()
+                    ) {
+                        Icon(
+                            Icons.Filled.Share,
+                            contentDescription = stringResource(R.string.sheet_copy)
+                        )
                     }
-                    TextButton(onClick = { confirmingBulkDelete = true }, enabled = chosen.isNotEmpty()) {
-                        Text("\u2715", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
+                    IconButton(
+                        onClick = { confirmingBulkDelete = true },
+                        enabled = chosen.isNotEmpty()
+                    ) {
+                        Icon(
+                            Icons.Filled.Delete,
+                            contentDescription = stringResource(R.string.common_delete),
+                            tint = MaterialTheme.colorScheme.error
+                        )
                     }
-                    TextButton(onClick = { viewModel.duplicateMany(chosen.toList()) }, enabled = chosen.isNotEmpty()) {
-                        Text(stringResource(R.string.sheet_copy))
+                    IconButton(
+                        onClick = { bulkOpen = true },
+                        enabled = chosen.isNotEmpty()
+                    ) {
+                        Icon(
+                            Icons.Filled.Settings,
+                            contentDescription = stringResource(R.string.sheet_bulk_settings)
+                        )
                     }
-                    TextButton(onClick = { selecting = false; chosen.clear() }) {
-                        Text("\u2039", style = MaterialTheme.typography.titleMedium)
+                    IconButton(onClick = { selecting = false; chosen.clear() }) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.sheet_selection_exit)
+                        )
                     }
                 }
             }
@@ -830,7 +871,22 @@ fun SheetsScreen(
 
     if (modelsOpen) {
         // The settings live on their own screen now, one section at a time.
-        androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+        // A full-screen dialog, not a surface inside the tab (item 15): the
+        // tab area sits under Home's profile strip, so an in-tab surface
+        // put the settings top bar underneath the top controls. In its own
+        // window the bar is at the real top, inset below the status bar by
+        // BlifeTopBar itself (decorFitsSystemWindows off, edge-to-edge
+        // like the activity).
+        Dialog(
+            onDismissRequest = { modelsOpen = false },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+        androidx.compose.material3.Surface(
+            Modifier.fillMaxSize().navigationBarsPadding()
+        ) {
             SheetSettingsScreen(
                 models = viewModel.builtIns(subject, exam, score, max, percent, weight) + savedModels,
                 groups = groupRefs,
@@ -867,10 +923,21 @@ fun SheetsScreen(
                 ) }
             )
         }
+        }
     }
 
     editingModel?.let { model ->
-        androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+        // Same full-screen window as the settings above (item 15).
+        Dialog(
+            onDismissRequest = { editingModel = null },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+        androidx.compose.material3.Surface(
+            Modifier.fillMaxSize().navigationBarsPadding()
+        ) {
             ModelEditorScreen(
                 start = model,
                 savedThemes = savedThemes,
@@ -884,6 +951,7 @@ fun SheetsScreen(
                 },
                 onBack = { editingModel = null }
             )
+        }
         }
     }
 

@@ -39,6 +39,10 @@ import androidx.compose.ui.unit.dp
 import com.blife_os.bisto.R
 import com.blife_os.bisto.data.entity.RoadmapEntity
 import com.blife_os.bisto.ui.components.BlifeTopBar
+import com.blife_os.bisto.ui.components.SettingsDivider
+import com.blife_os.bisto.ui.components.SettingsLabelledContent
+import com.blife_os.bisto.ui.components.SettingsNote
+import com.blife_os.bisto.ui.components.SettingsSection
 import com.blife_os.bisto.ui.components.UriImage
 import com.blife_os.bisto.ui.components.rememberImagePicker
 import com.blife_os.bisto.ui.notes.NoteImages
@@ -128,11 +132,16 @@ fun RoadmapAppearanceScreen(
                 }
             }
 
-            SectionTitle(stringResource(R.string.roadmap_outer_background))
-            ColorRow(selected = outer, onPick = { outer = it })
-            SectionTitle(stringResource(R.string.roadmap_inner_background))
-            ColorRow(selected = inner, onPick = { inner = it })
-            SectionTitle(stringResource(R.string.roadmap_inner_image))
+            SettingsSection(title = stringResource(R.string.roadmap_appearance)) {
+            SettingsLabelledContent(title = stringResource(R.string.roadmap_outer_background)) {
+                ColorRow(selected = outer, onPick = { outer = it })
+            }
+            SettingsDivider()
+            SettingsLabelledContent(title = stringResource(R.string.roadmap_inner_background)) {
+                ColorRow(selected = inner, onPick = { inner = it })
+            }
+            SettingsDivider()
+            SettingsLabelledContent(title = stringResource(R.string.roadmap_inner_image)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -152,11 +161,9 @@ fun RoadmapAppearanceScreen(
                     }
                 }
             }
-            Text(
-                text = stringResource(R.string.roadmap_inner_image_hint),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            SettingsNote(stringResource(R.string.roadmap_inner_image_hint))
+            }
+            }
 
             Spacer(Modifier.size(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -183,15 +190,6 @@ fun RoadmapAppearanceScreen(
     }
 }
 
-@Composable
-private fun SectionTitle(text: String) {
-    Text(
-        text = text.uppercase(),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 14.dp, bottom = 6.dp)
-    )
-}
 
 @Composable
 private fun ColorRow(selected: Long?, onPick: (Long?) -> Unit) {

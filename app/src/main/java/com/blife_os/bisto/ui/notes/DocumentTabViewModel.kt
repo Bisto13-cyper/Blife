@@ -364,11 +364,18 @@ abstract class DocumentTabViewModel(
         if (index !in _pages.value.indices) return
         // "Original (Copy)" in the screen's language, from the title the selector shows.
         val app = getApplication<android.app.Application>()
-        val copyTitle = com.blife_os.bisto.core.PageOrder.copyTitle(
-            title = _pages.value.getOrNull(index)?.title.orEmpty(),
-            untitledLabel = app.getString(com.blife_os.bisto.R.string.page_untitled),
-            copySuffix = app.getString(com.blife_os.bisto.R.string.page_copy_suffix)
-        )
+        val sourceTitle = _pages.value.getOrNull(index)?.title.orEmpty()
+        // An automatically named page (Page 2) copies as another automatic page,
+        // so both renumber with position; only a custom name earns "(Copy)".
+        val copyTitle = if (com.blife_os.bisto.core.PageOrder.isAutoTitle(sourceTitle)) {
+            ""
+        } else {
+            com.blife_os.bisto.core.PageOrder.copyTitle(
+                title = sourceTitle,
+                untitledLabel = app.getString(com.blife_os.bisto.R.string.page_untitled),
+                copySuffix = app.getString(com.blife_os.bisto.R.string.page_copy_suffix)
+            )
+        }
         runSave {
             val at = blockRepo.duplicatePage(ownerKind, documentId, index, copyTitle)
             refreshPagesLocked()
@@ -396,6 +403,39 @@ abstract class DocumentTabViewModel(
             // otherwise. Deleting the only page lands on its fresh empty replacement.
             _pageIndex.value = com.blife_os.bisto.core.PageOrder
                 .indexAfterDelete(countBefore, index, currentBefore)
+                .coerceIn(0, _pages.value.lastIndex.coerceAtLeast(0))
+            loadBlocksLocked()
+            deleteImageFiles(orphanedImages)
+        }
+    }
+
+    /**
+     * Deletes exactly the selected pages, with the same cleanup as deleting one:
+     * caret/scroll/undo state of the deleted pages is dropped, relations and
+     * orphaned images are handled in the repository, and the current page after
+     * is the same page if it survived, else the next surviving page (or the
+     * previous, or the fresh empty page when everything was selected).
+     */
+    fun deletePages(documentId: Long, pageIds: List<Long>) {
+        val chosen = pageIds.toSet()
+        if (chosen.isEmpty()) return
+        val countBefore = _pages.value.size
+        val currentBefore = _pageIndex.value
+        val deletedIndices = _pages.value.mapIndexedNotNull { index, page ->
+            if (page.id in chosen) index else null
+        }.toSet()
+        if (deletedIndices.isEmpty()) return
+        runSave {
+            val orphanedImages = blockRepo.deletePages(ownerKind, documentId, chosen)
+            chosen.forEach { deletedId ->
+                caretByPage.remove(deletedId)
+                scrollByPage.remove(deletedId)
+                histories.remove(deletedId)
+                startedHistories.remove(deletedId)
+            }
+            refreshPagesLocked()
+            _pageIndex.value = com.blife_os.bisto.core.PageOrder
+                .indexAfterDeleteMany(countBefore, deletedIndices, currentBefore)
                 .coerceIn(0, _pages.value.lastIndex.coerceAtLeast(0))
             loadBlocksLocked()
             deleteImageFiles(orphanedImages)

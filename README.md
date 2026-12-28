@@ -11,13 +11,13 @@ offline — the app declares **no INTERNET permission**. The only egress is
 what you explicitly export/share, Android Auto Backup if you enable it,
 and device-to-device Bluetooth transfer in Connect.
 
-**Current build:** debug `0.49.1` (versionCode 53, package
+**Current build:** debug `0.50.0` (versionCode 54, package
 `com.blife_os.bisto.debug`) · release line `0.1` (versionCode 1, package
 `com.blife_os.bisto`) · Room schema **v35** (48 tables, migrations 1→35,
 no destructive fallback) · minSdk 26, targetSdk 35 · Kotlin, Jetpack
 Compose, Room, Material 3, WorkManager · English/Arabic (RTL) strings.
 
-> Installing the 0.49.1 debug build over an older one migrates the
+> Installing the 0.50.0 debug build over an older one migrates the
 > database (v34→35 from 0.48.1, v28→35 from the last pushed build before
 > that). Export a
 > backup first (Settings → Backup), then follow
@@ -37,10 +37,14 @@ Compose, Room, Material 3, WorkManager · English/Arabic (RTL) strings.
   groups/subgroups, tags, multi-select, per-page settings over global
   defaults, Markdown/PDF import/export, and bounded version history
   (pin, compare, restore) stored compressed and deduplicated on-device.
-- **Ideas** — the same document engine as Notes, with a different job:
-  one-line quick capture that promotes in place to a full idea, status
-  workflow, priority, tags, reminders, groups, list/grid/board views,
-  search/filters, copy/move to Notes, inbox conversion.
+- **Ideas** — three faces, one row each: a one-line idea is a compact
+  capture entry (quick multiple entries, no document page), a to-do idea
+  is a dedicated task list (add, tick in place, clear completed), and a
+  full idea uses the same document engine as Notes. Details (status,
+  priority, tags, reminder, related, convert, promote) are edited only
+  inside the idea; shelves, search, home and related items only view and
+  open. Groups, list/grid/board views, search/filters, copy/move to
+  Notes, inbox conversion.
 - **Sheets** — typed tables (text, number, boolean, checkbox, date/time,
   select/multi-select, status, progress, rating, URL/email/phone, image,
   person/relation reference, formula, created/modified), global Models
@@ -100,7 +104,7 @@ with your SDK path, and CI uses the SDK the runner already has.
 ## Versions, signing and workflows
 
 Two version tracks, two packages, so debug and release install side by
-side: **debug** `com.blife_os.bisto.debug` (currently 0.49.1/53) and
+side: **debug** `com.blife_os.bisto.debug` (currently 0.50.0/54) and
 **release** `com.blife_os.bisto` (0.1/1). Both numbers live in
 `app/build.gradle.kts` and are applied per variant. No keystore is
 committed (`*.jks`, `*.keystore`, `keystore/` are git-ignored).
@@ -183,6 +187,39 @@ as artifacts even when a job fails.
 
 Build-by-build history, newest first. Sections describe the build they
 name; the summary above is the current truth.
+
+### What is in this build (0.50.0: Round 15 — editor stability, tables, idea faces, unified settings, Sheets toolbar)
+
+Round 15 in three parts. Editor: markdown-as-you-type, cursor and link
+stability fixes; real tables (insert, edit cells, add/remove rows and
+columns); page drag-reorder in the overview and multi-select. Ideas:
+details are now editable only inside the idea — cards show status
+read-only, the external details sheet, status tap and bulk tagging are
+gone from the shelf/board/search, while opening from anywhere still
+works. One-line ideas open as a compact capture entry (small field,
+type immediately, Add saves and clears for quick multiple entries, no
+title/document controls) instead of promoting into a page; to-do ideas
+(kind `TODO`, stored in the existing kind column — no schema change;
+older checklist-only lists are recognised and open the same way) open
+as a dedicated task list: add tasks, tick a checkbox to complete
+immediately, edit/delete rows, clear completed, progress count. Tasks
+stay checklist lines on the idea's page, so backup/export/convert and
+promotion to a full idea keep the same data. Settings: one shared
+design system (`ui/components/SettingsUi.kt` — titled sections, card
+groups, dividers, switch/nav/action/labelled rows) applied across app
+settings, Notes/Ideas settings, tab style, Sheets settings (hub and
+in-sheet dialog), idea details, Looks and Roadmap appearance, with
+global/default/per-page scopes unchanged. Sheets toolbar root cause:
+the editor bar carried four icon buttons plus two wide text buttons
+(Related, Settings), wider than the phone, so the title was crushed
+and the last controls overflowed under/off the bar; the selection bar
+had five wrapping text buttons; and Sheets settings/model editor were
+surfaces inside the tab area, under Home's profile strip. Now the
+editor bar is one icon row beside Exit (undo, redo, search, settings
+gear, overflow for add-column/related, title ellipsised), the
+selection bar is compact icons with settings beside Exit, and Sheets
+settings/model editor open as full-screen windows inset below the
+status bar. No schema change (v35); English/Arabic strings at parity.
 
 ### What is in this build (0.49.1: editor compile fix)
 

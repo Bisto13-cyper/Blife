@@ -503,6 +503,8 @@ class Preferences(context: Context) {
         _historySettings.value = readHistorySettings()
         _notesPage.value = readPage(KEY_NOTES_PAGE, PageStyle())
         _ideasPage.value = readPage(KEY_IDEAS_PAGE, PageStyle())
+        _ideaFullOverrides.value =
+            prefs.getStringSet(KEY_IDEA_FULL_OVERRIDES, emptySet())?.toSet() ?: emptySet()
     }
 
     fun setPetCorner(corner: PetCorner) {
@@ -582,6 +584,28 @@ class Preferences(context: Context) {
             .putBoolean(KEY_THEME_DIM, next.nightDim)
             .apply()
         _theme.value = next
+    }
+
+    /**
+     * Ideas promoted from a legacy checklist-only to-do list to a full idea,
+     * by stable id. Their kind column already says FULL — the same value the
+     * old to-do creation wrote — so this marker is what stops the legacy
+     * to-do guess (core/IdeaInterfaces) from reopening them as to-do lists.
+     * Backup carries it with every other preference (exportAll is generic),
+     * and refreshAll re-reads it after a restore, so a promoted idea stays
+     * a full idea across backup → wipe → restore.
+     */
+    private val _ideaFullOverrides = MutableStateFlow(
+        prefs.getStringSet(KEY_IDEA_FULL_OVERRIDES, emptySet())?.toSet() ?: emptySet()
+    )
+    val ideaFullOverrides: StateFlow<Set<String>> = _ideaFullOverrides.asStateFlow()
+
+    fun setIdeaFullOverride(stableId: String, on: Boolean) {
+        if (stableId.isBlank()) return
+        val next = if (on) _ideaFullOverrides.value + stableId
+        else _ideaFullOverrides.value - stableId
+        prefs.edit().putStringSet(KEY_IDEA_FULL_OVERRIDES, next).apply()
+        _ideaFullOverrides.value = next
     }
 
     private fun readProfile(): Profile = Profile(
@@ -676,6 +700,7 @@ class Preferences(context: Context) {
         const val KEY_LOOKS = "look_saved"
         const val KEY_PET = "pet_choice"
         const val KEY_PET_CORNER = "pet_corner"
+        const val KEY_IDEA_FULL_OVERRIDES = "idea_full_overrides"
     private const val KEY_SHEET_THEMES = "sheet_themes"
     private const val KEY_SHEET_THEME = "sheet_theme_default"
     }

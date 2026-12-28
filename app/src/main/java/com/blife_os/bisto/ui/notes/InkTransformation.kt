@@ -60,6 +60,14 @@ class InkVisualTransformation(private val ground: Long = 0xFF0A0B0DL) : VisualTr
         }
         origToVis[source.length] = vi
         visToOrig[vi] = source.length
+        // Monotonic maps, as in RichText: hidden markers may hold the caret still
+        // in visible coordinates, never send it backwards.
+        for (i in 1..source.length) {
+            if (origToVis[i] < origToVis[i - 1]) origToVis[i] = origToVis[i - 1]
+        }
+        for (i in 1..vi) {
+            if (visToOrig[i] < visToOrig[i - 1]) visToOrig[i] = visToOrig[i - 1]
+        }
 
         val mapping = object : OffsetMapping {
             override fun originalToTransformed(offset: Int): Int =

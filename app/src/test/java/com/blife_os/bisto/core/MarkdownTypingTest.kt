@@ -98,7 +98,8 @@ class MarkdownTypingTest {
         assertEquals("•  buy milk", edit.text)
         val rendered = RichText.render(edit.text)
         assertEquals(LineKind.BULLET, rendered.lines[0].kind)
-        assertEquals("buy milk", rendered.text.trim())
+        // The bullet itself is drawn (hiding it made •/° look broken on device).
+        assertEquals("•  buy milk", rendered.text)
     }
 
     @Test

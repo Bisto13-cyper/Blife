@@ -37,7 +37,10 @@ import com.blife_os.bisto.core.RelationTags
 import com.blife_os.bisto.core.TagProblem
 import com.blife_os.bisto.data.entity.RelationTagEntity
 import com.blife_os.bisto.ui.components.Dot
-import com.blife_os.bisto.ui.components.SectionHeader
+import com.blife_os.bisto.ui.components.SettingsDivider
+import com.blife_os.bisto.ui.components.SettingsNote
+import com.blife_os.bisto.ui.components.SettingsSection
+import com.blife_os.bisto.ui.components.SettingsSwitchRow
 import com.blife_os.bisto.ui.components.tagColour
 import com.blife_os.bisto.ui.people.PeopleViewModel
 
@@ -59,21 +62,24 @@ fun PeopleSection(
     var colour by remember { mutableStateOf(RelationTags.COLOURS.first()) }
     var deleting by remember { mutableStateOf<RelationTagEntity?>(null) }
 
-    SectionHeader(stringResource(R.string.settings_profile_lines))
-    SwitchRow(
-        title = stringResource(R.string.profile_show_date),
-        checked = display.showDate
-    ) { on -> viewModel.updateProfileDisplay { it.copy(showDate = on) } }
-    SwitchRow(
-        title = stringResource(R.string.profile_show_hijri),
-        checked = display.showHijri
-    ) { on -> viewModel.updateProfileDisplay { it.copy(showHijri = on) } }
-    SwitchRow(
-        title = stringResource(R.string.profile_show_birthday),
-        checked = display.showBirthday
-    ) { on -> viewModel.updateProfileDisplay { it.copy(showBirthday = on) } }
+    SettingsSection(title = stringResource(R.string.settings_profile_lines)) {
+        SettingsSwitchRow(
+            title = stringResource(R.string.profile_show_date),
+            checked = display.showDate
+        ) { on -> viewModel.updateProfileDisplay { it.copy(showDate = on) } }
+        SettingsDivider()
+        SettingsSwitchRow(
+            title = stringResource(R.string.profile_show_hijri),
+            checked = display.showHijri
+        ) { on -> viewModel.updateProfileDisplay { it.copy(showHijri = on) } }
+        SettingsDivider()
+        SettingsSwitchRow(
+            title = stringResource(R.string.profile_show_birthday),
+            checked = display.showBirthday
+        ) { on -> viewModel.updateProfileDisplay { it.copy(showBirthday = on) } }
+    }
 
-    SectionHeader(stringResource(R.string.person_tags_title))
+    SettingsSection(title = stringResource(R.string.person_tags_title)) {
     tags.forEach { tag ->
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
             Dot(color = tagColour(tag.colour), size = 10)
@@ -149,12 +155,8 @@ fun PeopleSection(
             }
         }
     }
-    Text(
-        text = stringResource(R.string.person_tags_note),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 8.dp, bottom = 16.dp)
-    )
+    SettingsNote(stringResource(R.string.person_tags_note))
+    }
 
     deleting?.let { tag ->
         androidx.compose.material3.AlertDialog(
@@ -171,16 +173,5 @@ fun PeopleSection(
                 TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.common_cancel)) }
             }
         )
-    }
-}
-
-@Composable
-private fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(text = title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange)
     }
 }

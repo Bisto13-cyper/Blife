@@ -116,7 +116,6 @@ fun IdeasTabScreen(
     var filterPriorities by remember { mutableStateOf<Set<Priority>>(emptySet()) }
     var filterKinds by remember { mutableStateOf<Set<IdeaKind>>(emptySet()) }
     var filterTag by remember { mutableStateOf("") }
-    var detailsIdeaId by remember { mutableStateOf<Long?>(null) }
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     var currentGroupId by rememberSaveable { mutableLongStateOf(0L) }
     var scopeAll by rememberSaveable { mutableStateOf(true) }
@@ -175,7 +174,6 @@ fun IdeasTabScreen(
 
     var selecting by remember { mutableStateOf(false) }
     val chosen = remember { mutableStateListOf<Long>() }
-    var tagging by remember { mutableStateOf(false) }
     var confirmingDelete by remember { mutableStateOf(false) }
     var deleteHistoryCount by remember { mutableStateOf(0) }
     LaunchedEffect(confirmingDelete) {
@@ -194,8 +192,6 @@ fun IdeasTabScreen(
     var message by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val capturedMessage = stringResource(R.string.idea_capture_saved)
-    val copiedMessage = stringResource(R.string.idea_converted_copy)
-    val movedMessage = stringResource(R.string.idea_converted_move)
     LaunchedEffect(message) {
         val text = message ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(text)
@@ -218,12 +214,9 @@ fun IdeasTabScreen(
     }
 
     fun openIdea(note: IdeaEntity) {
-        // Opening a one-line idea promotes it in place first: same id, then the page.
-        if (note.kind == IdeaKind.ONE_LINE) {
-            viewModel.promote(note.id) { onOpenIdea(it) }
-        } else {
-            onOpenIdea(note.id)
-        }
+        // Opening never edits: each kind opens in its own face inside the
+        // idea (one-line entry, to-do list, full page), kind untouched.
+        onOpenIdea(note.id)
     }
 
     fun moveGroupInShelf(group: DocumentGroupEntity, up: Boolean) {
@@ -253,7 +246,10 @@ fun IdeasTabScreen(
             if (selecting) {
                 com.blife_os.bisto.ui.components.SelectionBar(
                     count = chosen.size,
-                    onTag = { tagging = true },
+                    // No bulk tags here: idea details are edited only
+                    // inside the idea (item 12). Selection keeps
+                    // organisation: move, reorder, delete.
+                    onTag = null,
                     onDelete = { confirmingDelete = true },
                     onCancel = { selecting = false; chosen.clear() }
                 )
@@ -371,8 +367,6 @@ fun IdeasTabScreen(
                                                 selecting = true
                                                 if (!chosen.contains(note.id)) chosen.add(note.id)
                                             },
-                                            onStatusTap = { viewModel.cycleStatus(note.id) },
-                                            onDetails = { detailsIdeaId = note.id },
                                             onMoveToGroup = { movingNoteId = note.id },
                                             onMoveUp = { moveNoteInShelf(note, true) },
                                             onMoveDown = { moveNoteInShelf(note, false) }
@@ -404,8 +398,6 @@ fun IdeasTabScreen(
                             selecting = true
                             if (!chosen.contains(note.id)) chosen.add(note.id)
                         },
-                        onStatusTap = { viewModel.cycleStatus(note.id) },
-                        onDetails = { detailsIdeaId = note.id },
                         onMoveToGroup = { movingNoteId = note.id },
                         onMoveUp = { moveNoteInShelf(note, true) },
                         onMoveDown = { moveNoteInShelf(note, false) }
@@ -467,8 +459,6 @@ fun IdeasTabScreen(
                                             selecting = true
                                             if (!chosen.contains(note.id)) chosen.add(note.id)
                                         },
-                                        onStatusTap = { viewModel.cycleStatus(note.id) },
-                                        onDetails = { detailsIdeaId = note.id },
                                         onMoveToGroup = { movingNoteId = note.id },
                                         onMoveUp = { moveNoteInShelf(note, true) },
                                         onMoveDown = { moveNoteInShelf(note, false) }
@@ -491,8 +481,6 @@ fun IdeasTabScreen(
                                 selecting = true
                                 if (!chosen.contains(note.id)) chosen.add(note.id)
                             },
-                            onStatusTap = { viewModel.cycleStatus(note.id) },
-                            onDetails = { detailsIdeaId = note.id },
                             onMoveToGroup = { movingNoteId = note.id },
                             onMoveUp = { moveNoteInShelf(note, true) },
                             onMoveDown = { moveNoteInShelf(note, false) }
@@ -571,38 +559,79 @@ fun IdeasTabScreen(
         )
     }
     if (captureOpen) {
-        // One-line capture, asked for when chosen instead of sitting on the list:
-        // it saves straight to the shelf in the open group, no editor opens.
+        // Compact capture (item 14): a small field, type immediately, Add
+        // saves the entry and clears for the next one — quick multiple
+        // entries without reopening. Saved entries show as short text.
+        // It saves straight to the shelf in the open group, no editor opens.
         val captureFocus = remember { FocusRequester() }
+        val captured = remember { mutableStateListOf<String>() }
         LaunchedEffect(Unit) { runCatching { captureFocus.requestFocus() } }
+        fun addCapture() {
+            val text = captureText.trim()
+            if (text.isEmpty()) return
+            captureText = ""
+            viewModel.captureOneLine(text, currentGroupId) { id ->
+                if (id != 0L) captured.add(text)
+            }
+            runCatching { captureFocus.requestFocus() }
+        }
         AlertDialog(
             onDismissRequest = { captureOpen = false },
             title = { Text(stringResource(R.string.idea_kind_one_line)) },
             text = {
-                OutlinedTextField(
-                    value = captureText,
-                    onValueChange = { captureText = it },
-                    label = { Text(stringResource(R.string.idea_capture_hint)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().focusRequester(captureFocus)
-                )
+                Column {
+                    OutlinedTextField(
+                        value = captureText,
+                        onValueChange = { captureText = it },
+                        label = { Text(stringResource(R.string.idea_capture_hint)) },
+                        singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                        ),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                            onDone = { addCapture() }
+                        ),
+                        modifier = Modifier.fillMaxWidth().focusRequester(captureFocus)
+                    )
+                    captured.forEach { entry ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Filled.CheckCircle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.size(8.dp))
+                            Text(
+                                text = entry,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
             },
             confirmButton = {
                 TextButton(
-                    onClick = {
-                        val text = captureText
-                        captureText = ""
-                        captureOpen = false
-                        viewModel.captureOneLine(text, currentGroupId) { id ->
-                            if (id != 0L) message = capturedMessage
-                        }
-                    },
+                    onClick = { addCapture() },
                     enabled = captureText.isNotBlank()
-                ) { Text(stringResource(R.string.idea_capture_save)) }
+                ) { Text(stringResource(R.string.idea_capture_add)) }
             },
             dismissButton = {
-                TextButton(onClick = { captureOpen = false }) {
-                    Text(stringResource(R.string.common_cancel))
+                TextButton(onClick = {
+                    captureOpen = false
+                    if (captured.isNotEmpty()) message = capturedMessage
+                }) {
+                    Text(
+                        stringResource(
+                            if (captured.isEmpty()) R.string.common_cancel
+                            else R.string.common_done
+                        )
+                    )
                 }
             }
         )
@@ -689,10 +718,10 @@ fun IdeasTabScreen(
                         label = {
                             Text(
                                 stringResource(
-                                    if (kind == IdeaKind.ONE_LINE) {
-                                        R.string.idea_kind_one_line
-                                    } else {
-                                        R.string.idea_kind_full
+                                    when (kind) {
+                                        IdeaKind.ONE_LINE -> R.string.idea_kind_one_line
+                                        IdeaKind.TODO -> R.string.idea_kind_todo
+                                        IdeaKind.FULL -> R.string.idea_kind_full
                                     }
                                 )
                             )
@@ -802,12 +831,6 @@ fun IdeasTabScreen(
         )
     }
 
-    if (tagging) {
-        com.blife_os.bisto.ui.components.TagDialog(
-            onTag = { tag -> viewModel.tagMany(chosen.toList(), tag); selecting = false; chosen.clear() },
-            onDismiss = { tagging = false }
-        )
-    }
     if (confirmingDelete) {
         AlertDialog(
             onDismissRequest = { confirmingDelete = false },
@@ -840,40 +863,6 @@ fun IdeasTabScreen(
         )
     }
 
-    detailsIdeaId?.let { ideaId ->
-        val idea = notes.firstOrNull { it.id == ideaId }
-        if (idea != null) {
-            ModalBottomSheet(
-                onDismissRequest = { detailsIdeaId = null },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            ) {
-                IdeaDetailsSheet(
-                    idea = idea,
-                    relatedSource = viewModel.relatedSource,
-                    onStatus = { viewModel.setStatus(ideaId, it) },
-                    onPriority = { viewModel.setPriority(ideaId, it) },
-                    onReminder = { viewModel.setReminder(ideaId, it) },
-                    onPromote = {
-                        detailsIdeaId = null
-                        viewModel.promote(ideaId) { onOpenIdea(it) }
-                    },
-                    onConvert = { mode ->
-                        detailsIdeaId = null
-                        viewModel.convertToNote(ideaId, mode) { noteId ->
-                            if (noteId != null) {
-                                message = if (mode == IdeaWorkflows.ConvertMode.MOVE) movedMessage else copiedMessage
-                            }
-                        }
-                    },
-                    onDismiss = { detailsIdeaId = null },
-                    onOpenRelated = onOpenRelated?.let { open ->
-                        { ref -> detailsIdeaId = null; open(ref) }
-                    }
-                )
-            }
-        }
-    }
-
     if (styling) {
         ModalBottomSheet(
             onDismissRequest = { styling = false },
@@ -904,8 +893,6 @@ private fun IdeaCard(
     selected: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {},
-    onStatusTap: () -> Unit = {},
-    onDetails: () -> Unit = {},
     onMoveToGroup: () -> Unit = {},
     onMoveUp: () -> Unit = {},
     onMoveDown: () -> Unit = {}
@@ -975,11 +962,27 @@ private fun IdeaCard(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                FilterChip(
-                    selected = note.status == IdeaStatus.DONE,
-                    onClick = onStatusTap,
-                    label = { Text(ideaStatusLabel(note.status)) },
-                    modifier = Modifier.padding(end = 6.dp)
+                // Status is shown, not edited, on the card: changing it
+                // happens inside the idea (item 12).
+                Text(
+                    text = ideaStatusLabel(note.status),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (note.status == IdeaStatus.DONE) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier
+                        .padding(end = 8.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (note.status == IdeaStatus.DONE) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            }
+                        )
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
                 )
                 if (note.priority != Priority.NORMAL) {
                     Text(
@@ -989,9 +992,17 @@ private fun IdeaCard(
                         modifier = Modifier.padding(end = 8.dp)
                     )
                 }
-                if (note.kind == IdeaKind.ONE_LINE) {
+                if (note.kind != IdeaKind.FULL ||
+                    com.blife_os.bisto.core.IdeaInterfaces.isLegacyTodo(note.notes)
+                ) {
                     Text(
-                        text = stringResource(R.string.idea_kind_one_line),
+                        text = stringResource(
+                            if (note.kind == IdeaKind.ONE_LINE) {
+                                R.string.idea_kind_one_line
+                            } else {
+                                R.string.idea_kind_todo
+                            }
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(end = 8.dp)
@@ -1004,9 +1015,6 @@ private fun IdeaCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(end = 8.dp)
                     )
-                }
-                TextButton(onClick = onDetails) {
-                    Text(stringResource(R.string.idea_details))
                 }
             }
             Text(

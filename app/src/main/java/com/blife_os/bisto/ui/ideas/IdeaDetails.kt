@@ -39,6 +39,12 @@ import com.blife_os.bisto.core.model.IdeaStatus
 import com.blife_os.bisto.core.model.Priority
 import com.blife_os.bisto.data.entity.IdeaEntity
 import com.blife_os.bisto.ui.components.RelatedItemsSection
+import com.blife_os.bisto.ui.components.SettingsActionRow
+import com.blife_os.bisto.ui.components.SettingsCardGroup
+import com.blife_os.bisto.ui.components.SettingsDivider
+import com.blife_os.bisto.ui.components.SettingsLabelledContent
+import com.blife_os.bisto.ui.components.SettingsNote
+import com.blife_os.bisto.ui.components.SettingsSection
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -102,29 +108,24 @@ fun IdeaDetailsSheet(
             .padding(horizontal = 20.dp, vertical = 12.dp)
     ) {
         Text(
-            text = stringResource(R.string.idea_details),
-            style = MaterialTheme.typography.titleMedium
-        )
-        Spacer(Modifier.size(4.dp))
-        Text(
             text = stringResource(
-                if (idea.kind == IdeaKind.ONE_LINE) R.string.idea_kind_one_line
-                else R.string.idea_kind_full
+                when (idea.kind) {
+                    IdeaKind.ONE_LINE -> R.string.idea_kind_one_line
+                    IdeaKind.TODO -> R.string.idea_kind_todo
+                    IdeaKind.FULL -> R.string.idea_kind_full
+                }
             ),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary
         )
-        if (idea.kind == IdeaKind.ONE_LINE) {
+        if (idea.kind != IdeaKind.FULL) {
             TextButton(onClick = onPromote) {
                 Text(stringResource(R.string.idea_promote))
             }
         }
 
-        Spacer(Modifier.size(10.dp))
-        Text(
-            text = stringResource(R.string.idea_status_label),
-            style = MaterialTheme.typography.titleSmall
-        )
+        SettingsSection(title = stringResource(R.string.idea_details)) {
+        SettingsLabelledContent(title = stringResource(R.string.idea_status_label)) {
         Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
             IdeaStatus.entries.forEach { status ->
                 FilterChip(
@@ -136,11 +137,9 @@ fun IdeaDetailsSheet(
             }
         }
 
-        Spacer(Modifier.size(10.dp))
-        Text(
-            text = stringResource(R.string.idea_priority_label),
-            style = MaterialTheme.typography.titleSmall
-        )
+        }
+        SettingsDivider()
+        SettingsLabelledContent(title = stringResource(R.string.idea_priority_label)) {
         Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
             Priority.entries.forEach { priority ->
                 FilterChip(
@@ -152,11 +151,9 @@ fun IdeaDetailsSheet(
             }
         }
 
-        Spacer(Modifier.size(10.dp))
-        Text(
-            text = stringResource(R.string.idea_reminder_label),
-            style = MaterialTheme.typography.titleSmall
-        )
+        }
+        SettingsDivider()
+        SettingsLabelledContent(title = stringResource(R.string.idea_reminder_label)) {
         Text(
             text = idea.reminderAt?.let { formatIdeaMoment(it) }
                 ?: stringResource(R.string.idea_reminder_none),
@@ -199,6 +196,9 @@ fun IdeaDetailsSheet(
             }
         }
 
+        }
+        }
+
         Spacer(Modifier.size(14.dp))
         RelatedItemsSection(
             ref = RelationRef(RelationKind.IDEA, idea.stableId),
@@ -206,21 +206,17 @@ fun IdeaDetailsSheet(
             onOpen = onOpenRelated
         )
 
-        Spacer(Modifier.size(14.dp))
-        Text(
-            text = stringResource(R.string.idea_created, formatIdeaMoment(idea.createdAt)),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = stringResource(R.string.idea_modified, formatIdeaMoment(idea.updatedAt)),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        SettingsNote(
+            stringResource(R.string.idea_created, formatIdeaMoment(idea.createdAt)) +
+                "\n" + stringResource(R.string.idea_modified, formatIdeaMoment(idea.updatedAt))
         )
 
-        Spacer(Modifier.size(10.dp))
-        TextButton(onClick = { converting = true }) {
-            Text(stringResource(R.string.idea_convert_note))
+        Spacer(Modifier.size(14.dp))
+        SettingsCardGroup {
+            SettingsActionRow(
+                title = stringResource(R.string.idea_convert_note),
+                onClick = { converting = true }
+            )
         }
         TextButton(onClick = onDismiss) {
             Text(stringResource(R.string.common_cancel))
