@@ -1,4 +1,4 @@
-# Blife 0.51.0 — phone test checklist
+# Blife 0.51.1 — phone test checklist
 
 For the owner, in order. The Notes/Ideas editor specification (Steps
 1–7, 0.49.0), Round 15 (0.50.0) and the Notes Settings specification
@@ -19,7 +19,7 @@ step number, and keep the backup from step 0.
    build migrates the database **v35 → v36** (page margin/image/
    alignment overrides, idea completion dates) on first open; older
    builds migrate through every step in between.
-3. Install the 0.51.0 debug APK over the old one (same
+3. Install the 0.51.1 debug APK over the old one (same
    `com.blife_os.bisto.debug` package; do not uninstall first, or the
    data goes with it).
 
@@ -29,7 +29,7 @@ step number, and keep the backup from step 0.
       real tasks/habits.
 - [ ] Notes, Ideas, Sheets, People, Projects, Roadmap all show your
       existing content with titles/covers intact.
-- [ ] Settings shows version 0.51.0.
+- [ ] Settings shows version 0.51.1.
 
 ## 2. Notes editor (Phase 1–2)
 
