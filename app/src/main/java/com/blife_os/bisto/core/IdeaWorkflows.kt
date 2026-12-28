@@ -24,7 +24,11 @@ data class IdeaLike(
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
     val reminderAt: Long? = null,
-    val reminderFired: Boolean = false
+    val reminderFired: Boolean = false,
+    /** When the idea was moved to Done; null while it is active. */
+    val completedAt: Long? = null,
+    /** The status it held before Done, so restoring returns it there. */
+    val statusBeforeDone: String = ""
 )
 
 object IdeaWorkflows {
@@ -70,6 +74,65 @@ object IdeaWorkflows {
     }
 
     fun isComplete(status: IdeaStatus): Boolean = status == IdeaStatus.DONE
+
+    // ---------- Done archive (settings spec §4) ----------
+
+    /**
+     * Done is an archive, not a deletion and not just another shelf status:
+     * a completed idea leaves the active list, board and search, and lives
+     * in the one Done archive (reached from Ideas settings and from the
+     * Ideas interface — same data, two doors). Content, attachments,
+     * metadata and creation date are untouched; the completion date and the
+     * status it came from are recorded so restoring returns it exactly.
+     */
+    fun isArchived(idea: IdeaLike): Boolean = isComplete(idea.status)
+
+    fun active(ideas: List<IdeaLike>): List<IdeaLike> = ideas.filterNot { isArchived(it) }
+
+    /** The archive, most recently completed first; undated completions last. */
+    fun archived(ideas: List<IdeaLike>): List<IdeaLike> =
+        ideas.filter { isArchived(it) }
+            .sortedWith(
+                compareByDescending<IdeaLike> { it.completedAt ?: Long.MIN_VALUE }
+                    .thenByDescending { it.updatedAt }
+            )
+
+    /** Search inside the archive: title, body and tags, as on the shelf. */
+    fun searchArchive(ideas: List<IdeaLike>, query: String): List<IdeaLike> {
+        val all = archived(ideas)
+        if (query.isBlank()) return all
+        return all.filter { matches(it, Filter(query = query)) }
+    }
+
+    /**
+     * The idea as it is stored after moving to Done at [nowMillis]. Moving
+     * an already-archived idea keeps its original completion date.
+     */
+    fun movedToDone(idea: IdeaLike, nowMillis: Long): IdeaLike =
+        if (isArchived(idea)) {
+            idea
+        } else {
+            idea.copy(
+                status = IdeaStatus.DONE,
+                completedAt = nowMillis,
+                statusBeforeDone = idea.status.name,
+                updatedAt = nowMillis
+            )
+        }
+
+    /** The idea restored to active life, back at the status it left from. */
+    fun restored(idea: IdeaLike, nowMillis: Long): IdeaLike {
+        if (!isArchived(idea)) return idea
+        val back = IdeaStatus.entries.firstOrNull {
+            it.name == idea.statusBeforeDone && it != IdeaStatus.DONE
+        } ?: IdeaStatus.IDEA
+        return idea.copy(
+            status = back,
+            completedAt = null,
+            statusBeforeDone = "",
+            updatedAt = nowMillis
+        )
+    }
 
     // ---------- search & filtering ----------
 
@@ -131,9 +194,15 @@ object IdeaWorkflows {
             .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first.lowercase() })
     }
 
-    /** Board columns in workflow order; every status is a column even when empty. */
+    /**
+     * Board columns in workflow order for the active statuses; every one is
+     * a column even when empty. DONE has no column: completed ideas live in
+     * the Done archive (spec §4), not on the active board.
+     */
     fun board(ideas: List<IdeaLike>): List<Pair<IdeaStatus, List<IdeaLike>>> =
-        IdeaStatus.entries.map { status -> status to ideas.filter { it.status == status } }
+        IdeaStatus.entries
+            .filter { it != IdeaStatus.DONE }
+            .map { status -> status to ideas.filter { it.status == status } }
 
     // ---------- reminders ----------
 

@@ -257,14 +257,29 @@ class NoteBlockRepository(private val db: BlifeDatabase) {
 
     // ---------- page operations (all transactional, all regenerate the body) ----------
 
-    suspend fun addPage(ownerKind: String, ownerId: Long, afterIndex: Int): Int =
+    /**
+     * A new page after [afterIndex]. [templateText]/[templatePaper] are the
+     * default page template's starting words and paper (spec §2.1K); the
+     * paper is stored as this page's own override so the template is what
+     * the page actually shows, and existing pages are never touched.
+     */
+    suspend fun addPage(
+        ownerKind: String,
+        ownerId: Long,
+        afterIndex: Int,
+        templateText: String = "",
+        templatePaper: String? = null
+    ): Int =
         db.withTransaction {
             val existing = pages.forOwner(ownerId, ownerKind)
             val at = (afterIndex + 1).coerceIn(0, existing.size)
             val id = pages.insert(
-                NotePageEntity(ownerId = ownerId, ownerKind = ownerKind, position = at, text = "")
+                NotePageEntity(
+                    ownerId = ownerId, ownerKind = ownerKind, position = at,
+                    text = templateText, paper = templatePaper
+                )
             )
-            ensureBlocksLocked(id, "")
+            ensureBlocksLocked(id, templateText)
             renumberPagesLocked(ownerKind, ownerId, insertAt = at, insertedId = id)
             syncBodyLocked(ownerKind, ownerId)
             at

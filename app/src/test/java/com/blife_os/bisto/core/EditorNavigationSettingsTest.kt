@@ -80,7 +80,9 @@ class EditorNavigationSettingsTest {
     @Test
     fun notesWideChoicesSnapStoredValuesToRealOptions() {
         assertEquals(18, NotesSettings.clampMarginDp(18))
-        assertEquals(14, NotesSettings.clampMarginDp(15))
+        // Spec §2.3C: any margin from 10 to 32, kept as chosen.
+        assertEquals(15, NotesSettings.clampMarginDp(15))
+        assertEquals(10, NotesSettings.clampMarginDp(2))
         assertEquals(32, NotesSettings.clampMarginDp(500))
         assertEquals(NotesSettings.DEFAULT_MARGIN_DP, NotesSettings.clampMarginDp(0))
         assertEquals(NotesSettings.DEFAULT_MARGIN_DP, NotesSettings.clampMarginDp(-4))

@@ -21,6 +21,8 @@ data class ActiveFormats(
     val headingLevel: Int = 0,
     /** The ink colouring the selection / waiting at the caret, or null for default ink. */
     val ink: NoteInk? = null,
+    /** Exact picker colour at the caret (`[[#RRGGBB]]`), when that is what colours it. */
+    val inkHex: String? = null,
     /** Ordered-list style of the caret's line (NUMBER/ROMAN/a./A./أ.), if it is one. */
     val listStyle: ListStyle? = null
 ) {
@@ -37,7 +39,7 @@ data class ActiveFormats(
         if (numbered) add(EditorAction.NUMBER)
         if (check) add(EditorAction.CHECK)
         if (headingLevel > 0) add(EditorAction.HEADING)
-        if (ink != null) add(EditorAction.COLOUR)
+        if (ink != null || inkHex != null) add(EditorAction.COLOUR)
     }
 }
 
@@ -71,10 +73,10 @@ object FormatState {
             from == to && from >= open.length &&
                 text.regionMatches(from - open.length, open, 0, open.length) &&
                 text.regionMatches(from, close, 0, close.length)
-        val pendingInk = if (from == to) {
+        val pendingRun = if (from == to) {
             NoteInkMarkup.runs(text).firstOrNull {
                 it.contentStart == from && it.contentEnd == from
-            }?.ink
+            }
         } else {
             null
         }
@@ -99,7 +101,8 @@ object FormatState {
                 LineKind.HEADING3 -> 3
                 else -> 0
             },
-            ink = spanActive(SpanKind.INK)?.ink ?: pendingInk,
+            ink = spanActive(SpanKind.INK)?.ink ?: pendingRun?.ink,
+            inkHex = spanActive(SpanKind.INK)?.inkHex ?: pendingRun?.hex,
             listStyle = run {
                 val lineStart = text.lastIndexOf('\n', (from - 1).coerceAtLeast(0))
                     .let { if (it < 0 || from == 0) 0 else it + 1 }

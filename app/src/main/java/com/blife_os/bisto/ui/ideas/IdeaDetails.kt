@@ -90,6 +90,8 @@ fun IdeaDetailsSheet(
     idea: IdeaEntity,
     relatedSource: RelatedItemsSource,
     onStatus: (IdeaStatus) -> Unit,
+    onMoveToDone: () -> Unit = { onStatus(IdeaStatus.DONE) },
+    onRestore: () -> Unit = { onStatus(IdeaStatus.IDEA) },
     onPriority: (Priority) -> Unit,
     onReminder: (Long?) -> Unit,
     onPromote: () -> Unit,
@@ -127,7 +129,11 @@ fun IdeaDetailsSheet(
         SettingsSection(title = stringResource(R.string.idea_details)) {
         SettingsLabelledContent(title = stringResource(R.string.idea_status_label)) {
         Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            IdeaStatus.entries.forEach { status ->
+            // Done is the archive, not a status chip: it has its own
+            // action below, with restore when already archived.
+            IdeaStatus.entries
+                .filter { it != IdeaStatus.DONE }
+                .forEach { status ->
                 FilterChip(
                     selected = idea.status == status,
                     onClick = { onStatus(status) },
@@ -137,6 +143,25 @@ fun IdeaDetailsSheet(
             }
         }
 
+        }
+        SettingsDivider()
+        if (idea.status == IdeaStatus.DONE) {
+            SettingsActionRow(
+                title = stringResource(R.string.ideas_done_restore),
+                body = idea.completedAt?.let {
+                    stringResource(
+                        R.string.ideas_done_completed_on,
+                        formatIdeaMoment(it)
+                    )
+                },
+                onClick = onRestore
+            )
+        } else {
+            SettingsActionRow(
+                title = stringResource(R.string.ideas_done_move),
+                body = stringResource(R.string.settings_ideas_done_body),
+                onClick = onMoveToDone
+            )
         }
         SettingsDivider()
         SettingsLabelledContent(title = stringResource(R.string.idea_priority_label)) {

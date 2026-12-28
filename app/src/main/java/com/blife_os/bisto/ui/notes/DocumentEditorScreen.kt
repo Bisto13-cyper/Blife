@@ -10,6 +10,8 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -40,6 +42,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -79,6 +83,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.semantics.contentDescription
@@ -117,7 +122,9 @@ import com.blife_os.bisto.core.PageOrder
 import com.blife_os.bisto.core.PageTransition
 import com.blife_os.bisto.core.PageTransitionDirection
 import com.blife_os.bisto.core.PageOverrides
+import com.blife_os.bisto.core.PageMovingMode
 import com.blife_os.bisto.core.PageSeparator
+import com.blife_os.bisto.core.TransitionStyle
 import com.blife_os.bisto.core.PaperStyle
 import com.blife_os.bisto.core.RichText
 import com.blife_os.bisto.core.TapInsertion
@@ -128,6 +135,8 @@ import com.blife_os.bisto.data.entity.NoteBlockEntity
 import com.blife_os.bisto.ui.components.NoteTopBar
 import com.blife_os.bisto.ui.components.RelatedItemsSection
 import com.blife_os.bisto.ui.components.TagRow
+import com.blife_os.bisto.ui.components.UriImage
+import com.blife_os.bisto.ui.components.blifeColorOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -175,7 +184,9 @@ fun DocumentEditorScreen(
     extraTopActions: @Composable () -> Unit = {},
     /** This document's stable identity for Related Items (Phase 7), when loaded. */
     relatedRef: EntityRef? = null,
-    onOpenRelated: ((EntityRef) -> Unit)? = null
+    onOpenRelated: ((EntityRef) -> Unit)? = null,
+    /** Ideas-only settings category content (Done archive); null in Notes. */
+    ideasSettingsContent: (@Composable () -> Unit)? = null
 ) {
     val pageStyle by viewModel.pageStyle.collectAsStateWithLifecycle()
     val bar by viewModel.bar.collectAsStateWithLifecycle()
@@ -191,6 +202,19 @@ fun DocumentEditorScreen(
     val toolbarCompact by viewModel.toolbarCompact.collectAsStateWithLifecycle()
     val pageAnimations by viewModel.pageAnimations.collectAsStateWithLifecycle()
     val historySettings by viewModel.historySettings.collectAsStateWithLifecycle()
+    val pageMovingMode by viewModel.pageMovingMode.collectAsStateWithLifecycle()
+    val transitionStyle by viewModel.transitionStyle.collectAsStateWithLifecycle()
+    val transitionSpeed by viewModel.transitionSpeed.collectAsStateWithLifecycle()
+    val externalColor by viewModel.notesExternalColor.collectAsStateWithLifecycle()
+    val externalImage by viewModel.notesExternalImage.collectAsStateWithLifecycle()
+    val toolbarColor by viewModel.toolbarColor.collectAsStateWithLifecycle()
+    val toolbarIconSize by viewModel.toolbarIconSize.collectAsStateWithLifecycle()
+    val confirmDelete by viewModel.confirmDelete.collectAsStateWithLifecycle()
+    val pageTemplate by viewModel.pageTemplate.collectAsStateWithLifecycle()
+    val notesThemes by viewModel.notesThemes.collectAsStateWithLifecycle()
+    val savedLooks by viewModel.savedLooks.collectAsStateWithLifecycle()
+    val currentLook by viewModel.currentLook.collectAsStateWithLifecycle()
+    val todoDefaults by viewModel.todoDefaults.collectAsStateWithLifecycle()
 
     val page = pages.getOrNull(pageIndex)
     val blocksPageId by viewModel.blocksPageId.collectAsStateWithLifecycle()
@@ -215,6 +239,7 @@ fun DocumentEditorScreen(
     // Which expandable toolbar panel is open above the bottom bar: heading, alignment or
     // text colour. Editing only — page controls stay in the top bar.
     var toolbarPanel by remember { mutableStateOf<EditorAction?>(null) }
+    var customInkPicking by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var exportDialog by remember { mutableStateOf(false) }
     var relatedDialog by remember { mutableStateOf(false) }
@@ -563,13 +588,172 @@ fun DocumentEditorScreen(
         }
     }
 
+    // ---------- settings file actions (spec §2.6) ----------
+    // Background images for the three scopes, copied into app storage like
+    // every other picture so they survive restarts and ride in backup.
+    var pendingBgImage by remember { mutableStateOf<String?>(null) }
+    val bgImagePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        val target = pendingBgImage
+        pendingBgImage = null
+        if (uri != null && target != null) {
+            scope.launch {
+                val copied = withContext(Dispatchers.IO) {
+                    NoteImages.copyInto(context, uri)
+                }
+                if (copied == null) {
+                    message = context.getString(R.string.import_failed)
+                } else {
+                    when (target) {
+                        "page" -> page?.let {
+                            viewModel.setPageOverride(
+                                documentId, it.id,
+                                com.blife_os.bisto.core.PageField.BACKGROUND_IMAGE,
+                                copied
+                            )
+                        }
+                        "default" -> viewModel.updatePageDefaults { doc ->
+                            doc.copy(look = doc.look.copy(backgroundImage = copied))
+                        }
+                        "external" -> viewModel.setNotesExternalImage(copied)
+                    }
+                }
+            }
+        }
+    }
+
+    var settingsBackupText by remember { mutableStateOf<String?>(null) }
+    val settingsBackupSaver = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val text = settingsBackupText
+        settingsBackupText = null
+        if (uri != null && text != null) {
+            val written = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use {
+                    it.write(text.toByteArray())
+                }
+            }.isSuccess
+            message = context.getString(
+                if (written) R.string.export_done else R.string.export_failed
+            )
+        }
+    }
+    var pendingSettingsRestore by remember {
+        mutableStateOf<Map<String, Any?>?>(null)
+    }
+    val settingsRestorePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val text = withContext(Dispatchers.IO) {
+                    SafTree.readText(context, uri)
+                }
+                val values = text?.let { parseNotesSettingsBackup(it) }
+                if (values == null) {
+                    message = context.getString(
+                        R.string.settings_settings_restore_failed
+                    )
+                } else {
+                    pendingSettingsRestore = values
+                }
+            }
+        }
+    }
+    var themesExportText by remember { mutableStateOf<String?>(null) }
+    val themesExportSaver = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val text = themesExportText
+        themesExportText = null
+        if (uri != null && text != null) {
+            val written = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use {
+                    it.write(text.toByteArray())
+                }
+            }.isSuccess
+            message = context.getString(
+                if (written) R.string.export_done else R.string.export_failed
+            )
+        }
+    }
+    val themesImportPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val text = withContext(Dispatchers.IO) {
+                    SafTree.readText(context, uri)
+                }
+                val imported = text?.let {
+                    com.blife_os.bisto.core.NotesThemes.decodeFile(it)
+                }.orEmpty()
+                if (imported.isEmpty()) {
+                    message = context.getString(
+                        R.string.settings_theme_import_failed
+                    )
+                } else {
+                    var merged = notesThemes
+                    imported.forEach { theme ->
+                        // A name clash never overwrites a saved theme:
+                        // the imported one arrives under a free name.
+                        val named = if (merged.any { it.name == theme.name }) {
+                            theme.copy(
+                                name = com.blife_os.bisto.core.NotesThemes
+                                    .freeName(theme.name, merged)
+                            )
+                        } else {
+                            theme
+                        }
+                        merged = com.blife_os.bisto.core.NotesThemes
+                            .withSaved(merged, named)
+                    }
+                    viewModel.setNotesThemes(merged)
+                    message = context.getString(R.string.settings_theme_imported)
+                }
+            }
+        }
+    }
+    val exportAllNotesPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val notes = viewModel.allNotesForExport()
+                val outcome = withContext(Dispatchers.IO) {
+                    val root = TreeFolder(
+                        context, uri, SafTree.rootDocumentUri(uri)
+                    )
+                    DocumentExport.exportGroup(
+                        context, root,
+                        notes.map { (title, pages) ->
+                            DocumentExport.GroupDocument(
+                                folderPath = emptyList(),
+                                title = title.ifBlank { "Untitled" },
+                                pages = pages
+                            )
+                        }
+                    )
+                }
+                message = context.getString(
+                    if (outcome.failed) R.string.export_failed
+                    else R.string.export_done
+                )
+            }
+        }
+    }
+
     // ---------- look resolution: page override > document > global defaults ----------
     // The legacy per-tab look was folded into the defaults once (Preferences migration);
     // only its ink palette still lives on the tab style.
 
     val overrides = PageOverrides(
         paper = page?.paper, background = page?.background, ink = page?.ink,
-        fontSp = page?.fontSp, font = page?.font
+        fontSp = page?.fontSp, font = page?.font,
+        marginColor = page?.marginColor, backgroundImage = page?.backgroundImage,
+        alignment = page?.alignment
     )
     val look = PageDefaults.resolvePageLook(
         defaults.look,
@@ -577,7 +761,10 @@ fun DocumentEditorScreen(
         overrides
     )
     val ground = MaterialTheme.colorScheme.background.toArgb().toLong() and 0xFFFFFFFFL
-    val textColor = Color(TextInk.fromKey(look.ink).resolve(ground))
+    // Ink reads against the page's own ground when the page has a colour;
+    // an explicit picker colour is drawn exactly as chosen either way.
+    val pageGround = com.blife_os.bisto.core.BlifeColor.argb(look.background) ?: ground
+    val textColor = Color(TextInk.resolveValue(look.ink, pageGround))
     val lettering = when (look.font) {
         "serif" -> FontFamily.Serif
         "mono" -> FontFamily.Monospace
@@ -600,10 +787,14 @@ fun DocumentEditorScreen(
         PageOverrides(
             paper = displayedPage?.paper, background = displayedPage?.background,
             ink = displayedPage?.ink, fontSp = displayedPage?.fontSp,
-            font = displayedPage?.font
+            font = displayedPage?.font, marginColor = displayedPage?.marginColor,
+            backgroundImage = displayedPage?.backgroundImage,
+            alignment = displayedPage?.alignment
         )
     )
-    val canvasTextColor = Color(TextInk.fromKey(canvasLook.ink).resolve(ground))
+    val canvasGround = com.blife_os.bisto.core.BlifeColor.argb(canvasLook.background)
+        ?: ground
+    val canvasTextColor = Color(TextInk.resolveValue(canvasLook.ink, canvasGround))
     val canvasLettering = when (canvasLook.font) {
         "serif" -> FontFamily.Serif
         "mono" -> FontFamily.Monospace
@@ -663,12 +854,20 @@ fun DocumentEditorScreen(
                         BlockAlign.START -> ImageAlign.START
                         BlockAlign.CENTER -> ImageAlign.CENTER
                         BlockAlign.END -> ImageAlign.END
+                        // An image cannot be justified; it sits at the start.
+                        BlockAlign.JUSTIFY -> ImageAlign.START
                     }
                 )
             )
         } else {
             viewModel.setBlockData(
-                open.id, block.id, BlockAlignCodec.encode(block.data, align)
+                open.id, block.id,
+                BlockAlignCodec.encode(
+                    block.data, align,
+                    // Choosing start must be recorded when the page default
+                    // is not start, or the block would fall back to it.
+                    explicitStart = look.alignment != BlockAlign.START.name
+                )
             )
         }
     }
@@ -735,7 +934,8 @@ fun DocumentEditorScreen(
     } else {
         ActiveFormats()
     }
-    val focusedAlign = focusedBlockNow?.let { BlockAlignCodec.parse(it.data) }
+    val focusedAlign = focusedBlockNow?.let { BlockAlignCodec.parseOrNull(it.data) }
+        ?: BlockAlign.entries.firstOrNull { it.name == look.alignment }
         ?: BlockAlign.START
 
     var transitionRunning by remember { mutableStateOf(false) }
@@ -788,7 +988,12 @@ fun DocumentEditorScreen(
     }
     // Reduced motion, two ways: the Notes-wide animation switch, and the system
     // animator scale Step 4 already honoured. Either one off = instant page change.
-    val transitionMs = if (pageAnimations) PageTransition.durationMs(animatorScale) else 0
+    val transitionMs = if (pageAnimations && transitionStyle != TransitionStyle.NONE) {
+        (PageTransition.durationMs(animatorScale) * transitionSpeed.scale)
+            .roundToInt().coerceAtLeast(0)
+    } else {
+        0
+    }
 
     // Interactive horizontal page drag: the current page and its neighbour are
     // both drawn, translated by [dragOffsetPx], so stopping midway shows part
@@ -885,7 +1090,9 @@ fun DocumentEditorScreen(
     // still resolve so blank space can place the caret.
     val canvasGestures = rememberPageCanvasGestures(
         vertical = defaults.nav == PageNav.VERTICAL,
-        swipeEnabled = swipeEnabled && selection.min == selection.max &&
+        swipeEnabled = swipeEnabled &&
+            pageMovingMode == PageMovingMode.SWIPE &&
+            selection.min == selection.max &&
             blocksReady && !dragSettling && !tableTouchActive,
         atTop = scroll.value == 0,
         atBottom = scroll.value >= scroll.maxValue,
@@ -948,7 +1155,11 @@ fun DocumentEditorScreen(
                 fontSp = canvasLook.fontSp,
                 lettering = canvasLettering,
                 background = canvasBackground,
-                paper = PaperStyle.fromKey(canvasLook.paper)
+                paper = PaperStyle.fromKey(canvasLook.paper),
+                backgroundImage = canvasLook.backgroundImage,
+                alignment = BlockAlign.entries
+                    .firstOrNull { it.name == canvasLook.alignment }
+                    ?: BlockAlign.START
             )
             if (pageSnapshots[blocksPageId] != snapshot) {
                 pageSnapshots = pageSnapshots + (blocksPageId to snapshot)
@@ -996,7 +1207,22 @@ fun DocumentEditorScreen(
     // NoteTopBar applies statusBars+displayCutout, the bottom region applies
     // navigationBars union ime (clear of the nav bar, above the keyboard, never double-counted),
     // and the content padding Scaffold hands back is exactly those two bars' heights.
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(
+                blifeColorOrNull(externalColor)
+                    ?: MaterialTheme.colorScheme.background
+            )
+    ) {
+    if (externalImage != null) {
+        UriImage(
+            uri = externalImage,
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop
+        )
+    }
     Scaffold(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -1129,10 +1355,14 @@ fun DocumentEditorScreen(
                             text = { Text(stringResource(R.string.common_delete)) },
                             onClick = {
                                 menu = false
-                                confirmingDelete = true
-                                scope.launch {
-                                    deleteHistoryCount =
-                                        viewModel.historyCountFor(listOf(documentId))
+                                if (confirmDelete) {
+                                    confirmingDelete = true
+                                    scope.launch {
+                                        deleteHistoryCount = viewModel
+                                            .historyCountFor(listOf(documentId))
+                                    }
+                                } else {
+                                    onDelete()
                                 }
                             }
                         )
@@ -1145,7 +1375,10 @@ fun DocumentEditorScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface)
+                        .background(
+                            blifeColorOrNull(toolbarColor)
+                                ?: MaterialTheme.colorScheme.surface
+                        )
                         .windowInsetsPadding(
                             WindowInsets.navigationBars.union(WindowInsets.ime)
                         )
@@ -1243,7 +1476,9 @@ fun DocumentEditorScreen(
                                 listOf(
                                     BlockAlign.START to R.string.editor_align_start,
                                     BlockAlign.CENTER to R.string.editor_align_center,
-                                    BlockAlign.END to R.string.editor_align_end
+                                    BlockAlign.END to R.string.editor_align_end,
+                                    BlockAlign.JUSTIFY to
+                                        R.string.settings_align_justify
                                 ).forEach { (align, labelRes) ->
                                     PanelChoice(
                                         label = stringResource(labelRes),
@@ -1299,6 +1534,28 @@ fun DocumentEditorScreen(
                                                 selected = isActive
                                             }
                                     )
+                                }
+                                // Any colour at all, through the shared
+                                // picker; painted as [[#RRGGBB]] markup.
+                                val customActive = activeFormats.inkHex
+                                if (customActive != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                blifeColorOrNull(customActive)
+                                                    ?: Color.Transparent
+                                            )
+                                            .border(
+                                                2.dp,
+                                                MaterialTheme.colorScheme.primary,
+                                                CircleShape
+                                            )
+                                    )
+                                }
+                                TextButton(onClick = { customInkPicking = true }) {
+                                    Text(stringResource(R.string.color_custom))
                                 }
                             }
                             else -> Unit
@@ -1362,6 +1619,7 @@ fun DocumentEditorScreen(
                     },
                     actions = bar,
                     compact = toolbarCompact,
+                    iconSizeSp = toolbarIconSize.glyphSp,
                     activeActions = activeFormats.activeActions() +
                         listOfNotNull(toolbarPanel) +
                         if (focusedAlign != BlockAlign.START) {
@@ -1378,20 +1636,33 @@ fun DocumentEditorScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(start = pageMarginDp.dp, end = pageMarginDp.dp, top = 10.dp)
+                .padding(top = 10.dp)
         ) {
             if (!loaded) {
                 Box(Modifier.fillMaxSize())
             } else {
+                Box(Modifier.padding(horizontal = pageMarginDp.dp)) {
                 TagRow(
                     tags = tags,
                     onAdd = { tag -> onTagsChange(com.blife_os.bisto.core.Tags.add(tags, tag)) },
                     onRemove = { tag -> onTagsChange(com.blife_os.bisto.core.Tags.remove(tags, tag)) }
                 )
+                }
+                // The margin frame: its own colour, independent of the page
+                // colour inside it and the external ground behind it.
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .weight(1f)
+                        .background(
+                            blifeColorOrNull(canvasLook.marginColor)
+                                ?: Color.Transparent
+                        )
+                        .padding(horizontal = pageMarginDp.dp)
+                ) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
                         .clipToBounds()
                         .onSizeChanged { canvasWidthPx = it.width }
                         .then(canvasGestures)
@@ -1446,11 +1717,18 @@ fun DocumentEditorScreen(
                                     background = neighbour?.background,
                                     ink = neighbour?.ink,
                                     fontSp = neighbour?.fontSp,
-                                    font = neighbour?.font
+                                    font = neighbour?.font,
+                                    marginColor = neighbour?.marginColor,
+                                    backgroundImage = neighbour?.backgroundImage,
+                                    alignment = neighbour?.alignment
                                 )
                             )
                             val neighbourTextColor = Color(
-                                TextInk.fromKey(neighbourLook.ink).resolve(ground)
+                                TextInk.resolveValue(
+                                    neighbourLook.ink,
+                                    com.blife_os.bisto.core.BlifeColor
+                                        .argb(neighbourLook.background) ?: ground
+                                )
                             )
                             val neighbourLettering = when (neighbourLook.font) {
                                 "serif" -> FontFamily.Serif
@@ -1501,6 +1779,14 @@ fun DocumentEditorScreen(
                                     }
                                     .background(neighbourBackground)
                             ) {
+                                if (neighbourLook.backgroundImage != null) {
+                                    UriImage(
+                                        uri = neighbourLook.backgroundImage,
+                                        contentDescription = null,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                }
                                 PagePaper(
                                     style = PaperStyle.fromKey(neighbourLook.paper),
                                     colour = MaterialTheme.colorScheme.onSurface
@@ -1527,6 +1813,11 @@ fun DocumentEditorScreen(
                                                 fontSp = neighbourLook.fontSp,
                                                 lettering = neighbourLettering,
                                                 lineSpacing = lineSpacing,
+                                                defaultAlign = BlockAlign.entries
+                                                    .firstOrNull {
+                                                        it.name ==
+                                                            neighbourLook.alignment
+                                                    } ?: BlockAlign.START,
                                                 onTextChange = { _, _, _ -> },
                                                 onSelectionChange = { _, _ -> },
                                                 onEnterAfter = {},
@@ -1559,6 +1850,9 @@ fun DocumentEditorScreen(
                                 direction == PageTransitionDirection.NONE || suppressSlide
                             ) {
                                 EnterTransition.None togetherWith ExitTransition.None
+                            } else if (transitionStyle == TransitionStyle.FADE) {
+                                fadeIn(tween(transitionMs)) togetherWith
+                                    fadeOut(tween(transitionMs))
                             } else if (defaults.nav == PageNav.VERTICAL) {
                                 slideInVertically(
                                     tween(transitionMs, easing = FastOutSlowInEasing)
@@ -1579,6 +1873,14 @@ fun DocumentEditorScreen(
                     ) { shown ->
                       if (shown.id == blocksPageId && shown.id != 0L) {
                     Box(Modifier.fillMaxSize().background(canvasBackground)) {
+                    if (canvasLook.backgroundImage != null) {
+                        UriImage(
+                            uri = canvasLook.backgroundImage,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
                     PagePaper(
                         style = PaperStyle.fromKey(canvasLook.paper),
                         colour = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
@@ -1594,6 +1896,9 @@ fun DocumentEditorScreen(
                                 fontSp = canvasLook.fontSp,
                                 lettering = canvasLettering,
                                 lineSpacing = lineSpacing,
+                                defaultAlign = BlockAlign.entries
+                                    .firstOrNull { it.name == canvasLook.alignment }
+                                    ?: BlockAlign.START,
                                 onTextChange = { id, text, sel ->
                                     val open = displayedPage ?: return@BlockPage
                                     displayedHistory?.record(pageValue())
@@ -1735,6 +2040,14 @@ fun DocumentEditorScreen(
                             Box(Modifier.fillMaxSize().background(canvasBackground))
                         } else {
                             Box(Modifier.fillMaxSize().background(snapshot.background)) {
+                                if (snapshot.backgroundImage != null) {
+                                    UriImage(
+                                        uri = snapshot.backgroundImage,
+                                        contentDescription = null,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                }
                                 PagePaper(
                                     style = snapshot.paper,
                                     colour = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
@@ -1756,6 +2069,7 @@ fun DocumentEditorScreen(
                                                 fontSp = snapshot.fontSp,
                                                 lettering = snapshot.lettering,
                                                 lineSpacing = lineSpacing,
+                                                defaultAlign = snapshot.alignment,
                                                 onTextChange = { _, _, _ -> },
                                                 onSelectionChange = { _, _ -> },
                                                 onEnterAfter = {},
@@ -1783,6 +2097,52 @@ fun DocumentEditorScreen(
                             )
                         }
                     }
+                    // Buttons page-moving mode: explicit previous/next,
+                    // shown instead of swipe (never both at once).
+                    if (pageMovingMode == PageMovingMode.BUTTONS) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            IconButton(
+                                onClick = { previousPage() },
+                                enabled = displayedIndex > 0,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(
+                                        MaterialTheme.colorScheme.surface
+                                            .copy(alpha = 0.92f)
+                                    )
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(
+                                        R.string.action_prev
+                                    )
+                                )
+                            }
+                            IconButton(
+                                onClick = { nextPage() },
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(
+                                        MaterialTheme.colorScheme.surface
+                                            .copy(alpha = 0.92f)
+                                    )
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = stringResource(
+                                        R.string.action_next
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
                 }
                 if (overview) {
                     ModalBottomSheet(
@@ -1902,9 +2262,138 @@ fun DocumentEditorScreen(
             documentPageCount = pages.size,
             documentTextBytes = allPageTexts().sumOf { it.toByteArray().size.toLong() },
             onMessage = { message = it },
+            extras = NotesSettingsExtras(
+                pageMovingMode = pageMovingMode,
+                onPageMovingMode = { viewModel.setPageMovingMode(it) },
+                transitionStyle = transitionStyle,
+                onTransitionStyle = { viewModel.setTransitionStyle(it) },
+                transitionSpeed = transitionSpeed,
+                onTransitionSpeed = { viewModel.setTransitionSpeed(it) },
+                externalColor = externalColor,
+                onExternalColor = { viewModel.setNotesExternalColor(it) },
+                externalImage = externalImage,
+                onExternalImage = { viewModel.setNotesExternalImage(it) },
+                onPickExternalImage = {
+                    pendingBgImage = "external"
+                    bgImagePicker.launch("image/*")
+                },
+                onPickPageImage = {
+                    pendingBgImage = "page"
+                    bgImagePicker.launch("image/*")
+                },
+                onPickDefaultImage = {
+                    pendingBgImage = "default"
+                    bgImagePicker.launch("image/*")
+                },
+                toolbarColor = toolbarColor,
+                onToolbarColor = { viewModel.setToolbarColor(it) },
+                toolbarIconSize = toolbarIconSize,
+                onToolbarIconSize = { viewModel.setToolbarIconSize(it) },
+                confirmDelete = confirmDelete,
+                onConfirmDelete = { viewModel.setConfirmDelete(it) },
+                pageTemplate = pageTemplate,
+                onPageTemplate = { viewModel.setPageTemplate(it) },
+                notesThemes = notesThemes,
+                onNotesThemes = { viewModel.setNotesThemes(it) },
+                savedLooks = savedLooks,
+                currentLook = currentLook,
+                onApplyLookToApp = { viewModel.setLook(it) },
+                todoDefaults = todoDefaults,
+                onTodoDefaults = { viewModel.setTodoDefaults(it) },
+                onSetBar = { viewModel.setBar(it) },
+                onResetBar = {
+                    viewModel.setBar(
+                        com.blife_os.bisto.core.EditorToolbarModel.notesDefault
+                    )
+                },
+                onSetPalette = { keys ->
+                    viewModel.updatePage { it.copy(palette = keys) }
+                },
+                onCoverIconChange = onCoverIconChange,
+                onExportAllNotes = { exportAllNotesPicker.launch(null) },
+                onBackupSettings = {
+                    settingsBackupText = notesSettingsBackupText(
+                        viewModel.notesSettingsSnapshot()
+                    )
+                    settingsBackupSaver.launch("blife-notes-settings.json")
+                },
+                onRestoreSettings = {
+                    settingsRestorePicker.launch(
+                        arrayOf("application/json", "text/*")
+                    )
+                },
+                onExportThemes = {
+                    themesExportText =
+                        com.blife_os.bisto.core.NotesThemes
+                            .encodeSaved(notesThemes)
+                    themesExportSaver.launch("blife-notes-themes.json")
+                },
+                onImportThemes = {
+                    themesImportPicker.launch(
+                        arrayOf("application/json", "text/*")
+                    )
+                },
+                onResetNotesSettings = { viewModel.resetNotesSettings() },
+                storageCounts = { viewModel.notesStorageCounts() },
+                ideasContent = ideasSettingsContent
+            ),
             onClose = { settingsOpen = false }
         )
     }
+    }
+
+    if (customInkPicking) {
+        com.blife_os.bisto.ui.components.BlifeColorPickerDialog(
+            title = stringResource(R.string.action_colour),
+            initial = activeFormats.inkHex
+                ?: activeFormats.ink?.let {
+                    com.blife_os.bisto.core.BlifeColor.hex(
+                        Contrast.adjust(it.argb, ground)
+                    )
+                },
+            contrastGround = com.blife_os.bisto.core.BlifeColor.hex(pageGround),
+            sampleColors = listOfNotNull(
+                com.blife_os.bisto.core.BlifeColor.normalize(look.background),
+                look.marginColor,
+                externalColor
+            ),
+            onDismiss = { customInkPicking = false },
+            onDone = { chosen ->
+                customInkPicking = false
+                chosen?.let { hex ->
+                    applyFocused { text, start, end ->
+                        if (start == end) {
+                            NoteInkMarkup.paintCaretHex(text, start, hex)
+                        } else {
+                            NoteInkMarkup.paintHex(text, start, end, hex)
+                                ?: TextEdit(text, start, end)
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    pendingSettingsRestore?.let { values ->
+        AlertDialog(
+            onDismissRequest = { pendingSettingsRestore = null },
+            title = { Text(stringResource(R.string.settings_settings_restore)) },
+            text = { Text(stringResource(R.string.settings_settings_restore_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingSettingsRestore = null
+                    viewModel.restoreNotesSettings(values)
+                    message = context.getString(
+                        R.string.settings_settings_restored
+                    )
+                }) { Text(stringResource(R.string.settings_settings_restore)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingSettingsRestore = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
     }
 
     if (exportDialog) {
@@ -2318,7 +2807,9 @@ private data class PageSnapshot(
     val fontSp: Float,
     val lettering: FontFamily,
     val background: Color,
-    val paper: PaperStyle
+    val paper: PaperStyle,
+    val backgroundImage: String? = null,
+    val alignment: BlockAlign = BlockAlign.START
 )
 
 private fun separatorOf(block: NoteBlockEntity): String = block.content.takeLastWhile { it == '\n' }
@@ -2420,4 +2911,39 @@ private suspend fun resolveImportedImages(
         }
         next
     }
+}
+
+/**
+ * A Notes-settings backup file: `{"format":"blife.notesSettings","values":{…}}`
+ * with plain JSON values. Anything else is refused whole — a restore never
+ * half-applies a file it does not recognise.
+ */
+private fun parseNotesSettingsBackup(text: String): Map<String, Any?>? =
+    runCatching {
+        val root = org.json.JSONObject(text)
+        if (root.optString("format") != "blife.notesSettings") return null
+        val values = root.optJSONObject("values") ?: return null
+        buildMap {
+            val keys = values.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                when (val value = values.get(key)) {
+                    is String, is Boolean, is Int, is Long -> put(key, value)
+                    is Double -> put(
+                        key,
+                        if (value % 1.0 == 0.0) value.toLong() else value.toFloat()
+                    )
+                    else -> Unit
+                }
+            }
+        }
+    }.getOrNull()
+
+private fun notesSettingsBackupText(values: Map<String, Any?>): String {
+    val json = org.json.JSONObject()
+    json.put("format", "blife.notesSettings")
+    val body = org.json.JSONObject()
+    values.forEach { (key, value) -> if (value != null) body.put(key, value) }
+    json.put("values", body)
+    return json.toString(2)
 }

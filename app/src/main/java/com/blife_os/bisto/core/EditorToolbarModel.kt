@@ -34,6 +34,8 @@ enum class EditorAction(val key: String, val glyph: String) {
 
 /**
  * Which buttons the strip shows, per tab, kept as an ordered list he chooses himself.
+ * The order is his too (settings spec §2.4A reorderable list): a stored selection
+ * draws in the order it was saved in, and reordering in settings rewrites that order.
  *
  * Reading never throws and never returns an empty strip: an unknown or missing selection falls
  * back to the full set, and taking the last button away is refused, because a strip with nothing
@@ -69,17 +71,28 @@ object EditorToolbarModel {
      */
     val alwaysOn: List<EditorAction> = listOf(EditorAction.ALIGN)
 
-    /** The editing actions of a stored selection, in canonical order. */
-    fun editingOnly(actions: Collection<EditorAction>): List<EditorAction> =
-        ordered(actions + alwaysOn).filter { it !in notInBottomToolbar }
+    /**
+     * The editing actions of a stored selection, in the order he arranged
+     * them. Alignment is always drawn: a selection saved before it existed
+     * gains it at its default-strip place, never at a random end.
+     */
+    fun editingOnly(actions: Collection<EditorAction>): List<EditorAction> {
+        val chosen = ordered(actions).filter { it !in notInBottomToolbar }
+        val missing = alwaysOn.filter { it !in chosen }
+        if (missing.isEmpty()) return chosen
+        val result = chosen.toMutableList()
+        missing.forEach { action ->
+            val defaultIndex = notesDefault.indexOf(action)
+            val at = result.indexOfFirst { notesDefault.indexOf(it) > defaultIndex }
+            result.add(if (at < 0) result.size else at, action)
+        }
+        return result
+    }
 
     fun byKey(key: String): EditorAction? = EditorAction.values().firstOrNull { it.key == key }
 
-    /** The canonical order, so a chosen set always draws the same way. */
-    fun ordered(actions: Collection<EditorAction>): List<EditorAction> {
-        val chosen = actions.toSet()
-        return EditorAction.values().filter { it in chosen }
-    }
+    /** The selection as arranged: duplicates collapse, order is kept. */
+    fun ordered(actions: Collection<EditorAction>): List<EditorAction> = actions.distinct()
 
     fun encode(actions: Collection<EditorAction>): String =
         ordered(actions).joinToString(",") { it.key }
@@ -88,6 +101,14 @@ object EditorToolbarModel {
         if (stored.isNullOrBlank()) return ordered(fallback)
         val parsed = stored.split(",").mapNotNull { byKey(it.trim()) }
         return if (parsed.isEmpty()) ordered(fallback) else ordered(parsed)
+    }
+
+    /** [actions] with the tool at [from] moved to [to]; out-of-range moves change nothing. */
+    fun move(actions: List<EditorAction>, from: Int, to: Int): List<EditorAction> {
+        if (from !in actions.indices || to !in actions.indices || from == to) return actions
+        val next = actions.toMutableList()
+        next.add(to, next.removeAt(from))
+        return next
     }
 
     /**
@@ -101,7 +122,9 @@ object EditorToolbarModel {
                 if (action in alwaysOn || current.size <= 1) current
                 else current - action
             }
-            else -> ordered(current + action)
+            // A tool switched back on joins the end, where he can drag it
+            // wherever it belongs; his existing order is never reshuffled.
+            else -> current + action
         }
     }
 

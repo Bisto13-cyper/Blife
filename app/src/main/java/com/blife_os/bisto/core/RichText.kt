@@ -18,6 +18,8 @@ data class TextSpan(
     val end: Int,
     val kind: SpanKind,
     val ink: NoteInk? = null,
+    /** Exact colour of an INK span from the Color Picker (`[[#RRGGBB]]`); null for palette ink. */
+    val inkHex: String? = null,
     /** Where a [SpanKind.LINK] span points; null for every other kind. */
     val linkTarget: String? = null
 )
@@ -222,6 +224,7 @@ object RichText {
 
             // Inline markers inside the line.
             var ink: NoteInk? = null
+            var inkHex: String? = null
             var inkStart = -1
             var boldStart = -1
             var strikeStart = -1
@@ -235,10 +238,13 @@ object RichText {
                 val at = lineStart + index
                 when {
                     line.startsWith("[[/]]", index) -> {
-                        if (ink != null && inkStart >= 0) {
-                            spans += TextSpan(inkStart, visible.length, SpanKind.INK, ink)
+                        if ((ink != null || inkHex != null) && inkStart >= 0) {
+                            spans += TextSpan(
+                                inkStart, visible.length, SpanKind.INK, ink, inkHex = inkHex
+                            )
                         }
                         ink = null
+                        inkHex = null
                         inkStart = -1
                         for (k in 0 until 5) origToVisible[at + k] = visible.length
                         index += 5
@@ -247,8 +253,14 @@ object RichText {
                         val close = line.indexOf("]]", index) - index
                         val key = if (close == 3) line.substring(index + 2, index + 3) else null
                         val chosen = key?.let { NoteInk.fromKey(it) }
-                        if (chosen != null) {
+                        val chosenHex = if (close == 8) {
+                            BlifeColor.normalize(line.substring(index + 2, index + 9))
+                        } else {
+                            null
+                        }
+                        if (chosen != null || chosenHex != null) {
                             ink = chosen
+                            inkHex = chosenHex
                             inkStart = visible.length
                             for (k in 0 until close + 2) origToVisible[at + k] = visible.length
                             index += close + 2
@@ -348,7 +360,9 @@ object RichText {
             }
 
             // A marker that was never closed still styles what follows it on that line.
-            if (inkStart >= 0) spans += TextSpan(inkStart, visible.length, SpanKind.INK, ink)
+            if (inkStart >= 0) {
+                spans += TextSpan(inkStart, visible.length, SpanKind.INK, ink, inkHex = inkHex)
+            }
             if (boldStart >= 0) spans += TextSpan(boldStart, visible.length, SpanKind.BOLD)
             if (italicStart >= 0) spans += TextSpan(italicStart, visible.length, SpanKind.ITALIC)
             if (codeStart >= 0) spans += TextSpan(codeStart, visible.length, SpanKind.CODE)

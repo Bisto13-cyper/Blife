@@ -175,9 +175,12 @@ class IdeaWorkflowsTest {
     }
 
     @Test
-    fun `board has every status column in workflow order`() {
+    fun `board has every active status column in workflow order, done archived apart`() {
         val board = IdeaWorkflows.board(shelf)
-        assertEquals(IdeaStatus.entries, board.map { it.first })
+        assertEquals(
+            IdeaStatus.entries.filter { it != IdeaStatus.DONE },
+            board.map { it.first }
+        )
         assertEquals(listOf(1L), board.first { it.first == IdeaStatus.IDEA }.second.map { it.id })
         assertTrue(board.first { it.first == IdeaStatus.PARKED }.second.isEmpty())
     }

@@ -15,7 +15,17 @@ data class PageLook(
     val background: String? = null,
     val ink: String = "auto",
     val fontSp: Float = 16f,
-    val font: String = "sans"
+    val font: String = "sans",
+    /** Margin-area colour (#RRGGBB), independent of the page colour; null = app ground. */
+    val marginColor: String? = null,
+    /**
+     * Page background image (an `images/…` app file), drawn instead of the
+     * solid page colour. The colour stays stored underneath, so removing
+     * the image restores it exactly.
+     */
+    val backgroundImage: String? = null,
+    /** Default paragraph alignment for blocks that never chose their own. */
+    val alignment: String = BlockAlign.START.name
 )
 
 /**
@@ -28,10 +38,14 @@ data class PageOverrides(
     val background: String? = null,
     val ink: String? = null,
     val fontSp: Float? = null,
-    val font: String? = null
+    val font: String? = null,
+    val marginColor: String? = null,
+    val backgroundImage: String? = null,
+    val alignment: String? = null
 ) {
     val any: Boolean
-        get() = paper != null || background != null || ink != null || fontSp != null || font != null
+        get() = paper != null || background != null || ink != null || fontSp != null ||
+            font != null || marginColor != null || backgroundImage != null || alignment != null
 
     companion object {
         /**
@@ -66,7 +80,11 @@ object PageDefaults {
             background = page.background ?: document.background ?: defaults.background,
             ink = page.ink ?: document.ink ?: defaults.ink,
             fontSp = page.fontSp ?: document.fontSp ?: defaults.fontSp,
-            font = page.font ?: document.font ?: defaults.font
+            font = page.font ?: document.font ?: defaults.font,
+            marginColor = page.marginColor ?: document.marginColor ?: defaults.marginColor,
+            backgroundImage = page.backgroundImage ?: document.backgroundImage
+                ?: defaults.backgroundImage,
+            alignment = page.alignment ?: document.alignment ?: defaults.alignment
         )
 
     /** The page as it will actually be drawn: its own choice wins, otherwise the default. */
@@ -80,6 +98,9 @@ object PageDefaults {
         if (overrides.ink != null) add(PageField.INK)
         if (overrides.fontSp != null) add(PageField.SIZE)
         if (overrides.font != null) add(PageField.FONT)
+        if (overrides.marginColor != null) add(PageField.MARGIN_COLOR)
+        if (overrides.backgroundImage != null) add(PageField.BACKGROUND_IMAGE)
+        if (overrides.alignment != null) add(PageField.ALIGNMENT)
     }
 
     /**
@@ -96,6 +117,9 @@ object PageDefaults {
         PageField.INK -> overrides.copy(ink = null)
         PageField.SIZE -> overrides.copy(fontSp = null)
         PageField.FONT -> overrides.copy(font = null)
+        PageField.MARGIN_COLOR -> overrides.copy(marginColor = null)
+        PageField.BACKGROUND_IMAGE -> overrides.copy(backgroundImage = null)
+        PageField.ALIGNMENT -> overrides.copy(alignment = null)
     }
 
     /**
@@ -121,4 +145,4 @@ object PageDefaults {
 }
 
 /** The parts of a page's look that can be inherited or overridden one by one. */
-enum class PageField { PAPER, BACKGROUND, INK, SIZE, FONT }
+enum class PageField { PAPER, BACKGROUND, INK, SIZE, FONT, MARGIN_COLOR, BACKGROUND_IMAGE, ALIGNMENT }

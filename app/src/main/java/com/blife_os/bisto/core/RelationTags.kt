@@ -34,11 +34,13 @@ object RelationTags {
         return null
     }
 
-    /** The colour to store, falling back to the first one when the value is not one of ours. */
-    fun colourOf(value: String?): String {
-        val clean = value?.trim()?.uppercase().orEmpty()
-        return COLOURS.firstOrNull { it.uppercase() == clean } ?: COLOURS.first()
-    }
+    /**
+     * The colour to store: any valid colour from the shared picker is kept
+     * exactly as chosen; only an unreadable value falls back to the first
+     * ready-made colour.
+     */
+    fun colourOf(value: String?): String =
+        BlifeColor.normalize(value) ?: COLOURS.first()
 
     /** The next colour along, so a row of new tags does not come out all the same colour. */
     fun nextColour(used: List<String>): String =

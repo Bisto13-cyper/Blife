@@ -221,37 +221,18 @@ private val SWATCHES = listOf(
     "#FF6B6B", "#C9D1DC", "#C792EA", "#4FC3F7"
 )
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * One app colour, chosen with the shared Blife Color Picker (spec §5) —
+ * the same panel Notes, Todo, tables and themes use.
+ */
 @Composable
 private fun ColourRow(label: String, hex: String, onPick: (String) -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(20.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Looks.argb(hex)?.let { Color(it) } ?: MaterialTheme.colorScheme.surfaceVariant)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(text = label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            Text(
-                text = hex.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-            SWATCHES.forEach { swatch ->
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(RoundedCornerShape(percent = 50))
-                        .background(Color(Looks.argb(swatch) ?: 0xFF000000L))
-                        .clickable { onPick(swatch) }
-                )
-            }
-        }
-    }
+    com.blife_os.bisto.ui.components.SettingsColorRow(
+        title = label,
+        value = hex,
+        valueLabel = hex.uppercase(),
+        onValueChange = { chosen -> chosen?.let(onPick) }
+    )
 }
 
 @Composable

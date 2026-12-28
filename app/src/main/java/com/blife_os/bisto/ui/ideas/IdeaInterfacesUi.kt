@@ -1,6 +1,8 @@
 package com.blife_os.bisto.ui.ideas
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,8 +58,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -71,6 +75,9 @@ import com.blife_os.bisto.core.EntityRef
 import com.blife_os.bisto.core.IdeaInterfaces
 import com.blife_os.bisto.core.IdeaWorkflows
 import com.blife_os.bisto.core.NoteInkMarkup
+import com.blife_os.bisto.core.TodoDefaults
+import com.blife_os.bisto.core.TodoDefaultsCodec
+import com.blife_os.bisto.core.TodoMarker
 import com.blife_os.bisto.core.model.Priority
 import com.blife_os.bisto.data.entity.IdeaEntity
 
@@ -133,6 +140,8 @@ fun IdeaDetailsHost(
             idea = idea,
             relatedSource = viewModel.relatedSource,
             onStatus = { viewModel.setStatus(idea.id, it) },
+            onMoveToDone = { viewModel.moveToDone(idea.id) },
+            onRestore = { viewModel.restoreFromDone(idea.id) },
             onPriority = { viewModel.setPriority(idea.id, it) },
             onReminder = { viewModel.setReminder(idea.id, it) },
             onPromote = {
@@ -310,6 +319,70 @@ fun OneLineIdeaScreen(
     }
 }
 
+/** A task's completion marker in the list's chosen shape. */
+@Composable
+private fun TodoMarkerControl(
+    marker: TodoMarker,
+    done: Boolean,
+    onToggle: () -> Unit
+) {
+    if (marker == TodoMarker.CHECKBOX) {
+        Checkbox(checked = done, onCheckedChange = { onToggle() })
+        return
+    }
+    val shape = when (marker) {
+        TodoMarker.SQUARE -> RoundedCornerShape(4.dp)
+        TodoMarker.CIRCLE -> androidx.compose.foundation.shape.CircleShape
+        TodoMarker.DIAMOND -> RoundedCornerShape(4.dp)
+        TodoMarker.CHECKBOX -> RoundedCornerShape(4.dp)
+    }
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clickable(onClick = onToggle),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .then(
+                    if (marker == TodoMarker.DIAMOND) {
+                        Modifier.rotate(45f)
+                    } else {
+                        Modifier
+                    }
+                )
+                .clip(shape)
+                .background(
+                    if (done) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        Color.Transparent
+                    }
+                )
+                .border(
+                    2.dp,
+                    if (done) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    shape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (done) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
 private data class TodoRow(val pageId: Long, val task: IdeaInterfaces.TodoTask)
 
 @Composable
@@ -327,10 +400,20 @@ fun TodoIdeaScreen(
     val pages by viewModel.todoPages.collectAsStateWithLifecycle()
     LaunchedEffect(idea.id) { viewModel.loadTodo(idea.id) }
 
-    val rows = remember(pages) {
-        pages.flatMap { (pageId, text) ->
+    // This list's own configuration (spec §3.3): the snapshot it was
+    // created with, or the current defaults for a list that predates
+    // snapshots. Changing Todo defaults never rewrites this list; the
+    // explicit apply action below is the only way they reach it.
+    val todoLists by viewModel.todoLists.collectAsStateWithLifecycle()
+    val todoDefaults by viewModel.todoDefaults.collectAsStateWithLifecycle()
+    val config = todoLists[idea.stableId] ?: todoDefaults
+    var confirmingApplyDefaults by remember { mutableStateOf(false) }
+
+    val rows = remember(pages, config.sort) {
+        val all = pages.flatMap { (pageId, text) ->
             IdeaInterfaces.tasksIn(text).map { TodoRow(pageId, it) }
         }
+        TodoDefaultsCodec.sorted(all, config.sort) { it.task.done }
     }
     val otherContent = remember(pages) { pages.any { IdeaInterfaces.hasOtherContent(it.second) } }
     val doneCount = rows.count { it.task.done }
@@ -397,6 +480,9 @@ fun TodoIdeaScreen(
                         Text(stringResource(R.string.idea_todo_clear_completed))
                     }
                 }
+                TextButton(onClick = { confirmingApplyDefaults = true }) {
+                    Text(stringResource(R.string.settings_todo_apply_existing))
+                }
             }
             if (otherContent) {
                 Spacer(Modifier.size(6.dp))
@@ -432,13 +518,17 @@ fun TodoIdeaScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 52.dp)
-                        .padding(vertical = 2.dp),
+                        .padding(vertical = config.taskSpacingDp.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // The checkbox is the completion control: tap, done, no editor.
-                    Checkbox(
-                        checked = row.task.done,
-                        onCheckedChange = { viewModel.toggleTodo(row.pageId, row.task.lineIndex) }
+                    // The marker is the completion control: tap, done, no
+                    // editor. Its shape is this list's own configuration.
+                    TodoMarkerControl(
+                        marker = config.marker,
+                        done = row.task.done,
+                        onToggle = {
+                            viewModel.toggleTodo(row.pageId, row.task.lineIndex)
+                        }
                     )
                     if (editingKey == key) {
                         OutlinedTextField(
@@ -458,11 +548,21 @@ fun TodoIdeaScreen(
                         Text(
                             text = shown.ifBlank { stringResource(R.string.idea_task_edit_hint) },
                             style = MaterialTheme.typography.bodyLarge,
-                            textDecoration = if (row.task.done) TextDecoration.LineThrough else null,
+                            textDecoration = if (
+                                row.task.done && config.completedStyle.strikethrough
+                            ) {
+                                TextDecoration.LineThrough
+                            } else {
+                                null
+                            },
                             color = when {
-                                row.task.done -> MaterialTheme.colorScheme.onSurfaceVariant
-                                shown.isBlank() -> MaterialTheme.colorScheme.onSurfaceVariant
-                                else -> MaterialTheme.colorScheme.onBackground
+                                row.task.done && config.completedStyle.dim ->
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                shown.isBlank() ->
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                else -> com.blife_os.bisto.ui.components
+                                    .blifeColorOrNull(config.textColor)
+                                    ?: MaterialTheme.colorScheme.onBackground
                             },
                             modifier = Modifier
                                 .weight(1f)
@@ -527,6 +627,27 @@ fun TodoIdeaScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmingClear = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
+    }
+
+    if (confirmingApplyDefaults) {
+        AlertDialog(
+            onDismissRequest = { confirmingApplyDefaults = false },
+            title = { Text(stringResource(R.string.settings_todo_apply_existing)) },
+            text = {
+                Text(stringResource(R.string.settings_todo_apply_existing_body))
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmingApplyDefaults = false
+                    viewModel.setTodoListConfig(idea.stableId, todoDefaults)
+                }) { Text(stringResource(R.string.settings_theme_apply)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingApplyDefaults = false }) {
                     Text(stringResource(R.string.common_cancel))
                 }
             }

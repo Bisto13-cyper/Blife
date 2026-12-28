@@ -7,7 +7,7 @@ import org.junit.Test
 /**
  * The 30 -> 31 step (sheet special rows + informational source model, model
  * updatedAt) asserted as data: additive only, defaults that leave every existing
- * sheet and model exactly as it was, and the chain unbroken from 1 to 35.
+ * sheet and model exactly as it was, and the chain unbroken from 1 to 36.
  */
 class Migration3031Test {
 
@@ -32,9 +32,9 @@ class Migration3031Test {
     }
 
     @Test
-    fun `the chain runs unbroken from 1 to 35`() {
+    fun `the chain runs unbroken from 1 to 36`() {
         val all = BlifeMigrations.ALL
-        assertEquals(34, all.size)
+        assertEquals(35, all.size)
         all.forEachIndexed { index, migration ->
             assertEquals(index + 1, migration.startVersion)
             assertEquals(index + 2, migration.endVersion)

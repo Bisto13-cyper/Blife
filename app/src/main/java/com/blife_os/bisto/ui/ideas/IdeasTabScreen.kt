@@ -134,8 +134,15 @@ fun IdeasTabScreen(
     val childGroups = remember(refs, currentGroupId, groupsById) {
         DocumentGroups.children(refs, currentGroupId).mapNotNull { groupsById[it.id] }
     }
-    val shelfNotes = remember(notes, currentGroupId) {
-        notes.filter { it.groupId == currentGroupId }.sortedWith(
+    // Done is the archive (spec §4): completed ideas leave the active
+    // shelf, search and board, and live behind the Done entry instead.
+    val activeNotes = remember(notes) {
+        notes.filter { it.status != IdeaStatus.DONE }
+    }
+    val archivedCount = notes.size - activeNotes.size
+    var archiveOpen by remember { mutableStateOf(false) }
+    val shelfNotes = remember(activeNotes, currentGroupId) {
+        activeNotes.filter { it.groupId == currentGroupId }.sortedWith(
             compareBy<IdeaEntity> { it.position }.thenByDescending { it.updatedAt }
         )
     }
@@ -147,24 +154,24 @@ fun IdeasTabScreen(
         tag = filterTag
     )
     val searching = ideaFilter.isActive
-    val searchResults = remember(notes, ideaFilter, scopeAll, currentGroupId, refs) {
+    val searchResults = remember(activeNotes, ideaFilter, scopeAll, currentGroupId, refs) {
         if (!searching) emptyList()
         else {
             val scope = if (scopeAll) null else DocumentGroups.scopeIds(refs, currentGroupId)
             val scoped = ideaFilter.copy(groupScope = scope)
-            notes.filter { IdeaWorkflows.matches(it.toLike(), scoped) }
+            activeNotes.filter { IdeaWorkflows.matches(it.toLike(), scoped) }
                 .sortedWith(
                     compareBy<IdeaEntity> { it.position }.thenByDescending { it.updatedAt }
                 )
         }
     }
-    val boardIdeas = remember(notes, ideaFilter, scopeAll, currentGroupId, refs) {
+    val boardIdeas = remember(activeNotes, ideaFilter, scopeAll, currentGroupId, refs) {
         val scope = if (scopeAll) null else DocumentGroups.scopeIds(refs, currentGroupId)
         val scoped = ideaFilter.copy(groupScope = scope)
-        notes.filter { IdeaWorkflows.matches(it.toLike(), scoped) }
+        activeNotes.filter { IdeaWorkflows.matches(it.toLike(), scoped) }
     }
-    val topTags = remember(notes) {
-        IdeaWorkflows.tagCounts(notes.map { it.toLike() }).take(8)
+    val topTags = remember(activeNotes) {
+        IdeaWorkflows.tagCounts(activeNotes.map { it.toLike() }).take(8)
     }
     // What the filter icon badges: every chosen filter, but not the query (that is
     // search, with its own icon) and not the view (that is layout, not a filter).
@@ -192,6 +199,7 @@ fun IdeasTabScreen(
     var message by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val capturedMessage = stringResource(R.string.idea_capture_saved)
+    val movedMessage = stringResource(R.string.ideas_done_moved)
     LaunchedEffect(message) {
         val text = message ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(text)
@@ -297,6 +305,14 @@ fun IdeasTabScreen(
                     onRoot = { currentGroupId = 0L },
                     onGroup = { currentGroupId = it }
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { archiveOpen = true }) {
+                        Text(
+                            stringResource(R.string.ideas_done_open) +
+                                " · " + archivedCount
+                        )
+                    }
+                }
                 DocumentSearchField(
                     visible = searchOpen,
                     query = query,
@@ -369,7 +385,11 @@ fun IdeasTabScreen(
                                             },
                                             onMoveToGroup = { movingNoteId = note.id },
                                             onMoveUp = { moveNoteInShelf(note, true) },
-                                            onMoveDown = { moveNoteInShelf(note, false) }
+                                            onMoveDown = { moveNoteInShelf(note, false) },
+                                            onMoveToDone = {
+                                                viewModel.moveToDone(note.id)
+                                                message = movedMessage
+                                            }
                                         )
                                     }
                                 }
@@ -400,14 +420,18 @@ fun IdeasTabScreen(
                         },
                         onMoveToGroup = { movingNoteId = note.id },
                         onMoveUp = { moveNoteInShelf(note, true) },
-                        onMoveDown = { moveNoteInShelf(note, false) }
+                        onMoveDown = { moveNoteInShelf(note, false) },
+                                            onMoveToDone = {
+                                                viewModel.moveToDone(note.id)
+                                                message = movedMessage
+                                            }
                     )
                 }
             } else {
                 items(items = childGroups, key = { "group-" + it.id }) { group ->
                     GroupCard(
                         group = group,
-                        documentCount = notes.count { it.groupId == group.id },
+                        documentCount = activeNotes.count { it.groupId == group.id },
                         subgroupCount = groups.count { it.parentId == group.id },
                         onClick = { currentGroupId = group.id },
                         onNewSubgroup = {
@@ -461,7 +485,11 @@ fun IdeasTabScreen(
                                         },
                                         onMoveToGroup = { movingNoteId = note.id },
                                         onMoveUp = { moveNoteInShelf(note, true) },
-                                        onMoveDown = { moveNoteInShelf(note, false) }
+                                        onMoveDown = { moveNoteInShelf(note, false) },
+                                            onMoveToDone = {
+                                                viewModel.moveToDone(note.id)
+                                                message = movedMessage
+                                            }
                                     )
                                 }
                             }
@@ -483,7 +511,11 @@ fun IdeasTabScreen(
                             },
                             onMoveToGroup = { movingNoteId = note.id },
                             onMoveUp = { moveNoteInShelf(note, true) },
-                            onMoveDown = { moveNoteInShelf(note, false) }
+                            onMoveDown = { moveNoteInShelf(note, false) },
+                                            onMoveToDone = {
+                                                viewModel.moveToDone(note.id)
+                                                message = movedMessage
+                                            }
                         )
                     }
                 }
@@ -675,7 +707,9 @@ fun IdeasTabScreen(
                 SearchScopeChips(scopeAll = scopeAll, onScope = { scopeAll = it })
             }
             FilterChipGroup(label = stringResource(R.string.idea_status_label)) {
-                IdeaStatus.entries.forEach { status ->
+                IdeaStatus.entries
+                    .filter { it != IdeaStatus.DONE }
+                    .forEach { status ->
                     FilterChip(
                         selected = status in filterStatuses,
                         onClick = {
@@ -863,6 +897,19 @@ fun IdeasTabScreen(
         )
     }
 
+    if (archiveOpen) {
+        DoneArchiveDialog(
+            ideas = notes,
+            onOpen = { id ->
+                archiveOpen = false
+                onOpenIdea(id)
+            },
+            onRestore = { id -> viewModel.restoreFromDone(id) },
+            onDelete = { id -> viewModel.deleteIdea(id) },
+            onClose = { archiveOpen = false }
+        )
+    }
+
     if (styling) {
         ModalBottomSheet(
             onDismissRequest = { styling = false },
@@ -879,7 +926,11 @@ fun IdeasTabScreen(
                 defaults = defaults,
                 onDefaults = { block -> viewModel.updatePageDefaults(block) },
                 swipeEnabled = swipeEnabled,
-                onSwipeEnabled = { viewModel.setSwipeEnabled(it) }
+                onSwipeEnabled = { viewModel.setSwipeEnabled(it) },
+                onOpenDoneArchive = {
+                    styling = false
+                    archiveOpen = true
+                }
             )
         }
     }
@@ -895,7 +946,8 @@ private fun IdeaCard(
     onLongClick: () -> Unit = {},
     onMoveToGroup: () -> Unit = {},
     onMoveUp: () -> Unit = {},
-    onMoveDown: () -> Unit = {}
+    onMoveDown: () -> Unit = {},
+    onMoveToDone: () -> Unit = {}
 ) {
     Row(
         modifier = Modifier
@@ -1030,7 +1082,8 @@ private fun IdeaCard(
             DocumentActionsMenu(
                 onMoveToGroup = onMoveToGroup,
                 onMoveUp = onMoveUp,
-                onMoveDown = onMoveDown
+                onMoveDown = onMoveDown,
+                onMoveToDone = onMoveToDone
             )
         }
     }

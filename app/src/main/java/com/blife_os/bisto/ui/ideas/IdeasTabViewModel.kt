@@ -73,6 +73,12 @@ class IdeasTabViewModel(application: Application) :
 
     override fun onDocumentsDeleted(ids: List<Long>) {
         ids.forEach { ReminderScheduler.cancelIdeaReminder(getApplication(), it) }
+        // Their to-do list configurations go with them, so deleted lists
+        // leave no orphaned settings behind (or in backups). Read from
+        // the loaded list now, before the rows themselves are deleted.
+        ideas.value.filter { it.id in ids }.forEach {
+            prefs.removeTodoListConfig(it.stableId)
+        }
     }
 
     private fun applyReminder(ideaId: Long, decision: IdeaWorkflows.ReminderDecision) {
@@ -109,7 +115,82 @@ class IdeasTabViewModel(application: Application) :
      */
     fun createTodo(groupId: Long = 0L, onCreated: (Long) -> Unit) {
         viewModelScope.launch {
-            onCreated(ideaRepo.createTodo(groupId = groupId))
+            val id = ideaRepo.createTodo(groupId = groupId)
+            // New lists use the current Todo defaults (spec §3.3): the list
+            // keeps its own snapshot, so later default changes never
+            // rewrite it. The reminder preset, when enabled, is armed once.
+            val defaults = prefs.todoDefaults.value
+            db.ideaDao().byId(id)?.let { idea ->
+                prefs.setTodoListConfig(idea.stableId, defaults)
+            }
+            if (defaults.remindersEnabled) {
+                val now = System.currentTimeMillis()
+                val startOfToday = java.util.Calendar.getInstance().apply {
+                    timeInMillis = now
+                    set(java.util.Calendar.HOUR_OF_DAY, 0)
+                    set(java.util.Calendar.MINUTE, 0)
+                    set(java.util.Calendar.SECOND, 0)
+                    set(java.util.Calendar.MILLISECOND, 0)
+                }.timeInMillis
+                val at = com.blife_os.bisto.core.TodoDefaultsCodec.reminderAt(
+                    defaults, now, startOfToday
+                )
+                if (at != null) applyReminder(id, ideaRepo.setReminder(id, at))
+            }
+            onCreated(id)
+        }
+    }
+
+    /** Per-list Todo configurations, keyed by idea stable id (spec §3.3). */
+    val todoLists = prefs.todoLists
+
+    fun setTodoListConfig(stableId: String, config: com.blife_os.bisto.core.TodoDefaults) =
+        prefs.setTodoListConfig(stableId, config)
+
+    /**
+     * Move an idea to the Done archive (spec §4): retained with content,
+     * attachments and metadata; the reminder is cancelled by the decision.
+     */
+    fun moveToDone(ideaId: Long) {
+        _editing.value?.takeIf { it.id == ideaId }?.let {
+            _editing.value = it.copy(
+                status = IdeaStatus.DONE,
+                completedAt = System.currentTimeMillis(),
+                statusBeforeDone = it.status.name,
+                updatedAt = System.currentTimeMillis()
+            )
+        }
+        viewModelScope.launch {
+            applyReminder(ideaId, ideaRepo.moveToDone(ideaId))
+        }
+    }
+
+    /** Restore an archived idea intact, to the status it was completed from. */
+    fun restoreFromDone(ideaId: Long) {
+        viewModelScope.launch {
+            applyReminder(ideaId, ideaRepo.restoreFromDone(ideaId))
+            db.ideaDao().byId(ideaId)?.let { fresh ->
+                if (_editing.value?.id == ideaId) _editing.value = fresh
+            }
+        }
+    }
+
+    /** Permanently delete one idea by id (archive delete; confirmed by the caller). */
+    fun deleteIdea(ideaId: Long, onDone: () -> Unit = {}) {
+        flushNow()
+        ReminderScheduler.cancelIdeaReminder(getApplication(), ideaId)
+        runSave {
+            val stableId = db.ideaDao().byId(ideaId)?.stableId
+            val orphaned = blockRepo.deleteDocument(ownerKind, ideaId)
+            deleteImageFiles(orphaned)
+            if (stableId != null) prefs.removeTodoListConfig(stableId)
+            if (_editing.value?.id == ideaId) {
+                _editing.value = null
+                loadedId = 0L
+                documentLoadedId = 0L
+                todoLoadedId = 0L
+            }
+            onDone()
         }
     }
 
@@ -146,7 +227,21 @@ class IdeasTabViewModel(application: Application) :
 
     fun setStatus(ideaId: Long, status: IdeaStatus) {
         _editing.value?.takeIf { it.id == ideaId }?.let {
-            _editing.value = it.copy(status = status, updatedAt = System.currentTimeMillis())
+            _editing.value = if (status == IdeaStatus.DONE) {
+                it.copy(
+                    status = status,
+                    completedAt = System.currentTimeMillis(),
+                    statusBeforeDone = it.status.name,
+                    updatedAt = System.currentTimeMillis()
+                )
+            } else {
+                it.copy(
+                    status = status,
+                    completedAt = null,
+                    statusBeforeDone = "",
+                    updatedAt = System.currentTimeMillis()
+                )
+            }
         }
         viewModelScope.launch {
             applyReminder(ideaId, ideaRepo.setStatus(ideaId, status))
@@ -348,6 +443,7 @@ class IdeasTabViewModel(application: Application) :
         runSave {
             val orphaned = blockRepo.deleteDocument(ownerKind, idea.id)
             deleteImageFiles(orphaned)
+            prefs.removeTodoListConfig(idea.stableId)
             _editing.value = null
             loadedId = 0L
             documentLoadedId = 0L

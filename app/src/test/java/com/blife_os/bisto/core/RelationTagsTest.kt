@@ -23,7 +23,8 @@ class RelationTagsTest {
 
     @Test
     fun `a colour outside the set falls back to the first one`() {
-        assertEquals(RelationTags.COLOURS.first(), RelationTags.colourOf("#123456"))
+        assertEquals("#123456", RelationTags.colourOf("#123456"))
+        assertEquals(RelationTags.COLOURS.first(), RelationTags.colourOf("not a colour"))
         assertEquals(RelationTags.COLOURS.first(), RelationTags.colourOf(null))
         assertEquals(RelationTags.COLOURS[2], RelationTags.colourOf(RelationTags.COLOURS[2].lowercase()))
     }

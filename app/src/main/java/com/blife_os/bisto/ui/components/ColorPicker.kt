@@ -1,0 +1,901 @@
+package com.blife_os.bisto.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Colorize
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.blife_os.bisto.BlifeApplication
+import com.blife_os.bisto.R
+import com.blife_os.bisto.core.BlifeColor
+
+/**
+ * The one shared Blife Color Picker (spec §5). Every place a colour is
+ * chosen — Notes text/page/margin/external/toolbar, Todo, tables, themes,
+ * app appearance, sheet themes, tags, groups — opens this same panel, so
+ * representation, validation, Recently Used and Saved Colors behave
+ * identically everywhere.
+ *
+ * Tabs: Swatches / Spectrum / Recently used / Saved. The selection is one
+ * value shared by every tab and by the HEX/R/G/B fields; invalid field
+ * input shows a validation state and never discards the last valid
+ * colour. Cancel (or back) closes without applying and records nothing;
+ * Done applies and only then is the colour added to Recently Used.
+ *
+ * The eyedropper samples colours already on the calling screen (passed as
+ * [sampleColors]). Sampling arbitrary screen pixels would need the
+ * MediaProjection screen-capture permission, which Blife does not
+ * request; the panel says so plainly instead of faking it.
+ */
+@Composable
+fun BlifeColorPickerDialog(
+    title: String,
+    initial: String?,
+    allowClear: Boolean = false,
+    clearLabel: String? = null,
+    contrastGround: String? = null,
+    sampleColors: List<String> = emptyList(),
+    onDismiss: () -> Unit,
+    onDone: (String?) -> Unit
+) {
+    val context = LocalContext.current
+    val prefs = remember(context) {
+        (context.applicationContext as BlifeApplication).preferences
+    }
+    val recent by prefs.colorRecent.collectAsState()
+    val saved by prefs.colorSaved.collectAsState()
+
+    val primaryHex = BlifeColor.hex(
+        (MaterialTheme.colorScheme.primary.value shr 32).toLong()
+    )
+    var cleared by remember { mutableStateOf(allowClear && BlifeColor.normalize(initial) == null) }
+    var selected by remember {
+        mutableStateOf(BlifeColor.normalize(initial) ?: primaryHex)
+    }
+    var tab by remember { mutableStateOf(0) }
+    var eyedropper by remember { mutableStateOf(false) }
+    var namingSave by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<BlifeColor.SavedColor?>(null) }
+    var saveProblem by remember { mutableStateOf<String?>(null) }
+
+    // HEX / R / G / B field text, kept in step with the selection. A change
+    // typed into a field must not be rewritten under the writer's fingers,
+    // so field-originated changes suppress one sync round.
+    var hexText by remember { mutableStateOf(selected) }
+    var redText by remember { mutableStateOf(channelOf(selected, 0)) }
+    var greenText by remember { mutableStateOf(channelOf(selected, 1)) }
+    var blueText by remember { mutableStateOf(channelOf(selected, 2)) }
+    var suppressSync by remember { mutableStateOf(false) }
+    LaunchedEffect(selected) {
+        if (suppressSync) {
+            suppressSync = false
+        } else {
+            hexText = selected
+            redText = channelOf(selected, 0)
+            greenText = channelOf(selected, 1)
+            blueText = channelOf(selected, 2)
+        }
+    }
+    val hexInvalid = hexText.isNotBlank() && BlifeColor.normalize(hexText) == null
+    val channelInvalid = listOf(redText, greenText, blueText)
+        .any { it.isNotBlank() && BlifeColor.channel(it) == null }
+    val fieldsInvalid = hexInvalid || channelInvalid
+
+    fun choose(hex: String) {
+        BlifeColor.normalize(hex)?.let {
+            cleared = false
+            selected = it
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 24.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { eyedropper = !eyedropper }) {
+                        Icon(
+                            Icons.Filled.Colorize,
+                            contentDescription = stringResource(R.string.color_eyedropper),
+                            tint = if (eyedropper) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.common_cancel)
+                        )
+                    }
+                }
+
+                if (eyedropper) {
+                    Text(
+                        text = stringResource(R.string.color_eyedropper_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val samples = (sampleColors + recent)
+                        .mapNotNull { BlifeColor.normalize(it) }
+                        .distinct()
+                    if (samples.isNotEmpty()) {
+                        Spacer(Modifier.size(8.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            samples.take(8).forEach { sample ->
+                                ColorDot(
+                                    hex = sample,
+                                    selected = !cleared && selected == sample,
+                                    size = 36,
+                                    onClick = { choose(sample) }
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.size(8.dp))
+                }
+
+                // Prominent preview: current beside new, so Cancel vs Done
+                // is never a guess.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        PreviewSwatch(
+                            hex = BlifeColor.normalize(initial),
+                            clearedLabel = clearLabel
+                        )
+                        Text(
+                            stringResource(R.string.color_current),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        PreviewSwatch(
+                            hex = if (cleared) null else selected,
+                            clearedLabel = clearLabel
+                        )
+                        Text(
+                            stringResource(R.string.color_new),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (cleared) {
+                                clearLabel ?: stringResource(R.string.color_clear_value)
+                            } else {
+                                selected
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (!cleared && BlifeColor.lowContrast(selected, contrastGround)) {
+                            Text(
+                                text = stringResource(R.string.color_low_contrast),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+
+                if (allowClear) {
+                    Spacer(Modifier.size(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        androidx.compose.material3.FilterChip(
+                            selected = cleared,
+                            onClick = { cleared = true },
+                            label = {
+                                Text(clearLabel ?: stringResource(R.string.color_clear_value))
+                            }
+                        )
+                    }
+                }
+
+                val tabs = listOf(
+                    R.string.color_tab_swatches,
+                    R.string.color_tab_spectrum,
+                    R.string.color_tab_recent,
+                    R.string.color_tab_saved
+                )
+                ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
+                    tabs.forEachIndexed { index, label ->
+                        Tab(
+                            selected = tab == index,
+                            onClick = { tab = index },
+                            text = { Text(stringResource(label)) }
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 240.dp, max = 340.dp)
+                        .padding(top = 10.dp)
+                ) {
+                    when (tab) {
+                        0 -> SwatchesTab(selected = if (cleared) null else selected, onChoose = ::choose)
+                        1 -> SpectrumTab(selected = selected, onChoose = ::choose)
+                        2 -> RecentTab(
+                            recent = recent,
+                            selected = if (cleared) null else selected,
+                            onChoose = ::choose
+                        )
+                        else -> SavedTab(
+                            saved = saved,
+                            selected = if (cleared) null else selected,
+                            onChoose = ::choose,
+                            onRename = { renaming = it },
+                            onRemove = { entry ->
+                                prefs.setColorSaved(BlifeColor.withoutSaved(saved, entry.hex))
+                            }
+                        )
+                    }
+                }
+
+                Spacer(Modifier.size(10.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    OutlinedTextField(
+                        value = hexText,
+                        onValueChange = { text ->
+                            hexText = text
+                            BlifeColor.normalize(text)?.let { hex ->
+                                suppressSync = true
+                                cleared = false
+                                selected = hex
+                                redText = channelOf(hex, 0)
+                                greenText = channelOf(hex, 1)
+                                blueText = channelOf(hex, 2)
+                            }
+                        },
+                        label = { Text(stringResource(R.string.color_hex)) },
+                        singleLine = true,
+                        isError = hexInvalid,
+                        supportingText = if (hexInvalid) {
+                            { Text(stringResource(R.string.color_invalid_hex)) }
+                        } else {
+                            null
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Characters
+                        ),
+                        modifier = Modifier.weight(1.4f)
+                    )
+                    listOf(
+                        Triple("R", redText, 0),
+                        Triple("G", greenText, 1),
+                        Triple("B", blueText, 2)
+                    ).forEach { (label, text, index) ->
+                        OutlinedTextField(
+                            value = text,
+                            onValueChange = { next ->
+                                when (index) {
+                                    0 -> redText = next
+                                    1 -> greenText = next
+                                    else -> blueText = next
+                                }
+                                val channels = listOf(redText, greenText, blueText)
+                                    .mapIndexed { i, value ->
+                                        if (i == index) next else value
+                                    }
+                                    .map { BlifeColor.channel(it) }
+                                if (channels.all { it != null }) {
+                                    suppressSync = true
+                                    cleared = false
+                                    selected = BlifeColor.hexOf(
+                                        channels[0]!!, channels[1]!!, channels[2]!!
+                                    )
+                                    hexText = selected
+                                }
+                            },
+                            label = { Text(label) },
+                            singleLine = true,
+                            isError = text.isNotBlank() && BlifeColor.channel(text) == null,
+                            supportingText = if (
+                                text.isNotBlank() && BlifeColor.channel(text) == null
+                            ) {
+                                { Text(stringResource(R.string.color_invalid_channel)) }
+                            } else {
+                                null
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number
+                            ),
+                            modifier = Modifier.weight(0.8f)
+                        )
+                    }
+                }
+
+                if (saveProblem != null) {
+                    Text(
+                        text = saveProblem!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    TextButton(
+                        onClick = { namingSave = true },
+                        enabled = !cleared
+                    ) { Text(stringResource(R.string.color_save_this)) }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
+                    TextButton(
+                        enabled = !fieldsInvalid,
+                        onClick = {
+                            if (cleared) {
+                                onDone(null)
+                            } else {
+                                // Recently Used is updated only now, on an
+                                // actual apply — never on preview or cancel.
+                                prefs.recordColorApplied(selected)
+                                onDone(selected)
+                            }
+                        }
+                    ) {
+                        Text(
+                            stringResource(R.string.common_done),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (namingSave) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { namingSave = false },
+            title = { Text(stringResource(R.string.color_save_this)) },
+            text = {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ColorDot(hex = selected, selected = true, size = 36, onClick = {})
+                        Spacer(Modifier.size(10.dp))
+                        Text(selected, style = MaterialTheme.typography.titleSmall)
+                    }
+                    Spacer(Modifier.size(10.dp))
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text(stringResource(R.string.color_name_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (BlifeColor.savedFull(saved, selected)) {
+                        saveProblem = null
+                        namingSave = false
+                        saveProblem = context.getString(R.string.color_saved_full)
+                    } else {
+                        prefs.setColorSaved(BlifeColor.withSaved(saved, name, selected))
+                        namingSave = false
+                    }
+                }) { Text(stringResource(R.string.common_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { namingSave = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
+    }
+
+    renaming?.let { entry ->
+        var name by remember(entry.hex) { mutableStateOf(entry.name) }
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text(stringResource(R.string.color_rename)) },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.color_name_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    prefs.setColorSaved(BlifeColor.renamedSaved(saved, entry.hex, name))
+                    renaming = null
+                }) { Text(stringResource(R.string.common_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { renaming = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
+    }
+}
+
+private fun channelOf(hex: String, index: Int): String =
+    BlifeColor.rgb(hex)?.let { rgb ->
+        when (index) {
+            0 -> rgb.first
+            1 -> rgb.second
+            else -> rgb.third
+        }.toString()
+    } ?: ""
+
+/** A colour as a Compose [Color], or null for no colour. */
+fun blifeColorOrNull(hex: String?): Color? =
+    BlifeColor.argb(hex)?.let { Color(it) }
+
+@Composable
+private fun PreviewSwatch(hex: String?, clearedLabel: String?) {
+    Box(
+        modifier = Modifier
+            .size(width = 64.dp, height = 44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(blifeColorOrNull(hex) ?: MaterialTheme.colorScheme.surfaceVariant)
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant,
+                RoundedCornerShape(10.dp)
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        if (hex == null) {
+            Text(
+                text = "∅",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/** A tappable colour dot with a clear selected outline. */
+@Composable
+fun ColorDot(
+    hex: String,
+    selected: Boolean,
+    size: Int = 32,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(size.dp)
+            .clip(CircleShape)
+            .background(blifeColorOrNull(hex) ?: Color.Transparent)
+            .border(
+                width = if (selected) 3.dp else 1.dp,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                },
+                shape = CircleShape
+            )
+            .clickable(role = Role.Button, onClick = onClick)
+    )
+}
+
+@Composable
+private fun SwatchesTab(selected: String?, onChoose: (String) -> Unit) {
+    val rows = remember { BlifeColor.swatchRows() }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        rows.forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { hex ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(blifeColorOrNull(hex) ?: Color.Transparent)
+                            .border(
+                                width = if (selected == hex) 3.dp else 1.dp,
+                                color = if (selected == hex) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                },
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                            .clickable(role = Role.Button) { onChoose(hex) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpectrumTab(selected: String, onChoose: (String) -> Unit) {
+    val hsv = BlifeColor.hsvOf(selected) ?: BlifeColor.Hsv(210f, 0.6f, 0.9f)
+    var hue by remember { mutableStateOf(hsv.hue) }
+    // The spectrum keeps its own hue while the writer drags through grays,
+    // where hue is undefined; an outside change (swatch/field) re-seeds it.
+    LaunchedEffect(selected) {
+        val next = BlifeColor.hsvOf(selected)
+        if (next != null && next.saturation > 0.02f && next.value > 0.02f) {
+            hue = next.hue
+        }
+    }
+    val hueColor = blifeColorOrNull(
+        BlifeColor.hexOf(BlifeColor.Hsv(hue, 1f, 1f))
+    ) ?: Color.Blue
+    Column(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .pointerInput(hue) {
+                    detectTapGestures { offset ->
+                        val s = (offset.x / size.width).coerceIn(0f, 1f)
+                        val v = 1f - (offset.y / size.height).coerceIn(0f, 1f)
+                        onChoose(BlifeColor.hexOf(BlifeColor.Hsv(hue, s, v)))
+                    }
+                }
+                .pointerInput(hue) {
+                    detectDragGestures { change, _ ->
+                        change.consume()
+                        val s = (change.position.x / size.width).coerceIn(0f, 1f)
+                        val v = 1f - (change.position.y / size.height).coerceIn(0f, 1f)
+                        onChoose(BlifeColor.hexOf(BlifeColor.Hsv(hue, s, v)))
+                    }
+                }
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawRect(
+                    brush = Brush.horizontalGradient(listOf(Color.White, hueColor))
+                )
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black)
+                    )
+                )
+                val indicator = Offset(
+                    x = hsv.saturation * size.width,
+                    y = (1f - hsv.value) * size.height
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = 11.dp.toPx(),
+                    center = indicator,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx())
+                )
+                drawCircle(
+                    color = Color.Black.copy(alpha = 0.55f),
+                    radius = 11.dp.toPx(),
+                    center = indicator,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
+                )
+            }
+        }
+        Spacer(Modifier.size(12.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .pointerInput(selected) {
+                    detectTapGestures { offset ->
+                        val nextHue = (offset.x / size.width).coerceIn(0f, 1f) * 360f
+                        hue = nextHue
+                        onChoose(
+                            BlifeColor.hexOf(
+                                BlifeColor.Hsv(nextHue, hsv.saturation, hsv.value)
+                            )
+                        )
+                    }
+                }
+                .pointerInput(selected) {
+                    detectDragGestures { change, _ ->
+                        change.consume()
+                        val nextHue =
+                            (change.position.x / size.width).coerceIn(0f, 1f) * 360f
+                        hue = nextHue
+                        onChoose(
+                            BlifeColor.hexOf(
+                                BlifeColor.Hsv(nextHue, hsv.saturation, hsv.value)
+                            )
+                        )
+                    }
+                }
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val stops = (0..12).map { step ->
+                    blifeColorOrNull(
+                        BlifeColor.hexOf(BlifeColor.Hsv(step * 30f, 1f, 1f))
+                    ) ?: Color.Red
+                }
+                drawRect(brush = Brush.horizontalGradient(stops))
+                val x = (hue / 360f).coerceIn(0f, 1f) * size.width
+                drawCircle(
+                    color = Color.White,
+                    radius = 12.dp.toPx(),
+                    center = Offset(x, size.height / 2f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx())
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentTab(recent: List<String>, selected: String?, onChoose: (String) -> Unit) {
+    if (recent.isEmpty()) {
+        Text(
+            text = stringResource(R.string.color_no_recent),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        return
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        recent.chunked(6).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { hex ->
+                    ColorDot(
+                        hex = hex,
+                        selected = selected == hex,
+                        size = 44,
+                        onClick = { onChoose(hex) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedTab(
+    saved: List<BlifeColor.SavedColor>,
+    selected: String?,
+    onChoose: (String) -> Unit,
+    onRename: (BlifeColor.SavedColor) -> Unit,
+    onRemove: (BlifeColor.SavedColor) -> Unit
+) {
+    if (saved.isEmpty()) {
+        Text(
+            text = stringResource(R.string.color_no_saved),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        return
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+    ) {
+        saved.forEachIndexed { index, entry ->
+            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button) { onChoose(entry.hex) }
+                    .padding(vertical = 6.dp)
+            ) {
+                ColorDot(
+                    hex = entry.hex,
+                    selected = selected == entry.hex,
+                    size = 36,
+                    onClick = { onChoose(entry.hex) }
+                )
+                Spacer(Modifier.size(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(entry.name, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        entry.hex,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = { onRename(entry) }) {
+                    Icon(
+                        Icons.Filled.Edit,
+                        contentDescription = stringResource(R.string.color_rename)
+                    )
+                }
+                IconButton(onClick = { onRemove(entry) }) {
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = stringResource(R.string.color_remove)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A settings row that opens the shared picker: title/body, the current
+ * colour as a dot, its label, and a chevron. The whole row is the tap
+ * target, with ripple feedback.
+ */
+@Composable
+fun SettingsColorRow(
+    title: String,
+    body: String? = null,
+    value: String?,
+    valueLabel: String,
+    allowClear: Boolean = false,
+    clearLabel: String? = null,
+    contrastGround: String? = null,
+    sampleColors: List<String> = emptyList(),
+    onValueChange: (String?) -> Unit
+) {
+    var picking by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clickable(role = Role.Button) { picking = true }
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = MaterialTheme.typography.bodyMedium)
+            if (body != null) {
+                Text(
+                    text = body,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Spacer(Modifier.size(12.dp))
+        Text(
+            text = valueLabel,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.size(8.dp))
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(
+                    blifeColorOrNull(value)
+                        ?: MaterialTheme.colorScheme.surfaceVariant
+                )
+                .border(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant,
+                    CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (value == null) {
+                Text(
+                    "∅",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Text(
+            text = "›",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp)
+        )
+    }
+    if (picking) {
+        BlifeColorPickerDialog(
+            title = title,
+            initial = value,
+            allowClear = allowClear,
+            clearLabel = clearLabel,
+            contrastGround = contrastGround,
+            sampleColors = sampleColors,
+            onDismiss = { picking = false },
+            onDone = { chosen ->
+                picking = false
+                onValueChange(chosen)
+            }
+        )
+    }
+}

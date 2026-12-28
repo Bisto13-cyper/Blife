@@ -60,6 +60,8 @@ fun PeopleSection(
     val tags by peopleViewModel.tags.collectAsStateWithLifecycle()
     var name by remember { mutableStateOf("") }
     var colour by remember { mutableStateOf(RelationTags.COLOURS.first()) }
+    var pickingTag by remember { mutableStateOf<RelationTagEntity?>(null) }
+    var pickingNew by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<RelationTagEntity?>(null) }
 
     SettingsSection(title = stringResource(R.string.settings_profile_lines)) {
@@ -100,6 +102,9 @@ fun PeopleSection(
                         }
                     }
                 }
+            }
+            TextButton(onClick = { pickingTag = tag }) {
+                Text(stringResource(R.string.color_custom))
             }
             TextButton(onClick = { deleting = tag }) {
                 Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
@@ -155,7 +160,35 @@ fun PeopleSection(
             }
         }
     }
+    TextButton(onClick = { pickingNew = true }) {
+        Text(stringResource(R.string.color_custom))
+    }
     SettingsNote(stringResource(R.string.person_tags_note))
+    }
+
+    pickingTag?.let { tag ->
+        com.blife_os.bisto.ui.components.BlifeColorPickerDialog(
+            title = tag.name,
+            initial = RelationTags.colourOf(tag.colour),
+            sampleColors = RelationTags.COLOURS,
+            onDismiss = { pickingTag = null },
+            onDone = { chosen ->
+                pickingTag = null
+                chosen?.let { peopleViewModel.updateTag(tag.copy(colour = it)) }
+            }
+        )
+    }
+    if (pickingNew) {
+        com.blife_os.bisto.ui.components.BlifeColorPickerDialog(
+            title = stringResource(R.string.color_custom),
+            initial = colour,
+            sampleColors = RelationTags.COLOURS,
+            onDismiss = { pickingNew = false },
+            onDone = { chosen ->
+                pickingNew = false
+                chosen?.let { colour = it }
+            }
+        )
     }
 
     deleting?.let { tag ->

@@ -766,7 +766,9 @@ private fun BulkEditDialog(
                         PageField.BACKGROUND to R.string.page_background,
                         PageField.INK to R.string.page_text_colour,
                         PageField.SIZE to R.string.page_font_size,
-                        PageField.FONT to R.string.page_lettering
+                        PageField.FONT to R.string.page_lettering,
+                        PageField.MARGIN_COLOR to R.string.settings_margin_color,
+                        PageField.ALIGNMENT to R.string.settings_text_alignment
                     ).forEach { (option, label) ->
                         FilterChip(
                             selected = field == option,
@@ -778,6 +780,9 @@ private fun BulkEditDialog(
                                     PageField.SIZE -> "16"
                                     PageField.FONT -> "sans"
                                     PageField.BACKGROUND -> null
+                                    PageField.MARGIN_COLOR -> null
+                                    PageField.BACKGROUND_IMAGE -> null
+                                    PageField.ALIGNMENT -> "START"
                                 }
                             },
                             label = { Text(stringResource(label)) }
@@ -819,8 +824,17 @@ private fun BulkEditDialog(
                                 label = { Text(font) }
                             )
                         }
-                        PageField.BACKGROUND -> {
-                            var hex by remember { mutableStateOf("") }
+                        PageField.ALIGNMENT -> listOf("START", "CENTER", "END", "JUSTIFY")
+                            .forEach { align ->
+                                FilterChip(
+                                    selected = value == align,
+                                    onClick = { value = align },
+                                    label = { Text(align) }
+                                )
+                            }
+                        PageField.BACKGROUND_IMAGE -> Unit
+                        PageField.BACKGROUND, PageField.MARGIN_COLOR -> {
+                            var hex by remember(field) { mutableStateOf("") }
                             androidx.compose.material3.OutlinedTextField(
                                 value = hex,
                                 onValueChange = { text ->

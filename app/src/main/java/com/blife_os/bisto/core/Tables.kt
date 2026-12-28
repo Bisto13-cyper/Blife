@@ -410,6 +410,54 @@ object Tables {
             widths
         }
 
+    // ---------- table colours (spec §6, layout only, kept in the block's data) ----------
+
+    /**
+     * The colours of one table, each `#RRGGBB` or null for the app's own.
+     * Stored in the block's data field beside the column widths
+     * (`tableBg=#…`, `tableHeader=#…`, `tableBorder=#…`, `tableText=#…`),
+     * so changing a colour never rebuilds the table, touches its cells or
+     * its dimensions, and backup carries it with the data field it already
+     * carries. Markdown export stays pipe text, as widths already do.
+     */
+    data class TableColors(
+        val background: String? = null,
+        val header: String? = null,
+        val border: String? = null,
+        val text: String? = null
+    ) {
+        val any: Boolean
+            get() = background != null || header != null || border != null || text != null
+    }
+
+    fun parseColors(data: String): TableColors {
+        fun value(key: String): String? = data.split(",")
+            .firstOrNull { it.startsWith("$key=") }
+            ?.removePrefix("$key=")
+            ?.let { BlifeColor.normalize(it) }
+        return TableColors(
+            background = value("tableBg"),
+            header = value("tableHeader"),
+            border = value("tableBorder"),
+            text = value("tableText")
+        )
+    }
+
+    /** [data] with the table colours set, every other part (widths etc.) kept. */
+    fun encodeColors(data: String, colors: TableColors): String {
+        val keys = listOf("tableBg", "tableHeader", "tableBorder", "tableText")
+        val kept = data.split(",").filter { part ->
+            part.isNotEmpty() && keys.none { part.startsWith("$it=") }
+        }
+        val parts = kept + listOfNotNull(
+            BlifeColor.normalize(colors.background)?.let { "tableBg=$it" },
+            BlifeColor.normalize(colors.header)?.let { "tableHeader=$it" },
+            BlifeColor.normalize(colors.border)?.let { "tableBorder=$it" },
+            BlifeColor.normalize(colors.text)?.let { "tableText=$it" }
+        )
+        return parts.joinToString(",")
+    }
+
     /** Where the next cell is, wrapping to the next row and back to the first cell. */
     fun nextCell(table: Table, row: Int, column: Int): Pair<Int, Int> {
         if (column + 1 < table.columns) return row to (column + 1)

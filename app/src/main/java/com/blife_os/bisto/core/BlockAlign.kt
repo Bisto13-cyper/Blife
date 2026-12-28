@@ -1,7 +1,10 @@
 package com.blife_os.bisto.core
 
-/** How a text block sits on the page. START is the writing direction's start, so RTL mirrors. */
-enum class BlockAlign { START, CENTER, END }
+/**
+ * How a text block sits on the page. START is the writing direction's start, so RTL
+ * mirrors; JUSTIFY stretches lines to both edges where the renderer supports it.
+ */
+enum class BlockAlign { START, CENTER, END, JUSTIFY }
 
 /**
  * Paragraph alignment, stored in the block's own data field beside any other child data
@@ -11,19 +14,30 @@ enum class BlockAlign { START, CENTER, END }
  */
 object BlockAlignCodec {
 
-    fun parse(data: String): BlockAlign =
+    fun parse(data: String): BlockAlign = parseOrNull(data) ?: BlockAlign.START
+
+    /**
+     * The block's own alignment, or null when it never chose one — the page's
+     * default alignment (spec §2.1I) applies then. An explicit `align=start`
+     * marker is a real choice and wins over a non-start page default.
+     */
+    fun parseOrNull(data: String): BlockAlign? =
         data.split(",")
             .firstOrNull { it.startsWith("align=") }
             ?.removePrefix("align=")
             ?.let { value ->
                 BlockAlign.entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
             }
-            ?: BlockAlign.START
 
-    /** [data] with its alignment set to [align], every other part kept exactly as it was. */
-    fun encode(data: String, align: BlockAlign): String {
+    /**
+     * [data] with its alignment set to [align], every other part kept exactly
+     * as it was. START stores nothing (the historic default) unless
+     * [explicitStart] — needed when the page default is not START, so
+     * choosing start for this block is recorded instead of falling back.
+     */
+    fun encode(data: String, align: BlockAlign, explicitStart: Boolean = false): String {
         val kept = data.split(",").filter { it.isNotEmpty() && !it.startsWith("align=") }
-        val parts = if (align == BlockAlign.START) {
+        val parts = if (align == BlockAlign.START && !explicitStart) {
             kept
         } else {
             kept + ("align=" + align.name.lowercase())

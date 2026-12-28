@@ -329,6 +329,24 @@ interface IdeaDao {
     @Query("UPDATE ideas SET status = :status, updatedAt = :updatedAt WHERE id = :id")
     suspend fun setStatus(id: Long, status: IdeaStatus, updatedAt: Long)
 
+    /**
+     * Done-archive move/restore in one column-scoped write: status, the
+     * completion date and the status it came from travel together, so the
+     * archive can never show a completed idea with no date or lose where
+     * restoring should return it.
+     */
+    @Query(
+        "UPDATE ideas SET status = :status, completedAt = :completedAt, " +
+            "statusBeforeDone = :statusBeforeDone, updatedAt = :updatedAt WHERE id = :id"
+    )
+    suspend fun setCompletion(
+        id: Long,
+        status: IdeaStatus,
+        completedAt: Long?,
+        statusBeforeDone: String,
+        updatedAt: Long
+    )
+
     @Query("UPDATE ideas SET priority = :priority, updatedAt = :updatedAt WHERE id = :id")
     suspend fun setPriority(id: Long, priority: Priority, updatedAt: Long)
 

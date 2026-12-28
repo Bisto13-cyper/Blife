@@ -24,7 +24,9 @@ fun IdeaEntity.toLike(): IdeaLike = IdeaLike(
     createdAt = createdAt,
     updatedAt = updatedAt,
     reminderAt = reminderAt,
-    reminderFired = reminderFired
+    reminderFired = reminderFired,
+    completedAt = completedAt,
+    statusBeforeDone = statusBeforeDone
 )
 
 /**
@@ -87,11 +89,38 @@ class IdeaRepository(private val db: BlifeDatabase) {
         return idea.copy(kind = IdeaKind.FULL, updatedAt = now)
     }
 
+    /**
+     * Status change with Done-archive semantics (spec §4): setting DONE is
+     * moving to the archive (completion date + origin status recorded,
+     * reminder cancelled by the returned decision); setting any other
+     * status on an archived idea restores it and clears the completion.
+     * Every surface that changes status goes through here, so no path can
+     * complete an idea without archiving it properly.
+     */
     suspend fun setStatus(id: Long, status: IdeaStatus): IdeaWorkflows.ReminderDecision {
         val now = System.currentTimeMillis()
-        ideas.setStatus(id, status, now)
+        val before = ideas.byId(id) ?: return IdeaWorkflows.ReminderDecision.Cancel
+        val like = before.toLike()
+        val next = when {
+            status == IdeaStatus.DONE -> IdeaWorkflows.movedToDone(like, now)
+            IdeaWorkflows.isArchived(like) ->
+                IdeaWorkflows.restored(like, now).copy(status = status)
+            else -> like.copy(status = status, updatedAt = now)
+        }
+        ideas.setCompletion(id, next.status, next.completedAt, next.statusBeforeDone, now)
         val idea = ideas.byId(id) ?: return IdeaWorkflows.ReminderDecision.Cancel
         return IdeaWorkflows.reminderDecision(idea.toLike())
+    }
+
+    /** Move to the Done archive: retained with everything, never deleted. */
+    suspend fun moveToDone(id: Long): IdeaWorkflows.ReminderDecision =
+        setStatus(id, IdeaStatus.DONE)
+
+    /** Restore from the Done archive to the status it was completed from. */
+    suspend fun restoreFromDone(id: Long): IdeaWorkflows.ReminderDecision {
+        val idea = ideas.byId(id) ?: return IdeaWorkflows.ReminderDecision.Cancel
+        val restored = IdeaWorkflows.restored(idea.toLike(), System.currentTimeMillis())
+        return setStatus(id, restored.status)
     }
 
     suspend fun cycleStatus(id: Long): IdeaWorkflows.ReminderDecision {

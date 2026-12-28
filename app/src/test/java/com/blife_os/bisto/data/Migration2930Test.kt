@@ -7,7 +7,7 @@ import org.junit.Test
 /**
  * The 29 -> 30 step (idea priority/kind/reminder) asserted as data: additive only,
  * every new NOT NULL column defaulted so existing ideas survive as full ideas of
- * normal priority with no reminder, and the chain still runs unbroken from 1 to 35.
+ * normal priority with no reminder, and the chain still runs unbroken from 1 to 36.
  */
 class Migration2930Test {
 
@@ -33,9 +33,9 @@ class Migration2930Test {
     }
 
     @Test
-    fun `the chain runs unbroken from 1 to 35`() {
+    fun `the chain runs unbroken from 1 to 36`() {
         val all = BlifeMigrations.ALL
-        assertEquals(34, all.size)
+        assertEquals(35, all.size)
         all.forEachIndexed { index, migration ->
             assertEquals(index + 1, migration.startVersion)
             assertEquals(index + 2, migration.endVersion)

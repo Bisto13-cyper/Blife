@@ -66,10 +66,14 @@ class RichEditorTransformation(private val colours: EditorColours) : VisualTrans
                 SpanKind.LINK -> SpanStyle(color = colours.accent, textDecoration = TextDecoration.Underline)
                 SpanKind.INK -> SpanStyle(
                     color = Color(
-                        Contrast.adjust(
-                            span.ink?.argb ?: (colours.text.toArgb().toLong() and 0xFFFFFFFFL),
-                            colours.ground
-                        )
+                        // An exact colour he picked is drawn as picked; palette
+                        // ink is lifted until it can be seen on this ground.
+                        span.inkHex?.let { com.blife_os.bisto.core.BlifeColor.argb(it) }
+                            ?: Contrast.adjust(
+                                span.ink?.argb
+                                    ?: (colours.text.toArgb().toLong() and 0xFFFFFFFFL),
+                                colours.ground
+                            )
                     )
                 )
             }

@@ -179,6 +179,230 @@ class Preferences(context: Context) {
         _pageAnimations.value = enabled
     }
 
+    // Notes settings spec stores. All are plain preferences, so backup v2
+    // (exportAll is generic over every key) and restore carry them with no
+    // format change, and refreshAll re-reads every flow after a restore.
+
+    /** How pages turn: swipe or buttons, exactly one active (spec §2.3A). */
+    private val _pageMovingMode = MutableStateFlow(
+        com.blife_os.bisto.core.PageMovingMode.fromKey(prefs.getString(KEY_PAGE_MOVING, null))
+    )
+    val pageMovingMode: StateFlow<com.blife_os.bisto.core.PageMovingMode> =
+        _pageMovingMode.asStateFlow()
+
+    fun setPageMovingMode(mode: com.blife_os.bisto.core.PageMovingMode) {
+        prefs.edit().putString(KEY_PAGE_MOVING, mode.name)
+            // The legacy swipe switch stays in step for any older reader.
+            .putBoolean(KEY_PAGE_SWIPE, mode == com.blife_os.bisto.core.PageMovingMode.SWIPE)
+            .apply()
+        _pageMovingMode.value = mode
+        _pageSwipeEnabled.value = mode == com.blife_os.bisto.core.PageMovingMode.SWIPE
+    }
+
+    private val _transitionStyle = MutableStateFlow(
+        com.blife_os.bisto.core.TransitionStyle.fromKey(prefs.getString(KEY_TRANSITION_STYLE, null))
+    )
+    val transitionStyle: StateFlow<com.blife_os.bisto.core.TransitionStyle> =
+        _transitionStyle.asStateFlow()
+
+    fun setTransitionStyle(style: com.blife_os.bisto.core.TransitionStyle) {
+        prefs.edit().putString(KEY_TRANSITION_STYLE, style.name).apply()
+        _transitionStyle.value = style
+    }
+
+    private val _transitionSpeed = MutableStateFlow(
+        com.blife_os.bisto.core.TransitionSpeed.fromKey(prefs.getString(KEY_TRANSITION_SPEED, null))
+    )
+    val transitionSpeed: StateFlow<com.blife_os.bisto.core.TransitionSpeed> =
+        _transitionSpeed.asStateFlow()
+
+    fun setTransitionSpeed(speed: com.blife_os.bisto.core.TransitionSpeed) {
+        prefs.edit().putString(KEY_TRANSITION_SPEED, speed.name).apply()
+        _transitionSpeed.value = speed
+    }
+
+    /** External Notes/workspace colour (Look), independent of page/margin. */
+    private val _notesExternalColor = MutableStateFlow(
+        com.blife_os.bisto.core.BlifeColor.normalize(prefs.getString(KEY_NOTES_EXTERNAL_COLOR, null))
+    )
+    val notesExternalColor: StateFlow<String?> = _notesExternalColor.asStateFlow()
+
+    fun setNotesExternalColor(hex: String?) {
+        val clean = com.blife_os.bisto.core.BlifeColor.normalize(hex)
+        prefs.edit().putString(KEY_NOTES_EXTERNAL_COLOR, clean.orEmpty()).apply()
+        _notesExternalColor.value = clean
+    }
+
+    /** External Notes background image (an `images/…` copy), independent of the page image. */
+    private val _notesExternalImage = MutableStateFlow(
+        prefs.getString(KEY_NOTES_EXTERNAL_IMAGE, null)?.takeIf { it.isNotBlank() }
+    )
+    val notesExternalImage: StateFlow<String?> = _notesExternalImage.asStateFlow()
+
+    fun setNotesExternalImage(path: String?) {
+        prefs.edit().putString(KEY_NOTES_EXTERNAL_IMAGE, path.orEmpty()).apply()
+        _notesExternalImage.value = path?.takeIf { it.isNotBlank() }
+    }
+
+    /** Bottom editing-toolbar background colour, independent of every other colour. */
+    private val _toolbarColor = MutableStateFlow(
+        com.blife_os.bisto.core.BlifeColor.normalize(prefs.getString(KEY_TOOLBAR_COLOR, null))
+    )
+    val toolbarColor: StateFlow<String?> = _toolbarColor.asStateFlow()
+
+    fun setToolbarColor(hex: String?) {
+        val clean = com.blife_os.bisto.core.BlifeColor.normalize(hex)
+        prefs.edit().putString(KEY_TOOLBAR_COLOR, clean.orEmpty()).apply()
+        _toolbarColor.value = clean
+    }
+
+    private val _toolbarIconSize = MutableStateFlow(
+        com.blife_os.bisto.core.ToolbarIconSize.fromKey(prefs.getString(KEY_TOOLBAR_ICON_SIZE, null))
+    )
+    val toolbarIconSize: StateFlow<com.blife_os.bisto.core.ToolbarIconSize> =
+        _toolbarIconSize.asStateFlow()
+
+    fun setToolbarIconSize(size: com.blife_os.bisto.core.ToolbarIconSize) {
+        prefs.edit().putString(KEY_TOOLBAR_ICON_SIZE, size.name).apply()
+        _toolbarIconSize.value = size
+    }
+
+    /** Confirm before deleting pages/documents (General). On, as before. */
+    private val _confirmDelete = MutableStateFlow(prefs.getBoolean(KEY_CONFIRM_DELETE, true))
+    val confirmDelete: StateFlow<Boolean> = _confirmDelete.asStateFlow()
+
+    fun setConfirmDelete(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CONFIRM_DELETE, enabled).apply()
+        _confirmDelete.value = enabled
+    }
+
+    /** Template new pages start from (spec §2.1K). */
+    private val _pageTemplate = MutableStateFlow(
+        com.blife_os.bisto.core.PageTemplate.fromKey(prefs.getString(KEY_PAGE_TEMPLATE, null))
+    )
+    val pageTemplate: StateFlow<com.blife_os.bisto.core.PageTemplate> =
+        _pageTemplate.asStateFlow()
+
+    fun setPageTemplate(template: com.blife_os.bisto.core.PageTemplate) {
+        prefs.edit().putString(KEY_PAGE_TEMPLATE, template.key).apply()
+        _pageTemplate.value = template
+    }
+
+    // Shared Color Picker collections (spec §5.2G): recent and saved are
+    // separate stores, both persisted, both in backup via exportAll.
+    private val _colorRecent = MutableStateFlow(
+        com.blife_os.bisto.core.BlifeColor.decodeRecent(prefs.getString(KEY_COLOR_RECENT, null))
+    )
+    val colorRecent: StateFlow<List<String>> = _colorRecent.asStateFlow()
+
+    /** Records a colour that was actually applied (Done), never a preview/cancel. */
+    fun recordColorApplied(hex: String?) {
+        val next = com.blife_os.bisto.core.BlifeColor.withRecent(_colorRecent.value, hex)
+        prefs.edit()
+            .putString(KEY_COLOR_RECENT, com.blife_os.bisto.core.BlifeColor.encodeRecent(next))
+            .apply()
+        _colorRecent.value = next
+    }
+
+    private val _colorSaved = MutableStateFlow(
+        com.blife_os.bisto.core.BlifeColor.decodeSaved(prefs.getString(KEY_COLOR_SAVED, null))
+    )
+    val colorSaved: StateFlow<List<com.blife_os.bisto.core.BlifeColor.SavedColor>> =
+        _colorSaved.asStateFlow()
+
+    fun setColorSaved(saved: List<com.blife_os.bisto.core.BlifeColor.SavedColor>) {
+        prefs.edit()
+            .putString(KEY_COLOR_SAVED, com.blife_os.bisto.core.BlifeColor.encodeSaved(saved))
+            .apply()
+        _colorSaved.value = saved
+    }
+
+    /** Saved Notes section themes; global themes are the app Looks, kept apart. */
+    private val _notesThemes = MutableStateFlow(
+        com.blife_os.bisto.core.NotesThemes.decodeSaved(prefs.getString(KEY_NOTES_THEMES, null))
+    )
+    val notesThemes: StateFlow<List<com.blife_os.bisto.core.NotesTheme>> =
+        _notesThemes.asStateFlow()
+
+    fun setNotesThemes(themes: List<com.blife_os.bisto.core.NotesTheme>) {
+        prefs.edit()
+            .putString(KEY_NOTES_THEMES, com.blife_os.bisto.core.NotesThemes.encodeSaved(themes))
+            .apply()
+        _notesThemes.value = themes
+    }
+
+    /** Todo's own defaults (spec §3), separate from page defaults. */
+    private val _todoDefaults = MutableStateFlow(
+        com.blife_os.bisto.core.TodoDefaultsCodec.decode(prefs.getString(KEY_TODO_DEFAULTS, null))
+    )
+    val todoDefaults: StateFlow<com.blife_os.bisto.core.TodoDefaults> =
+        _todoDefaults.asStateFlow()
+
+    fun setTodoDefaults(defaults: com.blife_os.bisto.core.TodoDefaults) {
+        val clean = defaults.sanitised()
+        prefs.edit()
+            .putString(KEY_TODO_DEFAULTS, com.blife_os.bisto.core.TodoDefaultsCodec.encode(clean))
+            .apply()
+        _todoDefaults.value = clean
+    }
+
+    /**
+     * Each to-do list's own configuration snapshot, by stable id. A new
+     * list is seeded from the defaults at creation; later default changes
+     * never rewrite these.
+     */
+    private val _todoLists = MutableStateFlow(
+        com.blife_os.bisto.core.TodoDefaultsCodec.decodeLists(prefs.getString(KEY_TODO_LISTS, null))
+    )
+    val todoLists: StateFlow<Map<String, com.blife_os.bisto.core.TodoDefaults>> =
+        _todoLists.asStateFlow()
+
+    fun setTodoListConfig(stableId: String, config: com.blife_os.bisto.core.TodoDefaults) {
+        if (stableId.isBlank()) return
+        val next = _todoLists.value + (stableId to config.sanitised())
+        prefs.edit()
+            .putString(KEY_TODO_LISTS, com.blife_os.bisto.core.TodoDefaultsCodec.encodeLists(next))
+            .apply()
+        _todoLists.value = next
+    }
+
+    fun removeTodoListConfig(stableId: String) {
+        if (stableId !in _todoLists.value) return
+        val next = _todoLists.value - stableId
+        prefs.edit()
+            .putString(KEY_TODO_LISTS, com.blife_os.bisto.core.TodoDefaultsCodec.encodeLists(next))
+            .apply()
+        _todoLists.value = next
+    }
+
+    /**
+     * The Notes-settings keys, for settings backup/restore and the scoped
+     * resets (spec §2.6, §9.7). Content, themes and saved colours are not
+     * settings and are never reset or overwritten by these paths.
+     */
+    fun notesSettingsSnapshot(): Map<String, Any?> =
+        exportAll().filterKeys { it in NOTES_SETTINGS_KEYS }
+
+    fun restoreNotesSettings(values: Map<String, Any?>) {
+        val editor = prefs.edit()
+        NOTES_SETTINGS_KEYS.forEach { key ->
+            when (val value = values[key]) {
+                null -> editor.remove(key)
+                is String -> editor.putString(key, value)
+                is Boolean -> editor.putBoolean(key, value)
+                is Int -> editor.putInt(key, value)
+                is Long -> editor.putLong(key, value)
+                is Float -> editor.putFloat(key, value)
+                else -> Unit
+            }
+        }
+        editor.apply()
+        refreshAll()
+    }
+
+    /** Reset all Notes settings to defaults. Content/themes/colours untouched. */
+    fun resetNotesSettings() = restoreNotesSettings(emptyMap())
+
     /** How the Ideas shelf lays its cards out: list, grid, or status board (Phase 3). */
     enum class IdeasView { LIST, GRID, BOARD }
 
@@ -238,6 +462,9 @@ class Preferences(context: Context) {
             .putString(KEY_PAGE_INK, next.look.ink)
             .putFloat(KEY_PAGE_SIZE, next.look.fontSp)
             .putString(KEY_PAGE_FONT, next.look.font)
+            .putString(KEY_PAGE_MARGIN_COLOR, next.look.marginColor.orEmpty())
+            .putString(KEY_PAGE_BG_IMAGE, next.look.backgroundImage.orEmpty())
+            .putString(KEY_PAGE_ALIGNMENT, next.look.alignment)
             .putString(KEY_PAGE_NAV, next.nav.name)
             .putString(KEY_PAGE_SEPARATOR, next.separator.name)
             .apply()
@@ -250,7 +477,14 @@ class Preferences(context: Context) {
             background = prefs.getString(KEY_PAGE_BACKGROUND, null)?.takeIf { it.isNotBlank() },
             ink = prefs.getString(KEY_PAGE_INK, null) ?: "auto",
             fontSp = prefs.getFloat(KEY_PAGE_SIZE, 16f).takeIf { it.isFinite() && it > 0f } ?: 16f,
-            font = prefs.getString(KEY_PAGE_FONT, null) ?: "sans"
+            font = prefs.getString(KEY_PAGE_FONT, null) ?: "sans",
+            marginColor = prefs.getString(KEY_PAGE_MARGIN_COLOR, null)
+                ?.let { com.blife_os.bisto.core.BlifeColor.normalize(it) },
+            backgroundImage = prefs.getString(KEY_PAGE_BG_IMAGE, null)
+                ?.takeIf { it.isNotBlank() },
+            alignment = prefs.getString(KEY_PAGE_ALIGNMENT, null)
+                ?.takeIf { a -> com.blife_os.bisto.core.BlockAlign.entries.any { it.name == a } }
+                ?: com.blife_os.bisto.core.BlockAlign.START.name
         )
         val nav = runCatching {
             com.blife_os.bisto.core.PageNav.valueOf(
@@ -505,6 +739,33 @@ class Preferences(context: Context) {
         _ideasPage.value = readPage(KEY_IDEAS_PAGE, PageStyle())
         _ideaFullOverrides.value =
             prefs.getStringSet(KEY_IDEA_FULL_OVERRIDES, emptySet())?.toSet() ?: emptySet()
+        _pageMovingMode.value =
+            com.blife_os.bisto.core.PageMovingMode.fromKey(prefs.getString(KEY_PAGE_MOVING, null))
+        _transitionStyle.value =
+            com.blife_os.bisto.core.TransitionStyle.fromKey(prefs.getString(KEY_TRANSITION_STYLE, null))
+        _transitionSpeed.value =
+            com.blife_os.bisto.core.TransitionSpeed.fromKey(prefs.getString(KEY_TRANSITION_SPEED, null))
+        _notesExternalColor.value =
+            com.blife_os.bisto.core.BlifeColor.normalize(prefs.getString(KEY_NOTES_EXTERNAL_COLOR, null))
+        _notesExternalImage.value =
+            prefs.getString(KEY_NOTES_EXTERNAL_IMAGE, null)?.takeIf { it.isNotBlank() }
+        _toolbarColor.value =
+            com.blife_os.bisto.core.BlifeColor.normalize(prefs.getString(KEY_TOOLBAR_COLOR, null))
+        _toolbarIconSize.value =
+            com.blife_os.bisto.core.ToolbarIconSize.fromKey(prefs.getString(KEY_TOOLBAR_ICON_SIZE, null))
+        _confirmDelete.value = prefs.getBoolean(KEY_CONFIRM_DELETE, true)
+        _pageTemplate.value =
+            com.blife_os.bisto.core.PageTemplate.fromKey(prefs.getString(KEY_PAGE_TEMPLATE, null))
+        _colorRecent.value =
+            com.blife_os.bisto.core.BlifeColor.decodeRecent(prefs.getString(KEY_COLOR_RECENT, null))
+        _colorSaved.value =
+            com.blife_os.bisto.core.BlifeColor.decodeSaved(prefs.getString(KEY_COLOR_SAVED, null))
+        _notesThemes.value =
+            com.blife_os.bisto.core.NotesThemes.decodeSaved(prefs.getString(KEY_NOTES_THEMES, null))
+        _todoDefaults.value =
+            com.blife_os.bisto.core.TodoDefaultsCodec.decode(prefs.getString(KEY_TODO_DEFAULTS, null))
+        _todoLists.value =
+            com.blife_os.bisto.core.TodoDefaultsCodec.decodeLists(prefs.getString(KEY_TODO_LISTS, null))
     }
 
     fun setPetCorner(corner: PetCorner) {
@@ -650,6 +911,18 @@ class Preferences(context: Context) {
     }
 
     private companion object {
+        /** Keys the Notes-settings backup/reset paths may touch (spec §9.7). */
+        val NOTES_SETTINGS_KEYS: Set<String> = setOf(
+            "page_default_paper", "page_default_background", "page_default_ink",
+            "page_default_size", "page_default_font", "page_default_margin_color",
+            "page_default_bg_image", "page_default_alignment",
+            "page_nav", "page_separator", "page_swipe_enabled",
+            "notes_page_margin_dp", "notes_line_spacing", "notes_toolbar_compact",
+            "notes_page_animations", "notes_page_moving", "notes_transition_style",
+            "notes_transition_speed", "notes_external_color", "notes_external_image",
+            "notes_toolbar_color", "notes_toolbar_icon_size", "notes_confirm_delete",
+            "notes_page_template", "notes_bar", "ideas_bar", "todo_defaults"
+        )
         const val KEY_ONE_THING_ID = "one_thing_task_id"
         const val KEY_ONE_THING_DAY = "one_thing_day"
         const val KEY_THEME_SCHEDULE = "theme_schedule_enabled"
@@ -701,6 +974,23 @@ class Preferences(context: Context) {
         const val KEY_PET = "pet_choice"
         const val KEY_PET_CORNER = "pet_corner"
         const val KEY_IDEA_FULL_OVERRIDES = "idea_full_overrides"
+    private const val KEY_PAGE_MARGIN_COLOR = "page_default_margin_color"
+    private const val KEY_PAGE_BG_IMAGE = "page_default_bg_image"
+    private const val KEY_PAGE_ALIGNMENT = "page_default_alignment"
+    private const val KEY_PAGE_MOVING = "notes_page_moving"
+    private const val KEY_TRANSITION_STYLE = "notes_transition_style"
+    private const val KEY_TRANSITION_SPEED = "notes_transition_speed"
+    private const val KEY_NOTES_EXTERNAL_COLOR = "notes_external_color"
+    private const val KEY_NOTES_EXTERNAL_IMAGE = "notes_external_image"
+    private const val KEY_TOOLBAR_COLOR = "notes_toolbar_color"
+    private const val KEY_TOOLBAR_ICON_SIZE = "notes_toolbar_icon_size"
+    private const val KEY_CONFIRM_DELETE = "notes_confirm_delete"
+    private const val KEY_PAGE_TEMPLATE = "notes_page_template"
+    private const val KEY_COLOR_RECENT = "color_recent"
+    private const val KEY_COLOR_SAVED = "color_saved"
+    private const val KEY_NOTES_THEMES = "notes_themes_saved"
+    private const val KEY_TODO_DEFAULTS = "todo_defaults"
+    private const val KEY_TODO_LISTS = "todo_list_configs"
     private const val KEY_SHEET_THEMES = "sheet_themes"
     private const val KEY_SHEET_THEME = "sheet_theme_default"
     }

@@ -122,49 +122,22 @@ fun SheetThemeEditor(
     }
 }
 
-/** One colour: a value, a way to clear it back to the app, and a few ready-made swatches. */
+/**
+ * One sheet-theme colour, chosen with the shared Blife Color Picker
+ * (spec §5). Blank stays "like the app", offered as the picker's clear
+ * choice rather than a separate control.
+ */
 @Composable
 private fun ColourRow(label: String, value: String, onChange: (String) -> Unit) {
-    var text by remember(value) { mutableStateOf(value) }
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Boxed(value)
-            Spacer(Modifier.size(8.dp))
-            Text(text = label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            FilterChip(
-                selected = value.isBlank(),
-                onClick = { onChange(""); text = "" },
-                label = { Text(stringResource(R.string.sheet_theme_like_app)) }
-            )
-        }
-        // The swatches get their own row and the hex field gets a full row of its own, so the
-        // field can never be squeezed into a strip one character wide.
-        Row(
-            modifier = Modifier.padding(start = 32.dp, top = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            listOf("#FFFFFF", "#111111", "#DCDFE4", "#E0BF77", "#0E0E12", "#F3E7D3").forEach { swatch ->
-                androidx.compose.foundation.layout.Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(Color(com.blife_os.bisto.core.SheetTints.parseHex(swatch) ?: 0L))
-                        .clickable { onChange(swatch); text = swatch }
-                )
-            }
-        }
-        OutlinedTextField(
-            value = text,
-            onValueChange = { typed ->
-                text = typed
-                if (typed.isBlank()) onChange("")
-                else if (com.blife_os.bisto.core.SheetTints.parseHex(typed) != null) onChange(typed)
-            },
-            placeholder = { Text("#RRGGBB") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(start = 32.dp, top = 4.dp)
-        )
-    }
+    val likeApp = stringResource(R.string.sheet_theme_like_app)
+    com.blife_os.bisto.ui.components.SettingsColorRow(
+        title = label,
+        value = value.takeIf { it.isNotBlank() },
+        valueLabel = value.ifBlank { likeApp },
+        allowClear = true,
+        clearLabel = likeApp,
+        onValueChange = { chosen -> onChange(chosen.orEmpty()) }
+    )
 }
 
 @Composable

@@ -21,24 +21,38 @@ enum class NoteInk(val key: String, val argb: Long) {
     }
 }
 
-/** One coloured stretch, in the coordinates of the text as stored (markers included). */
+/**
+ * One coloured stretch, in the coordinates of the text as stored (markers
+ * included). A run wears either a palette [ink] (`[[r]]…[[/]]`) or an exact
+ * colour from the shared Color Picker (`[[#RRGGBB]]…[[/]]`); [argb] is the
+ * colour either way, and [marker] is what is written between the brackets.
+ */
 data class InkRun(
-    val ink: NoteInk,
+    val ink: NoteInk?,
+    val hex: String?,
     val markerStart: Int,
     val contentStart: Int,
     val contentEnd: Int,
     val markerEnd: Int
-)
+) {
+    val marker: String get() = hex ?: ink?.key.orEmpty()
+    val argb: Long get() = hex?.let { BlifeColor.argb(it) } ?: ink?.argb ?: Contrast.BLACK
+}
 
 object NoteInkMarkup {
 
-    private val pattern = Regex("\\[\\[([rgbypoktw])]](.*?)\\[\\[/]]", RegexOption.DOT_MATCHES_ALL)
+    private val pattern = Regex(
+        "\\[\\[([rgbypoktw]|#[0-9A-Fa-f]{6})]](.*?)\\[\\[/]]",
+        RegexOption.DOT_MATCHES_ALL
+    )
 
     fun runs(text: String): List<InkRun> = pattern.findAll(text).mapNotNull { match ->
-        val ink = NoteInk.fromKey(match.groupValues[1]) ?: return@mapNotNull null
-        val contentStart = match.range.first + 2 + match.groupValues[1].length + 2
+        val token = match.groupValues[1]
+        val hex = BlifeColor.normalize(token)
+        val ink = if (hex == null) NoteInk.fromKey(token) ?: return@mapNotNull null else null
+        val contentStart = match.range.first + 2 + token.length + 2
         val contentEnd = contentStart + match.groupValues[2].length
-        InkRun(ink, match.range.first, contentStart, contentEnd, match.range.last + 1)
+        InkRun(ink, hex, match.range.first, contentStart, contentEnd, match.range.last + 1)
     }.toList()
 
     /** The note without its markers: what a search or a preview should look at. */
@@ -61,7 +75,14 @@ object NoteInkMarkup {
      * stays on the same words either way. An empty selection paints nothing (see
      * [paintCaret] for colouring what is typed next).
      */
-    fun paint(text: String, start: Int, end: Int, ink: NoteInk): TextEdit? {
+    fun paint(text: String, start: Int, end: Int, ink: NoteInk): TextEdit? =
+        paintMarker(text, start, end, ink.key)
+
+    /** [paint] with an exact colour from the shared Color Picker. */
+    fun paintHex(text: String, start: Int, end: Int, hex: String): TextEdit? =
+        BlifeColor.normalize(hex)?.let { paintMarker(text, start, end, it) }
+
+    private fun paintMarker(text: String, start: Int, end: Int, marker: String): TextEdit? {
         val from = minOf(start, end).coerceIn(0, text.length)
         val to = maxOf(start, end).coerceIn(0, text.length)
         if (from == to) return null
@@ -71,22 +92,22 @@ object NoteInkMarkup {
         }
         if (run != null) {
             val words = text.substring(run.contentStart, run.contentEnd)
-            return if (run.ink == ink) {
+            return if (run.marker == marker) {
                 val next = text.substring(0, run.markerStart) + words +
                     text.substring(run.markerEnd)
                 TextEdit(next, run.markerStart, run.markerStart + words.length)
             } else {
-                val next = text.substring(0, run.markerStart) + "[[${ink.key}]]" + words +
+                val next = text.substring(0, run.markerStart) + "[[$marker]]" + words +
                     "[[/]]" + text.substring(run.markerEnd)
-                val contentStart = run.markerStart + 2 + ink.key.length + 2
+                val contentStart = run.markerStart + 2 + marker.length + 2
                 TextEdit(next, contentStart, contentStart + words.length)
             }
         }
         val before = text.substring(0, from)
         val chosen = text.substring(from, to)
         val after = text.substring(to)
-        val next = before + "[[${ink.key}]]" + chosen + "[[/]]" + after
-        return TextEdit(next, from + 2 + ink.key.length + 2, to + 2 + ink.key.length + 2)
+        val next = before + "[[$marker]]" + chosen + "[[/]]" + after
+        return TextEdit(next, from + 2 + marker.length + 2, to + 2 + marker.length + 2)
     }
 
     /**
@@ -96,15 +117,24 @@ object NoteInkMarkup {
      * opened and the old one resumed after it, so the markers never nest into a tangle the
      * reader would misread. Already in this colour: nothing to do.
      */
-    fun paintCaret(text: String, caret: Int, ink: NoteInk): TextEdit {
+    fun paintCaret(text: String, caret: Int, ink: NoteInk): TextEdit =
+        paintCaretMarker(text, caret, ink.key)
+
+    /** [paintCaret] with an exact colour from the shared Color Picker. */
+    fun paintCaretHex(text: String, caret: Int, hex: String): TextEdit {
+        val marker = BlifeColor.normalize(hex) ?: return TextEdit(text, caret, caret)
+        return paintCaretMarker(text, caret, marker)
+    }
+
+    private fun paintCaretMarker(text: String, caret: Int, marker: String): TextEdit {
         val at = caret.coerceIn(0, text.length)
         val run = runs(text).firstOrNull { at in it.contentStart..it.contentEnd }
-        if (run != null && run.ink == ink) return TextEdit(text, at, at)
-        val open = "[[${ink.key}]]"
+        if (run != null && run.marker == marker) return TextEdit(text, at, at)
+        val open = "[[$marker]]"
         val inserted = if (run == null) {
             open + "[[/]]"
         } else {
-            "[[/]]" + open + "[[/]]" + "[[${run.ink.key}]]"
+            "[[/]]" + open + "[[/]]" + "[[${run.marker}]]"
         }
         val next = text.substring(0, at) + inserted + text.substring(at)
         val inside = at + inserted.indexOf(open) + open.length
@@ -127,7 +157,7 @@ object NoteInkMarkup {
                 // At the very edge, typing already lands outside the colour.
                 return TextEdit(text, from, from)
             }
-            val inserted = "[[/]]" + "[[${run.ink.key}]]"
+            val inserted = "[[/]]" + "[[${run.marker}]]"
             val next = text.substring(0, from) + inserted + text.substring(from)
             val caret = from + "[[/]]".length
             return TextEdit(next, caret, caret)
@@ -157,6 +187,6 @@ object NoteInkMarkup {
         return TextEdit(next, newFrom.coerceIn(0, next.length), newTo.coerceIn(0, next.length))
     }
 
-    /** A quick read of the colours a note uses, for the shelf. */
-    fun inks(text: String): List<NoteInk> = runs(text).map { it.ink }.distinct()
+    /** A quick read of the palette colours a note uses, for the shelf. */
+    fun inks(text: String): List<NoteInk> = runs(text).mapNotNull { it.ink }.distinct()
 }

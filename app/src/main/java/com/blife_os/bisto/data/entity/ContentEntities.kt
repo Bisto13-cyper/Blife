@@ -148,7 +148,11 @@ data class IdeaEntity(
     /** True once the reminder has been shown; editing the reminder re-arms it. */
     @ColumnInfo(defaultValue = "0") val reminderFired: Boolean = false,
     /** Stable UUID identity (Phase 7): survives rename/export/import; Long id stays internal. */
-    @ColumnInfo(defaultValue = "''") val stableId: String = com.blife_os.bisto.core.StableIds.newId()
+    @ColumnInfo(defaultValue = "''") val stableId: String = com.blife_os.bisto.core.StableIds.newId(),
+    /** When the idea was moved to the Done archive; null while active. */
+    val completedAt: Long? = null,
+    /** The status held before Done, so restoring returns the idea there. */
+    @ColumnInfo(defaultValue = "''") val statusBeforeDone: String = ""
 )
 
 @Entity(tableName = "goals")

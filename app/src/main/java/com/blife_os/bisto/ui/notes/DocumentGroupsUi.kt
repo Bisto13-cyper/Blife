@@ -272,7 +272,9 @@ fun GroupCard(
 fun DocumentActionsMenu(
     onMoveToGroup: () -> Unit,
     onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit
+    onMoveDown: () -> Unit,
+    /** Ideas only: move to the Done archive (spec §4). */
+    onMoveToDone: (() -> Unit)? = null
 ) {
     var menu by remember { mutableStateOf(false) }
     Box {
@@ -296,6 +298,12 @@ fun DocumentActionsMenu(
                 text = { Text(stringResource(R.string.common_move_down)) },
                 onClick = { menu = false; onMoveDown() }
             )
+            if (onMoveToDone != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.ideas_done_move)) },
+                    onClick = { menu = false; onMoveToDone() }
+                )
+            }
         }
     }
 }
@@ -372,7 +380,8 @@ fun CreateGroupDialog(
                 )
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     listOf("", "#E7B24B", "#7BE3B0", "#8CC6FF", "#F2A0B5", "#B39DDB", "#FFAB91")
                         .forEach { hex ->
@@ -400,6 +409,22 @@ fun CreateGroupDialog(
                                 if (hex.isEmpty()) Text("∅")
                             }
                         }
+                    var pickingColour by remember { mutableStateOf(false) }
+                    TextButton(onClick = { pickingColour = true }) {
+                        Text(stringResource(R.string.color_custom))
+                    }
+                    if (pickingColour) {
+                        com.blife_os.bisto.ui.components.BlifeColorPickerDialog(
+                            title = stringResource(R.string.group_colour),
+                            initial = colour.takeIf { it.isNotBlank() },
+                            allowClear = true,
+                            onDismiss = { pickingColour = false },
+                            onDone = { chosen ->
+                                pickingColour = false
+                                colour = chosen.orEmpty()
+                            }
+                        )
+                    }
                 }
             }
         },

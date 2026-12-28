@@ -33,6 +33,8 @@ fun IdeaEditorScreen(
     viewModel: IdeasTabViewModel = viewModel()
 ) {
     val idea by viewModel.editing.collectAsStateWithLifecycle()
+    val allIdeas by viewModel.ideas.collectAsStateWithLifecycle()
+    var archiveOpen by remember { mutableStateOf(false) }
     val fullOverrides by viewModel.fullOverrides.collectAsStateWithLifecycle()
     var details by remember { mutableStateOf(false) }
     LaunchedEffect(ideaId) { viewModel.load(ideaId) }
@@ -104,12 +106,37 @@ fun IdeaEditorScreen(
                 onCoverIconChange = { cover, icon -> viewModel.setCoverIcon(ideaId, cover, icon) },
                 relatedRef = EntityRef(EntityKind.IDEA, current.stableId),
                 onOpenRelated = onOpenRelated,
+                ideasSettingsContent = {
+                    IdeasDoneSettingsContent(
+                        archivedCount = allIdeas.count {
+                            it.status ==
+                                com.blife_os.bisto.core.model.IdeaStatus.DONE
+                        },
+                        onOpenArchive = { archiveOpen = true }
+                    )
+                },
                 extraTopActions = {
                     TextButton(onClick = { details = true }) {
                         Text(stringResource(R.string.idea_details))
                     }
                 }
             )
+            if (archiveOpen) {
+                DoneArchiveDialog(
+                    ideas = allIdeas,
+                    onOpen = { id ->
+                        archiveOpen = false
+                        if (id != ideaId) onBack()
+                    },
+                    onRestore = { id -> viewModel.restoreFromDone(id) },
+                    onDelete = { id ->
+                        viewModel.deleteIdea(id) {
+                            if (id == ideaId) onBack()
+                        }
+                    },
+                    onClose = { archiveOpen = false }
+                )
+            }
             if (details) {
                 IdeaDetailsHost(
                     idea = current,

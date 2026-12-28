@@ -24,5 +24,22 @@ enum class TextInk(val key: String, val argb: Long) {
 
     companion object {
         fun fromKey(key: String): TextInk = entries.firstOrNull { it.key == key } ?: AUTO
+
+        /**
+         * The colour a stored ink value draws on [ground]. The value is one
+         * of the legacy keys above, `auto`, or — since the shared Color
+         * Picker — any `#RRGGBB` the user chose. An explicit colour is kept
+         * exactly as chosen (spec §5.3: warn about contrast, never silently
+         * replace); only `auto` and the legacy keys are lifted for
+         * readability, as they always were. Junk falls back to `auto`.
+         */
+        fun resolveValue(value: String?, ground: Long): Long {
+            val clean = value?.trim().orEmpty()
+            BlifeColor.argb(clean)?.let { return it }
+            return fromKey(clean).resolve(ground)
+        }
+
+        /** The stored value as a picker colour, or null for auto/legacy keys. */
+        fun hexOfValue(value: String?): String? = BlifeColor.normalize(value)
     }
 }

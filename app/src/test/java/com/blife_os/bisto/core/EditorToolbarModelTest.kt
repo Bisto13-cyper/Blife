@@ -14,7 +14,7 @@ import org.junit.Test
 class EditorToolbarModelTest {
 
     @Test
-    fun the_default_strip_has_every_button_in_canonical_order() {
+    fun the_default_strip_has_every_button_in_its_default_order() {
         assertEquals(EditorToolbarModel.notesDefault, EditorToolbarModel.ordered(EditorToolbarModel.notesDefault))
         assertTrue(EditorToolbarModel.notesDefault.contains(EditorAction.BOLD))
         assertFalse(EditorToolbarModel.notesDefault.contains(EditorAction.PREV))
@@ -31,10 +31,12 @@ class EditorToolbarModelTest {
     }
 
     @Test
-    fun a_saved_selection_is_drawn_in_canonical_order_whatever_the_order_it_was_saved_in() {
+    fun a_saved_selection_is_drawn_in_the_order_he_arranged_it() {
+        // Settings spec §2.4A: the toolbar list is reorderable, so the saved
+        // order is the drawn order — never reshuffled back to canonical.
         val stored = "redo,bold,colour"
         val decoded = EditorToolbarModel.decode(stored, EditorToolbarModel.notesDefault)
-        assertEquals(listOf(EditorAction.COLOUR, EditorAction.BOLD, EditorAction.REDO), decoded)
+        assertEquals(listOf(EditorAction.REDO, EditorAction.BOLD, EditorAction.COLOUR), decoded)
     }
 
     @Test
@@ -114,7 +116,7 @@ class EditorToolbarModelTest {
             EditorToolbarModel.encode(listOf(EditorAction.UNDERLINE, EditorAction.BOLD)),
             EditorToolbarModel.notesDefault
         )
-        assertEquals(listOf(EditorAction.BOLD, EditorAction.UNDERLINE), decoded)
+        assertEquals(listOf(EditorAction.UNDERLINE, EditorAction.BOLD), decoded)
         assertTrue(EditorToolbarModel.shortcutText(EditorAction.UNDERLINE).isNotEmpty())
     }
 }

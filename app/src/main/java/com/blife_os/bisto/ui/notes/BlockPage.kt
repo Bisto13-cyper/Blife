@@ -138,7 +138,9 @@ fun BlockPage(
      */
     readOnly: Boolean = false,
     /** Line-height multiplier from Notes settings (1.5 = the historic spacing). */
-    lineSpacing: Float = 1.5f
+    lineSpacing: Float = 1.5f,
+    /** Alignment for blocks that never chose their own (page default, spec §2.1I). */
+    defaultAlign: BlockAlign = BlockAlign.START
 ) {
     val transformation = remember(colours) { RichEditorTransformation(colours) }
     val requesters = remember { mutableMapOf<String, FocusRequester>() }
@@ -297,6 +299,7 @@ fun BlockPage(
                         onFocused = { onFocusBlock(index) },
                         readOnly = readOnly,
                         lineSpacing = lineSpacing,
+                        defaultAlign = defaultAlign,
                         bringIntoView = bringIntoView.getOrPut(block.id) {
                             BringIntoViewRequester()
                         }
@@ -353,7 +356,9 @@ private fun BlockField(
     bringIntoView: BringIntoViewRequester? = null,
     readOnly: Boolean = false,
     /** Line-height multiplier from Notes settings (1.5 = the historic spacing). */
-    lineSpacing: Float = 1.5f
+    lineSpacing: Float = 1.5f,
+    /** Alignment for blocks that never chose their own (page default, spec §2.1I). */
+    defaultAlign: BlockAlign = BlockAlign.START
 ) {
     // The block keeps the blank lines that separate it from the next one; they are not shown,
     // but they are put back on every write, so the page's text never loses them.
@@ -530,10 +535,11 @@ private fun BlockField(
             lineHeight = (fontSp * lineSpacing).sp,
             // Per-block alignment from the block's data; START follows the writing
             // direction, so an Arabic paragraph aligns right without being told to.
-            textAlign = when (BlockAlignCodec.parse(block.data)) {
+            textAlign = when (BlockAlignCodec.parseOrNull(block.data) ?: defaultAlign) {
                 BlockAlign.START -> androidx.compose.ui.text.style.TextAlign.Start
                 BlockAlign.CENTER -> androidx.compose.ui.text.style.TextAlign.Center
                 BlockAlign.END -> androidx.compose.ui.text.style.TextAlign.End
+                BlockAlign.JUSTIFY -> androidx.compose.ui.text.style.TextAlign.Justify
             }
         ),
         cursorBrush = SolidColor(if (isDivider) Color.Transparent else textColor),

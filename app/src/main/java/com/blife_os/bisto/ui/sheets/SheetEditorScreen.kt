@@ -2142,6 +2142,25 @@ private fun TintPicker(tint: String, onTint: (String) -> Unit) {
                 isError = badHex,
                 modifier = Modifier.weight(1f)
             )
+            var pickingTint by remember { mutableStateOf(false) }
+            TextButton(onClick = { pickingTint = true }) {
+                Text(stringResource(R.string.color_custom))
+            }
+            if (pickingTint) {
+                com.blife_os.bisto.ui.components.BlifeColorPickerDialog(
+                    title = stringResource(R.string.sheet_tint_custom),
+                    initial = com.blife_os.bisto.core.BlifeColor.normalize(hex),
+                    onDismiss = { pickingTint = false },
+                    onDone = { chosen ->
+                        pickingTint = false
+                        chosen?.let {
+                            hex = it
+                            badHex = false
+                            onTint(it)
+                        }
+                    }
+                )
+            }
         }
         if (badHex) {
             Text(
@@ -2213,6 +2232,30 @@ internal fun BandEditor(bands: List<ColorBand>, onBands: (List<ColorBand>) -> Un
                     singleLine = true,
                     modifier = Modifier.width(110.dp)
                 )
+                var pickingBand by remember { mutableStateOf(false) }
+                TextButton(onClick = { pickingBand = true }) {
+                    Text(stringResource(R.string.color_custom))
+                }
+                if (pickingBand) {
+                    com.blife_os.bisto.ui.components.BlifeColorPickerDialog(
+                        title = stringResource(R.string.sheet_band_colour),
+                        initial = com.blife_os.bisto.core.BlifeColor.normalize(band.custom),
+                        allowClear = true,
+                        onDismiss = { pickingBand = false },
+                        onDone = { chosen ->
+                            pickingBand = false
+                            hex = chosen.orEmpty()
+                            val next = bands.toMutableList()
+                            val target = next.indexOfFirst {
+                                it.minPercent == band.minPercent && it.color == band.color
+                            }
+                            if (target >= 0) {
+                                next[target] = band.copy(custom = chosen)
+                                onBands(next)
+                            }
+                        }
+                    )
+                }
             }
         }
     }

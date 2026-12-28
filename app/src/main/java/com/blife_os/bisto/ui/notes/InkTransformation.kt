@@ -43,7 +43,11 @@ class InkVisualTransformation(private val ground: Long = 0xFF0A0B0DL) : VisualTr
             if (run != null && i == run.contentEnd) {
                 for (k in run.contentEnd until run.markerEnd) origToVis[k] = vi
                 spans += AnnotatedString.Range(
-                    SpanStyle(color = inkColor(run.ink, ground)),
+                    SpanStyle(
+                        color = run.hex?.let {
+                            Color(com.blife_os.bisto.core.BlifeColor.argb(it) ?: run.argb)
+                        } ?: inkColor(run.ink ?: NoteInk.WHITE, ground)
+                    ),
                     (vi - (run.contentEnd - run.contentStart)).coerceAtLeast(0),
                     vi,
                     ""

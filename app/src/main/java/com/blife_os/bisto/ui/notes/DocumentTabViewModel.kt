@@ -126,6 +126,26 @@ abstract class DocumentTabViewModel(
     private val _saveError = MutableStateFlow<String?>(null)
     val saveError: StateFlow<String?> = _saveError.asStateFlow()
 
+    /**
+     * Blocks of pages already loaded in this document, by page id (spec §8).
+     * Returning to a page reuses them instead of reloading from the database
+     * and recreating the page, which was the visible pause-and-replay on
+     * settle. The cache is kept honest by every write path below: text edits
+     * update it in place, structural writes refresh the affected page, and
+     * it is dropped when another document opens or a version is restored.
+     */
+    private val blocksCache = mutableMapOf<Long, List<NoteBlockEntity>>()
+
+    private fun cacheBlocks(pageId: Long, blocks: List<NoteBlockEntity>) {
+        if (pageId != 0L) blocksCache[pageId] = blocks
+    }
+
+    private fun showBlocks(pageId: Long, blocks: List<NoteBlockEntity>) {
+        cacheBlocks(pageId, blocks)
+        _blocks.value = blocks
+        _blocksPageId.value = pageId
+    }
+
     /** Per-page scroll + caret + history, restored when the writer returns to a page. */
     val scrollByPage = mutableMapOf<Long, Int>()
     val caretByPage = mutableMapOf<Long, CaretState>()
@@ -145,6 +165,7 @@ abstract class DocumentTabViewModel(
     }
 
     fun loadDocument(documentId: Long) {
+        if (documentId != openDocumentId) blocksCache.clear()
         openDocumentId = documentId
         closedForId = 0L
         startHistoryInterval()
@@ -165,13 +186,26 @@ abstract class DocumentTabViewModel(
             _blocksPageId.value = 0L
             return
         }
-        _blocks.value = blockRepo.ensureBlocks(page.id, page.text)
-        _blocksPageId.value = page.id
+        // Already-loaded page: show its blocks as they were left, in the
+        // same frame the index changed — no database round trip, no blank
+        // or frozen interval, no recreated page. The database copy is the
+        // same blocks (every write above keeps cache and store in step);
+        // a page never opened in this document still loads for real.
+        val cached = blocksCache[page.id]
+        if (cached != null) {
+            _blocks.value = cached
+            _blocksPageId.value = page.id
+            return
+        }
+        showBlocks(page.id, blockRepo.ensureBlocks(page.id, page.text))
     }
 
     private suspend fun refreshPagesLocked() {
         if (openDocumentId == 0L) return
         _pages.value = blockRepo.pagesFor(ownerKind, openDocumentId)
+        // A deleted page's cached blocks must never resurrect it.
+        val liveIds = _pages.value.map { it.id }.toSet()
+        blocksCache.keys.retainAll(liveIds)
         if (_pageIndex.value !in _pages.value.indices) {
             _pageIndex.value = _pages.value.lastIndex.coerceAtLeast(0)
         }
@@ -186,6 +220,7 @@ abstract class DocumentTabViewModel(
                 it.copy(content = content, kind = com.blife_os.bisto.core.BlockSplit.kindOf(content).name)
             } else it
         }
+        cacheBlocks(pageId, _blocks.value)
         queue.put(pageId, blockId, content)
         _saveState.value = SaveState.SAVING
         debounceJob?.cancel()
@@ -272,7 +307,8 @@ abstract class DocumentTabViewModel(
     fun insertBlock(pageId: Long, index: Int, content: String, onCreated: ((String) -> Unit)? = null) {
         runSave {
             val made = blockRepo.insert(pageId, index, content)
-            if (isCurrentPage(pageId)) _blocks.value = blockRepo.forPage(pageId)
+            if (isCurrentPage(pageId)) showBlocks(pageId, blockRepo.forPage(pageId))
+            else blocksCache.remove(pageId)
             refreshPagesLocked()
             if (isCurrentPage(pageId)) onCreated?.invoke(made.id)
         }
@@ -281,7 +317,8 @@ abstract class DocumentTabViewModel(
     fun deleteBlock(pageId: Long, blockId: String) {
         runSave {
             val orphanedImages = blockRepo.remove(pageId, blockId)
-            if (isCurrentPage(pageId)) _blocks.value = blockRepo.forPage(pageId)
+            if (isCurrentPage(pageId)) showBlocks(pageId, blockRepo.forPage(pageId))
+            else blocksCache.remove(pageId)
             refreshPagesLocked()
             deleteImageFiles(orphanedImages)
         }
@@ -290,6 +327,7 @@ abstract class DocumentTabViewModel(
     fun setBlockData(pageId: Long, blockId: String, data: String) {
         if (_blocksPageId.value != 0L && _blocksPageId.value != pageId) return
         _blocks.value = _blocks.value.map { if (it.id == blockId) it.copy(data = data) else it }
+        cacheBlocks(pageId, _blocks.value)
         runSave {
             blockRepo.setData(pageId, blockId, data)
             refreshPagesLocked()
@@ -304,6 +342,7 @@ abstract class DocumentTabViewModel(
             // (and its caret restored) when that page is still the one being read, so an
             // undo that finishes after a page switch can never paint over the new page.
             val stillCurrent = isCurrentPage(pageId)
+            cacheBlocks(pageId, made)
             if (stillCurrent) _blocks.value = made
             refreshPagesLocked()
             if (stillCurrent) onDone?.invoke(made)
@@ -313,7 +352,8 @@ abstract class DocumentTabViewModel(
     fun moveBlock(pageId: Long, from: Int, to: Int) {
         runSave {
             blockRepo.move(pageId, from, to)
-            if (isCurrentPage(pageId)) _blocks.value = blockRepo.forPage(pageId)
+            if (isCurrentPage(pageId)) showBlocks(pageId, blockRepo.forPage(pageId))
+            else blocksCache.remove(pageId)
             refreshPagesLocked()
         }
     }
@@ -353,7 +393,14 @@ abstract class DocumentTabViewModel(
 
     fun addPage(documentId: Long, afterIndex: Int = _pageIndex.value) {
         runSave {
-            val at = blockRepo.addPage(ownerKind, documentId, afterIndex)
+            val template = prefs.pageTemplate.value
+            val at = blockRepo.addPage(
+                ownerKind, documentId, afterIndex,
+                templateText = template.content,
+                templatePaper = template.paper.takeIf {
+                    template != com.blife_os.bisto.core.PageTemplate.BLANK
+                }
+            )
             refreshPagesLocked()
             _pageIndex.value = at
             loadBlocksLocked()
@@ -477,6 +524,9 @@ abstract class DocumentTabViewModel(
                 PageField.INK -> page.copy(ink = value)
                 PageField.SIZE -> page.copy(fontSp = value?.toFloatOrNull())
                 PageField.FONT -> page.copy(font = value)
+                PageField.MARGIN_COLOR -> page.copy(marginColor = value)
+                PageField.BACKGROUND_IMAGE -> page.copy(backgroundImage = value)
+                PageField.ALIGNMENT -> page.copy(alignment = value)
             }
         }
         viewModelScope.launch {
@@ -488,6 +538,9 @@ abstract class DocumentTabViewModel(
                     PageField.INK -> dao.setInk(pageId, value)
                     PageField.SIZE -> dao.setFontSp(pageId, value?.toFloatOrNull())
                     PageField.FONT -> dao.setFont(pageId, value)
+                    PageField.MARGIN_COLOR -> dao.setMarginColor(pageId, value)
+                    PageField.BACKGROUND_IMAGE -> dao.setBackgroundImage(pageId, value)
+                    PageField.ALIGNMENT -> dao.setAlignment(pageId, value)
                 }
             }.onFailure { failure ->
                 _saveError.value = failure.message
@@ -514,6 +567,9 @@ abstract class DocumentTabViewModel(
                     PageField.INK -> dao.setInk(page.id, value)
                     PageField.SIZE -> dao.setFontSp(page.id, value?.toFloatOrNull())
                     PageField.FONT -> dao.setFont(page.id, value)
+                    PageField.MARGIN_COLOR -> dao.setMarginColor(page.id, value)
+                    PageField.BACKGROUND_IMAGE -> dao.setBackgroundImage(page.id, value)
+                    PageField.ALIGNMENT -> dao.setAlignment(page.id, value)
                 }
             }
             refreshPagesLocked()
@@ -526,7 +582,9 @@ abstract class DocumentTabViewModel(
 
     private fun overridesOf(page: NotePageEntity) = PageOverrides(
         paper = page.paper, background = page.background, ink = page.ink,
-        fontSp = page.fontSp, font = page.font
+        fontSp = page.fontSp, font = page.font,
+        marginColor = page.marginColor, backgroundImage = page.backgroundImage,
+        alignment = page.alignment
     )
 
     fun updatePageDefaults(block: (PageDefaults.Document) -> PageDefaults.Document) =
@@ -543,7 +601,8 @@ abstract class DocumentTabViewModel(
     fun resetPageOverrides(pageId: Long) {
         _pages.value = _pages.value.map { page ->
             if (page.id != pageId) page else page.copy(
-                paper = null, background = null, ink = null, fontSp = null, font = null
+                paper = null, background = null, ink = null, fontSp = null, font = null,
+                marginColor = null, backgroundImage = null, alignment = null
             )
         }
         viewModelScope.launch {
@@ -554,6 +613,9 @@ abstract class DocumentTabViewModel(
                 dao.setInk(pageId, null)
                 dao.setFontSp(pageId, null)
                 dao.setFont(pageId, null)
+                dao.setMarginColor(pageId, null)
+                dao.setBackgroundImage(pageId, null)
+                dao.setAlignment(pageId, null)
             }.onFailure { failure ->
                 _saveError.value = failure.message
                 _saveState.value = SaveState.FAILED
@@ -580,6 +642,65 @@ abstract class DocumentTabViewModel(
 
     fun setHistoryEnabled(enabled: Boolean) =
         prefs.updateHistorySettings { it.copy(enabled = enabled) }
+
+    // Notes settings spec stores, exposed for the settings screen/editor.
+    val pageMovingMode = prefs.pageMovingMode
+    fun setPageMovingMode(mode: com.blife_os.bisto.core.PageMovingMode) =
+        prefs.setPageMovingMode(mode)
+
+    val transitionStyle = prefs.transitionStyle
+    fun setTransitionStyle(style: com.blife_os.bisto.core.TransitionStyle) =
+        prefs.setTransitionStyle(style)
+
+    val transitionSpeed = prefs.transitionSpeed
+    fun setTransitionSpeed(speed: com.blife_os.bisto.core.TransitionSpeed) =
+        prefs.setTransitionSpeed(speed)
+
+    val notesExternalColor = prefs.notesExternalColor
+    fun setNotesExternalColor(hex: String?) = prefs.setNotesExternalColor(hex)
+
+    val notesExternalImage = prefs.notesExternalImage
+    fun setNotesExternalImage(path: String?) = prefs.setNotesExternalImage(path)
+
+    val toolbarColor = prefs.toolbarColor
+    fun setToolbarColor(hex: String?) = prefs.setToolbarColor(hex)
+
+    val toolbarIconSize = prefs.toolbarIconSize
+    fun setToolbarIconSize(size: com.blife_os.bisto.core.ToolbarIconSize) =
+        prefs.setToolbarIconSize(size)
+
+    val confirmDelete = prefs.confirmDelete
+    fun setConfirmDelete(enabled: Boolean) = prefs.setConfirmDelete(enabled)
+
+    val pageTemplate = prefs.pageTemplate
+    fun setPageTemplate(template: com.blife_os.bisto.core.PageTemplate) =
+        prefs.setPageTemplate(template)
+
+    val notesThemes = prefs.notesThemes
+    fun setNotesThemes(themes: List<com.blife_os.bisto.core.NotesTheme>) =
+        prefs.setNotesThemes(themes)
+
+    val savedLooks = prefs.savedLooks
+    val currentLook = prefs.look
+    fun setLook(look: com.blife_os.bisto.core.Look) = prefs.setLook(look)
+    fun saveLook(look: com.blife_os.bisto.core.Look) = prefs.saveLook(look)
+    fun deleteLook(name: String) = prefs.deleteLook(name)
+
+    val todoDefaults = prefs.todoDefaults
+    fun setTodoDefaults(defaults: com.blife_os.bisto.core.TodoDefaults) =
+        prefs.setTodoDefaults(defaults)
+
+    fun notesSettingsSnapshot(): Map<String, Any?> = prefs.notesSettingsSnapshot()
+    fun restoreNotesSettings(values: Map<String, Any?>) =
+        prefs.restoreNotesSettings(values)
+    fun resetNotesSettings() = prefs.resetNotesSettings()
+
+    /** Real Notes storage numbers for the Storage category. */
+    suspend fun notesStorageCounts(): Pair<Int, Long> {
+        val dao = db.notePageDao()
+        return dao.countForKind(NotePageEntity.OWNER_NOTE) to
+            dao.textBytesForKind(NotePageEntity.OWNER_NOTE)
+    }
 
     // ---------- swipe + groups ----------
 
@@ -657,6 +778,20 @@ abstract class DocumentTabViewModel(
         val body = documentBody(documentId)
         return if (body.isBlank()) listOf("") else listOf(body)
     }
+
+    /**
+     * Every note with its pages, for "Export all notes" (spec §2.6). Notes
+     * only, whichever tab asks; a note with no page rows exports its body.
+     */
+    suspend fun allNotesForExport(): List<Pair<String, List<String>>> =
+        db.noteDao().listAll().map { note ->
+            val pages = blockRepo.pagesFor(NotePageEntity.OWNER_NOTE, note.id)
+            note.title to if (pages.isNotEmpty()) {
+                pages.map { it.text }
+            } else {
+                listOf(note.bodyMarkdown)
+            }
+        }
 
     /** Markdown import as a brand new document in [groupId]; [onCreated] gets its id. */
     fun importAsNewDocument(
@@ -820,6 +955,7 @@ abstract class DocumentTabViewModel(
             }.getOrNull()
             if (result != null) {
                 histories.clear()
+                blocksCache.clear()
                 startedHistories.clear()
                 caretByPage.clear()
                 scrollByPage.clear()

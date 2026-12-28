@@ -103,8 +103,18 @@ fun TableBlock(
     val widths = dragWidths ?: Tables.parseWidths(data, columns)
     val focusManager = LocalFocusManager.current
     val cellRequesters = remember { mutableMapOf<Pair<Int, Int>, FocusRequester>() }
-    val outline = MaterialTheme.colorScheme.outline
-    val headerGround = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    // Table colours (spec §6), stored in the block's data beside the
+    // widths. Each target is independent; unset keeps the theme's.
+    val tableColors = remember(data) { Tables.parseColors(data) }
+    val outline = com.blife_os.bisto.ui.components.blifeColorOrNull(tableColors.border)
+        ?: MaterialTheme.colorScheme.outline
+    val headerGround = com.blife_os.bisto.ui.components
+        .blifeColorOrNull(tableColors.header)
+        ?: MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    val bodyGround = com.blife_os.bisto.ui.components
+        .blifeColorOrNull(tableColors.background)
+    val cellTextColor = com.blife_os.bisto.ui.components
+        .blifeColorOrNull(tableColors.text) ?: textColor
     val focusedGround = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
 
     // Lines around the table inside the same block (rare, hand-written): kept in
@@ -167,7 +177,7 @@ fun TableBlock(
                                         when {
                                             isFocusedCell -> focusedGround
                                             row == 0 -> headerGround
-                                            else -> Color.Transparent
+                                            else -> bodyGround ?: Color.Transparent
                                         }
                                     )
                             ) {
@@ -177,7 +187,7 @@ fun TableBlock(
                                     column = column,
                                     align = align,
                                     header = row == 0,
-                                    textColor = textColor,
+                                    textColor = cellTextColor,
                                     fontSp = fontSp,
                                     lettering = lettering,
                                     readOnly = readOnly,
@@ -309,8 +319,94 @@ fun TableBlock(
                         )
                     )
                 }
+                TableColorControls(
+                    colors = tableColors,
+                    onColors = { next ->
+                        onDataChange(Tables.encodeColors(data, next))
+                    }
+                )
             }
         }
+    }
+}
+
+/**
+ * Table colour targets, each through the shared Color Picker (spec §6):
+ * background, header row, borders, text — only the chosen target
+ * changes; content, dimensions and editing state are untouched.
+ */
+@Composable
+private fun TableColorControls(
+    colors: Tables.TableColors,
+    onColors: (Tables.TableColors) -> Unit
+) {
+    var menu by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf<String?>(null) }
+    Box {
+        TextButton(onClick = { menu = true }) {
+            Text(stringResource(R.string.table_color))
+        }
+        androidx.compose.material3.DropdownMenu(
+            expanded = menu,
+            onDismissRequest = { menu = false }
+        ) {
+            listOf(
+                "background" to R.string.table_color_background,
+                "header" to R.string.table_color_header,
+                "border" to R.string.table_color_border,
+                "text" to R.string.table_color_text
+            ).forEach { (target, label) ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(stringResource(label)) },
+                    onClick = {
+                        menu = false
+                        picking = target
+                    }
+                )
+            }
+            if (colors.any) {
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(stringResource(R.string.table_color_clear)) },
+                    onClick = {
+                        menu = false
+                        onColors(Tables.TableColors())
+                    }
+                )
+            }
+        }
+    }
+    picking?.let { target ->
+        val (titleRes, current) = when (target) {
+            "header" -> R.string.table_color_header to colors.header
+            "border" -> R.string.table_color_border to colors.border
+            "text" -> R.string.table_color_text to colors.text
+            else -> R.string.table_color_background to colors.background
+        }
+        com.blife_os.bisto.ui.components.BlifeColorPickerDialog(
+            title = stringResource(titleRes),
+            initial = current,
+            allowClear = true,
+            contrastGround = if (target == "text") {
+                colors.background ?: colors.header
+            } else {
+                null
+            },
+            sampleColors = listOfNotNull(
+                colors.background, colors.header, colors.border, colors.text
+            ),
+            onDismiss = { picking = null },
+            onDone = { chosen ->
+                picking = null
+                onColors(
+                    when (target) {
+                        "header" -> colors.copy(header = chosen)
+                        "border" -> colors.copy(border = chosen)
+                        "text" -> colors.copy(text = chosen)
+                        else -> colors.copy(background = chosen)
+                    }
+                )
+            }
+        )
     }
 }
 

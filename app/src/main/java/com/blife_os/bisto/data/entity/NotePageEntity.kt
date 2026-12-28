@@ -35,7 +35,17 @@ data class NotePageEntity(
      * The page's own title, shown in the page selector. Blank means untitled (new pages
      * start that way); renaming writes only this column, so identity and relations hold.
      */
-    @ColumnInfo(defaultValue = "''") val title: String = ""
+    @ColumnInfo(defaultValue = "''") val title: String = "",
+    /** Margin-area colour override (#RRGGBB); null inherits. Independent of [background]. */
+    val marginColor: String? = null,
+    /**
+     * Page background image override (an `images/…` app file); null inherits.
+     * The solid [background] colour stays stored under it, so removing the
+     * image restores the colour.
+     */
+    val backgroundImage: String? = null,
+    /** Default paragraph alignment override (BlockAlign name); null inherits. */
+    val alignment: String? = null
 ) {
     companion object {
         const val OWNER_NOTE = "note"

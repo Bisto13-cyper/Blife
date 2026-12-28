@@ -66,6 +66,22 @@ interface NotePageDao {
     @Query("UPDATE note_pages SET font = :font WHERE id = :id")
     suspend fun setFont(id: Long, font: String?)
 
+    @Query("UPDATE note_pages SET marginColor = :marginColor WHERE id = :id")
+    suspend fun setMarginColor(id: Long, marginColor: String?)
+
+    @Query("UPDATE note_pages SET backgroundImage = :backgroundImage WHERE id = :id")
+    suspend fun setBackgroundImage(id: Long, backgroundImage: String?)
+
+    @Query("UPDATE note_pages SET alignment = :alignment WHERE id = :id")
+    suspend fun setAlignment(id: Long, alignment: String?)
+
+    /** Every page of one owner kind, for the Storage category's real numbers. */
+    @Query("SELECT COUNT(*) FROM note_pages WHERE ownerKind = :kind")
+    suspend fun countForKind(kind: String): Int
+
+    @Query("SELECT COALESCE(SUM(LENGTH(text)), 0) FROM note_pages WHERE ownerKind = :kind")
+    suspend fun textBytesForKind(kind: String): Long
+
     /** Rename only: identity, position, content and appearance are never touched. */
     @Query("UPDATE note_pages SET title = :title WHERE id = :id")
     suspend fun setTitle(id: Long, title: String)

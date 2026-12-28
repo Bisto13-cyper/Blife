@@ -47,7 +47,9 @@ fun TabStyleSheetContent(
     onDefaults: (((com.blife_os.bisto.core.PageDefaults.Document) ->
         com.blife_os.bisto.core.PageDefaults.Document) -> Unit)? = null,
     swipeEnabled: Boolean? = null,
-    onSwipeEnabled: ((Boolean) -> Unit)? = null
+    onSwipeEnabled: ((Boolean) -> Unit)? = null,
+    /** Ideas only: the Done archive entry in Ideas settings (spec §4). */
+    onOpenDoneArchive: (() -> Unit)? = null
 ) {
     Column(
         modifier = modifier
@@ -118,6 +120,16 @@ fun TabStyleSheetContent(
                 Checkbox(checked = on, onCheckedChange = { if (!locked) onToggleAction(action) })
             }
         }
+        }
+        if (onOpenDoneArchive != null) {
+            Spacer(Modifier.size(14.dp))
+            SettingsSection(title = stringResource(R.string.settings_cat_ideas)) {
+                com.blife_os.bisto.ui.components.SettingsNavRow(
+                    title = stringResource(R.string.settings_ideas_done_archive),
+                    body = stringResource(R.string.settings_ideas_done_body),
+                    onClick = onOpenDoneArchive
+                )
+            }
         }
     }
 }

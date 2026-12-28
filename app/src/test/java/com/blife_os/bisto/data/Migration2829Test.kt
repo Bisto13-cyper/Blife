@@ -7,7 +7,7 @@ import org.junit.Test
 /**
  * The 28 -> 29 step (document groups, cover/icon/position on notes and ideas) asserted as
  * data: additive only, every new NOT NULL column defaulted so existing rows survive, and the
- * migration chain still runs unbroken from 1 to 35. The SQL itself runs against a real
+ * migration chain still runs unbroken from 1 to 36. The SQL itself runs against a real
  * database only on a device/CI; this guards its shape in the plain unit-test layer.
  *
  * Note: this test reads the data layer, so the /tmp plain-core compile script must exclude
@@ -63,9 +63,9 @@ class Migration2829Test {
     }
 
     @Test
-    fun `the chain runs unbroken from 1 to 35 with no destructive step`() {
+    fun `the chain runs unbroken from 1 to 36 with no destructive step`() {
         val all = BlifeMigrations.ALL
-        assertEquals(34, all.size)
+        assertEquals(35, all.size)
         all.forEachIndexed { index, migration ->
             assertEquals(index + 1, migration.startVersion)
             assertEquals(index + 2, migration.endVersion)

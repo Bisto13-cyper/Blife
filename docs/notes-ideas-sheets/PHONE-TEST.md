@@ -1,21 +1,25 @@
-# Blife 0.50.0 — phone test checklist
+# Blife 0.51.0 — phone test checklist
 
 For the owner, in order. The Notes/Ideas editor specification (Steps
-1–7, 0.49.0) and Round 15 (0.50.0) are compile- and unit-tested but has not run on a real
-phone yet, so this pass is the device proof — section 4 (the nine
-tap-to-write tests) and the Definition-of-Done checklist at the end are
-the parts that only a device can settle. Stop at the first failure,
-note the step number, and keep the backup from step 0.
+1–7, 0.49.0), Round 15 (0.50.0) and the Notes Settings specification
+(0.51.0: hierarchical settings, shared Color Picker, Todo defaults,
+Ideas Done archive, page-state preservation) are compile- and
+unit-tested but have not run on a real phone yet, so this pass is the
+device proof — section 4 (the nine tap-to-write tests), section 9
+(0.51.0) and the Definition-of-Done checklist at the end are the parts
+that only a device can settle. Stop at the first failure, note the
+step number, and keep the backup from step 0.
 
 ## 0. Before installing — backup first ⚠️
 
 1. In the **currently installed** Blife: Settings → Backup → export a
    backup file somewhere safe (not only inside the app). This is the
    way back if anything below goes wrong.
-2. Note your current version (Settings/About) — from 0.48.1 the new
-   build migrates the database **v34 → v35** (page titles) on first
-   open; from 0.38.1 it migrates **v28 → v35**.
-3. Install the 0.50.0 debug APK over the old one (same
+2. Note your current version (Settings/About) — from 0.50.0 the new
+   build migrates the database **v35 → v36** (page margin/image/
+   alignment overrides, idea completion dates) on first open; older
+   builds migrate through every step in between.
+3. Install the 0.51.0 debug APK over the old one (same
    `com.blife_os.bisto.debug` package; do not uninstall first, or the
    data goes with it).
 
@@ -25,7 +29,7 @@ note the step number, and keep the backup from step 0.
       real tasks/habits.
 - [ ] Notes, Ideas, Sheets, People, Projects, Roadmap all show your
       existing content with titles/covers intact.
-- [ ] Settings shows version 0.50.0.
+- [ ] Settings shows version 0.51.0.
 
 ## 2. Notes editor (Phase 1–2)
 
@@ -278,3 +282,85 @@ Note the step, what you tapped, and what happened instead. Do not
 uninstall — the exported backup from step 0 plus the installed data
 are what make a fix verifiable. A screenshot of the exact screen helps
 more than a description.
+
+## 9. Notes Settings specification (0.51.0)
+
+### Settings hierarchy + live-preview session
+- [ ] Gear opens an Overview of categories (not every setting); search
+      filters categories; each category opens its own page; back from a
+      category returns to the Overview; long pages scroll clear of the
+      status/navigation bars.
+- [ ] Change several settings, then **Cancel**: everything returns to
+      exactly how it was when settings opened. Change again, press
+      **Done**: changes stay. Change again and press system Back: it
+      asks before discarding.
+- [ ] While settings are open, changes show immediately in the preview
+      card (Appearance) and, after Done, on the page itself.
+
+### Appearance scopes
+- [ ] Scope switch This page / New pages / This document: a This-page
+      colour changes only this page (other pages untouched); a New-pages
+      colour reaches pages that never chose their own and never rewrites
+      a page that did; inherited/overridden labels and per-setting reset
+      behave.
+- [ ] Text/page/margin colours via the picker; page background image
+      fills without stretching, page colour returns when image removed;
+      Font Style and Paper open as floating menus that overlay (content
+      does not jump); text size block 12–20; line spacing exactly
+      1.0/1.25/1.5/1.75/2.0; alignment incl. Justified on a paragraph.
+- [ ] Save current as a Notes theme; preview, apply, rename, duplicate,
+      delete (asks first); export themes, import them back. Apply a
+      global theme to Notes only (app unchanged), then to the whole app.
+
+### Shared Color Picker (everywhere)
+- [ ] Open it from Notes text colour, toolbar colour, Todo text colour,
+      a table colour, app Appearance, a sheet theme, a people tag, a
+      group colour: same panel every time.
+- [ ] Swatches/Spectrum tabs keep the selection; spectrum drag + hue
+      slider; HEX and R/G/B fields stay in sync both ways; invalid HEX
+      shows an error and keeps the last valid colour; Cancel records
+      nothing, Done applies and only then the colour appears in
+      Recently used; Save a named colour ("My Blue"), reuse it from
+      another picker, rename and remove it; eyedropper offers colours
+      already on screen and explains its limit; a low-contrast choice
+      warns but is kept exactly.
+
+### Look / Layout / Toolbar / General
+- [ ] External colour/image sit behind the page, independent of page
+      and margin colours; cover change/remove and icon show in listings.
+- [ ] Page moving: Swipe turns pages and buttons are hidden; Buttons
+      shows previous/next and swipe no longer turns; direction
+      Right–Left vs Up–Down; margin slider 10–32 moves the page frame;
+      transition Slide/Fade/None and Slow/Normal/Fast all feel as named.
+- [ ] Toolbar: hide a tool (it is still listed, not deleted), drag
+      tools into a new order (editor strip follows), toolbar colour,
+      icon size, density, reset to default.
+- [ ] Default template: a new page starts from it, existing pages
+      unchanged. Confirm-before-delete off deletes without asking.
+      Reset all Notes settings asks first and touches no writing.
+
+### Todo defaults
+- [ ] Change Todo defaults (marker shape, text colour, completed style,
+      spacing, order, reminder preset); create a new to-do list — it
+      uses them; an older list is unchanged until "Apply defaults to
+      this list" (asks first). Reminder preset arms a real reminder.
+
+### Ideas Done archive
+- [ ] Move an idea to Done from its card menu and from Details: it
+      leaves shelf/search/board; the Done entry (Ideas screen) and
+      Ideas Settings both open the same archive with search, completed
+      and created dates; Restore returns it intact to its old status;
+      permanent delete asks first; nothing disappears on its own.
+- [ ] Ideas that were Done before this build are in the archive.
+
+### Table colour
+- [ ] Table colour menu: background/header/borders/text each change
+      only their target; content, widths and editing survive; colours
+      persist after leaving and reopening; clear returns the theme look.
+
+### Page navigation / state preservation (spec §8)
+- [ ] A → B → A by swipe and by buttons: no pause, flash, blank frame
+      or replayed entrance animation on return; scroll and caret are
+      where you left them; edits made before leaving are still there.
+- [ ] Repeat with image/table pages and rapid repeated page changes:
+      no flicker, no stale page, no duplicated animation.
