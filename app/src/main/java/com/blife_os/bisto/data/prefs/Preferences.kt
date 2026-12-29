@@ -27,6 +27,19 @@ class Preferences(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("blife_settings", Context.MODE_PRIVATE)
 
+    /**
+     * Numeric reads that tolerate a wrong-typed stored value. A settings
+     * backup file carries plain JSON numbers, so an integral Float (font
+     * size 16, line spacing 2.0) can come back stored as Int/Long; reading
+     * it with getFloat would throw on every launch. Any Number is accepted
+     * and converted, so such an install self-heals instead of crash-looping.
+     */
+    private fun floatPref(key: String, default: Float): Float =
+        (prefs.all[key] as? Number)?.toFloat() ?: default
+
+    private fun intPref(key: String, default: Int): Int =
+        (prefs.all[key] as? Number)?.toInt() ?: default
+
     private val _features = MutableStateFlow(readFeatures())
     val features: StateFlow<Map<Feature, Boolean>> = _features.asStateFlow()
 
@@ -148,7 +161,7 @@ class Preferences(context: Context) {
     // choices by core NotesSettings, so a restored backup can never break layout.
     private val _pageMarginDp = MutableStateFlow(
         com.blife_os.bisto.core.NotesSettings.clampMarginDp(
-            prefs.getInt(KEY_PAGE_MARGIN, com.blife_os.bisto.core.NotesSettings.DEFAULT_MARGIN_DP)
+            intPref(KEY_PAGE_MARGIN, com.blife_os.bisto.core.NotesSettings.DEFAULT_MARGIN_DP)
         )
     )
     val pageMarginDp: StateFlow<Int> = _pageMarginDp.asStateFlow()
@@ -161,7 +174,7 @@ class Preferences(context: Context) {
 
     private val _ideasPageMarginDp = MutableStateFlow(
         com.blife_os.bisto.core.NotesSettings.clampMarginDp(
-            prefs.getInt(
+            intPref(
                 KEY_IDEAS_PAGE_MARGIN,
                 com.blife_os.bisto.core.NotesSettings.DEFAULT_MARGIN_DP
             )
@@ -177,7 +190,7 @@ class Preferences(context: Context) {
 
     private val _lineSpacing = MutableStateFlow(
         com.blife_os.bisto.core.NotesSettings.clampLineSpacing(
-            prefs.getFloat(
+            floatPref(
                 KEY_LINE_SPACING, com.blife_os.bisto.core.NotesSettings.DEFAULT_LINE_SPACING
             )
         )
@@ -192,7 +205,7 @@ class Preferences(context: Context) {
 
     private val _ideasLineSpacing = MutableStateFlow(
         com.blife_os.bisto.core.NotesSettings.clampLineSpacing(
-            prefs.getFloat(
+            floatPref(
                 KEY_IDEAS_LINE_SPACING,
                 com.blife_os.bisto.core.NotesSettings.DEFAULT_LINE_SPACING
             )
@@ -622,17 +635,32 @@ class Preferences(context: Context) {
                 null -> editor.remove(key)
                 is String -> editor.putString(key, value)
                 is Boolean -> editor.putBoolean(key, value)
-                is Int -> editor.putInt(key, value)
-                is Long -> editor.putLong(key, value)
-                is Float -> editor.putFloat(key, value)
+                // The backup file holds plain JSON numbers, so the parsed
+                // type is unreliable (integral Floats arrive as Int/Long).
+                // Coerce to the type each key is actually read as, or the
+                // next getFloat/getInt throws — on every launch.
+                is Number -> when {
+                    key in FLOAT_SETTINGS_KEYS ->
+                        editor.putFloat(key, value.toFloat())
+                    key in INT_SETTINGS_KEYS ->
+                        editor.putInt(key, value.toInt())
+                    value is Int -> editor.putInt(key, value)
+                    value is Long -> editor.putLong(key, value)
+                    else -> editor.putFloat(key, value.toFloat())
+                }
                 else -> Unit
             }
         }
         editor.apply()
         // An old settings backup knows only the shared (now Notes) keys:
         // fold them into Ideas too, as the split migration would have.
-        if (values.keys.none { it.startsWith("ideas_") } &&
-            values.isNotEmpty()
+        // "Old" means none of the 25 Ideas section keys is present (an old
+        // file may still carry ideas_bar, which is not a section key) and
+        // the file predates the version marker new exports write — a new
+        // backup whose Ideas side was all-default must not fold.
+        if (values.isNotEmpty() &&
+            SETTINGS_BACKUP_SPLIT_MARKER !in values &&
+            SHARED_TO_IDEAS_KEYS.none { it.second in values }
         ) {
             val fold = prefs.edit()
             copySharedSectionToIdeas(fold, overwrite = true)
@@ -768,7 +796,7 @@ class Preferences(context: Context) {
             ink = prefs.getString(
                 if (ideas) KEY_IDEAS_PAGE_INK else KEY_PAGE_INK, null
             ) ?: "auto",
-            fontSp = prefs.getFloat(
+            fontSp = floatPref(
                 if (ideas) KEY_IDEAS_PAGE_SIZE else KEY_PAGE_SIZE, 16f
             ).takeIf { it.isFinite() && it > 0f } ?: 16f,
             font = prefs.getString(
@@ -1382,10 +1410,10 @@ class Preferences(context: Context) {
             com.blife_os.bisto.core.SheetThemes.decode(prefs.getString(KEY_SHEET_THEME, null))
         _pageSwipeEnabled.value = prefs.getBoolean(KEY_PAGE_SWIPE, true)
         _pageMarginDp.value = com.blife_os.bisto.core.NotesSettings.clampMarginDp(
-            prefs.getInt(KEY_PAGE_MARGIN, com.blife_os.bisto.core.NotesSettings.DEFAULT_MARGIN_DP)
+            intPref(KEY_PAGE_MARGIN, com.blife_os.bisto.core.NotesSettings.DEFAULT_MARGIN_DP)
         )
         _lineSpacing.value = com.blife_os.bisto.core.NotesSettings.clampLineSpacing(
-            prefs.getFloat(
+            floatPref(
                 KEY_LINE_SPACING, com.blife_os.bisto.core.NotesSettings.DEFAULT_LINE_SPACING
             )
         )
@@ -1437,14 +1465,14 @@ class Preferences(context: Context) {
         _ideasPageSwipeEnabled.value = prefs.getBoolean(KEY_IDEAS_PAGE_SWIPE, true)
         _ideasPageMarginDp.value =
             com.blife_os.bisto.core.NotesSettings.clampMarginDp(
-                prefs.getInt(
+                intPref(
                     KEY_IDEAS_PAGE_MARGIN,
                     com.blife_os.bisto.core.NotesSettings.DEFAULT_MARGIN_DP
                 )
             )
         _ideasLineSpacing.value =
             com.blife_os.bisto.core.NotesSettings.clampLineSpacing(
-                prefs.getFloat(
+                floatPref(
                     KEY_IDEAS_LINE_SPACING,
                     com.blife_os.bisto.core.NotesSettings.DEFAULT_LINE_SPACING
                 )
@@ -1635,6 +1663,23 @@ class Preferences(context: Context) {
     }
 
     private companion object {
+        /**
+         * Marker a settings-backup file carries once Notes/Ideas stores are
+         * separate (written as the file's version by the exporter, surfaced
+         * under this key by the parser). Its absence marks a pre-split file
+         * whose shared keys fold into Ideas on restore.
+         */
+        const val SETTINGS_BACKUP_SPLIT_MARKER = "_section_split"
+
+        /** Settings keys read as Float / Int, for restore type coercion. */
+        val FLOAT_SETTINGS_KEYS: Set<String> = setOf(
+            "page_default_size", "ideas_page_default_size",
+            "notes_line_spacing", "ideas_line_spacing"
+        )
+        val INT_SETTINGS_KEYS: Set<String> = setOf(
+            "notes_page_margin_dp", "ideas_page_margin_dp"
+        )
+
         /** Keys the Notes-settings backup/reset paths may touch (spec §9.7). */
         val NOTES_SETTINGS_KEYS: Set<String> = setOf(
             "page_default_paper", "page_default_background", "page_default_ink",

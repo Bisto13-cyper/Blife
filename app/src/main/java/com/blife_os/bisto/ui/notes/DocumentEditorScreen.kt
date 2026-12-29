@@ -2946,6 +2946,9 @@ internal fun parseNotesSettingsBackup(text: String): Map<String, Any?>? =
         if (root.optString("format") != "blife.notesSettings") return null
         val values = root.optJSONObject("values") ?: return null
         buildMap {
+            // Version 2 files know the separate Notes/Ideas stores; the
+            // marker tells restore not to fold shared keys into Ideas.
+            if (root.optInt("version", 1) >= 2) put("_section_split", true)
             val keys = values.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
@@ -2964,6 +2967,9 @@ internal fun parseNotesSettingsBackup(text: String): Map<String, Any?>? =
 internal fun notesSettingsBackupText(values: Map<String, Any?>): String {
     val json = org.json.JSONObject()
     json.put("format", "blife.notesSettings")
+    // Version 2: values may carry the separate Ideas section keys; older
+    // builds ignore the field, newer restores use it to skip the fold.
+    json.put("version", 2)
     val body = org.json.JSONObject()
     values.forEach { (key, value) -> if (value != null) body.put(key, value) }
     json.put("values", body)

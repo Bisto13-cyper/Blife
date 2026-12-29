@@ -1054,6 +1054,7 @@ private fun AppearanceCategory(
 
     ThemesSection(
         defaults = defaults,
+        currentLook = resolved,
         onDefaults = onDefaults,
         onOverride = onOverride,
         lineSpacing = lineSpacing,
@@ -1345,6 +1346,7 @@ private fun inkPickerHex(value: String?, ground: Long): String? =
 @Composable
 private fun ThemesSection(
     defaults: PageDefaults.Document,
+    currentLook: PageLook,
     onDefaults: ((PageDefaults.Document) -> PageDefaults.Document) -> Unit,
     onOverride: (PageField, String?) -> Unit,
     lineSpacing: Float,
@@ -1460,7 +1462,9 @@ private fun ThemesSection(
                 NotesTheme(
                     name = name,
                     category = category,
-                    look = defaults.look,
+                    // Save what this page actually looks like (resolved
+                    // through overrides), not the section defaults.
+                    look = currentLook,
                     externalColor = extras.externalColor,
                     topToolbarColor = extras.topToolbarColor,
                     toolbarColor = extras.toolbarColor,
@@ -1489,7 +1493,7 @@ private fun ThemesSection(
     pendingTheme?.let { theme ->
         SettingsScopeDialog(
             settingTitle = theme.name,
-            initial = PageSettingScope.NEW_PAGES,
+            initial = PageSettingScope.THIS_PAGE,
             onConfirm = { scope ->
                 pendingTheme = null
                 applyTheme(theme, scope)

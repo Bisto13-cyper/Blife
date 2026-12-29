@@ -100,6 +100,14 @@ class ToggleEnterTest {
     }
 
     @Test
+    fun a_lettered_list_inside_the_body_continues_as_letters() {
+        // C. under B. is the third letter, not Roman 100: Return gives D.
+        val text = "> [!toggle]+ A\n> B.  two\n> C.  three"
+        val edit = MarkdownTyping.enter(text, text.length, BlockSplit.Kind.TOGGLE)!!
+        assertEquals("$text\n> D.  ", edit.edit.text)
+    }
+
+    @Test
     fun enter_on_a_collapsed_header_opens_it_and_lands_in_the_body() {
         val text = "> [!toggle]- A\n> body"
         val edit = MarkdownTyping.enter(
@@ -255,6 +263,34 @@ class DividerObjectTest {
     fun a_wider_selection_keeps_everything_outside_it() {
         val edit = MarkdownTyping.deleteRange(text, 2, 35)!!
         assertEquals("ablow", edit.edit.text)
+    }
+
+    @Test
+    fun deleting_two_adjacent_dividers_leaves_no_blank_line() {
+        val pair = "above\n$divider\n$divider\nbelow"
+        // Both selected exactly: one outer newline goes too.
+        assertEquals(
+            "above\nbelow",
+            MarkdownTyping.deleteRange(pair, 6, 6 + 26 + 1 + 26)!!.edit.text
+        )
+        // The field's raw result of that selection closes up the same way.
+        val selected = MarkdownTyping.onTextChanged(pair, "above\n\nbelow", 6)!!
+        assertEquals("above\nbelow", selected.edit.text)
+        // One of the pair alone still deletes cleanly.
+        assertEquals(
+            "above\n$divider\nbelow",
+            MarkdownTyping.deleteRange(pair, 6, 32)!!.edit.text
+        )
+    }
+
+    @Test
+    fun caret_before_an_indented_divider_acts_before_it() {
+        val indented = "above\n  $divider\nbelow"
+        val beforePlaceholder = 8 // after the two indent spaces
+        val typed = MarkdownTyping.typed(indented, beforePlaceholder, 'x')!!
+        assertEquals("above\nx\n  $divider\nbelow", typed.edit.text)
+        val entered = MarkdownTyping.enter(indented, beforePlaceholder)!!
+        assertEquals("above\n\n  $divider\nbelow", entered.edit.text)
     }
 
     @Test

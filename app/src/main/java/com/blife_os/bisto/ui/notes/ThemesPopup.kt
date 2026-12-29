@@ -26,6 +26,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +85,13 @@ fun ThemesPopupDialog(
     var deleting by remember { mutableStateOf<NotesTheme?>(null) }
     var moving by remember { mutableStateOf<NotesTheme?>(null) }
     val allCategories = NotesThemes.categories(themes, categories)
+    // Renaming/deleting the filtered category (or moving its last theme
+    // out) must not strand the list on an empty filter with no chip lit.
+    LaunchedEffect(allCategories) {
+        if (categoryFilter != null && categoryFilter !in allCategories) {
+            categoryFilter = null
+        }
+    }
     val shown = NotesThemes.inCategory(themes, categoryFilter)
 
     AlertDialog(

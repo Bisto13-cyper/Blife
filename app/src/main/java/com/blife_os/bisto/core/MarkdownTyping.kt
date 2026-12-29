@@ -325,7 +325,10 @@ object MarkdownTyping {
         dividerLineAt(text, at)?.let { (start, end) ->
             val next: String
             val newCaret: Int
-            if (at <= start) {
+            // Before the placeholder means at/before its indent end, not
+            // merely at the stored line start.
+            val indent = text.substring(start, end).takeWhile { it == ' ' }.length
+            if (at <= start + indent) {
                 next = text.substring(0, start) + ch + "\n" + text.substring(start)
                 newCaret = start + 1
             } else {
@@ -506,7 +509,9 @@ object MarkdownTyping {
             // The divider is one object and Return never splits it: before it, an
             // empty plain line opens above and the caret stays with the divider;
             // on/after it, a plain line opens below with the caret on it.
-            return if (at <= start) {
+            // "Before" includes the indent: the visible caret sits after it.
+            val indent = lineText.takeWhile { it == ' ' }.length
+            return if (at <= start + indent) {
                 val next = text.substring(0, start) + "\n" + text.substring(start)
                 Result(
                     TextEdit(next, start + 1, start + 1), Action.CONTINUE,
@@ -753,11 +758,14 @@ object MarkdownTyping {
         var from = minOf(deletedStart, touched.first().first)
         var to = maxOf(deletedEnd, touched.last().second)
         var caret = from + inserted.length
-        // Deleting the divider alone (selected, partly selected, or under the
-        // caret) takes one of its newlines too; a wider selection already
-        // accounts for its own newlines and keeps everything outside it.
-        if (inserted.isEmpty() && touched.size == 1 &&
-            deletedStart >= touched.first().first && deletedEnd <= touched.first().second
+        // Deleting divider line(s) alone (selected, partly selected, or
+        // under the caret — including two adjacent dividers selected
+        // together) takes one outer newline too, so no blank line remains;
+        // a wider selection already accounts for its own newlines and
+        // keeps everything outside it.
+        if (inserted.isEmpty() &&
+            deletedStart >= touched.first().first &&
+            deletedEnd <= touched.last().second
         ) {
             when {
                 to < text.length && text[to] == '\n' -> to++
@@ -854,7 +862,19 @@ object MarkdownTyping {
         val prefix = "> ".repeat(depth)
         val contentOffset = Toggles.quoteContentStart(line)
         val inner = line.substring(contentOffset)
-        val innerLine = classify(inner)
+        // In context, like ordinary lines: C. under B. inside the toggle
+        // continues D., not CI. (C read alone is Roman 100). Lines at this
+        // depth contribute their inner text, deeper lines count as nested
+        // (skipped by the run resolver), anything else breaks the run.
+        val innerLines = text.split("\n").take(index + 1).map { above ->
+            when {
+                above.startsWith("$prefix> ") ->
+                    "    " + above.substring(prefix.length + 2)
+                above.startsWith(prefix) -> above.substring(prefix.length)
+                else -> ""
+            }
+        }.toMutableList().also { it[index] = inner }
+        val innerLine = classifyAt(innerLines, index)
         val innerBody = inner.substring(innerLine.prefixLength)
         if (innerBody.isBlank()) {
             // The empty line Return made (or an empty item in the body): leave one
@@ -921,6 +941,12 @@ object MarkdownTyping {
         var index = Toggles.lineOfOffset(text, caret) + 1
         val style = inserted.style ?: ListStyle.NUMBER
         while (index < lines.size && lines[index].startsWith(prefix)) {
+            // A nested toggle's lines sit deeper; skip them like ordinary
+            // renumbering skips deeper items, the run continues below.
+            if (lines[index].startsWith("$prefix> ")) {
+                index++
+                continue
+            }
             val inner = lines[index].substring(prefix.length)
             val line = classify(inner)
             if (line.lineKind != LineKind.NUMBERED || line.style != style ||

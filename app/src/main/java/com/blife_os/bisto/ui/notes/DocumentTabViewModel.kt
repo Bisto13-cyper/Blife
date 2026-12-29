@@ -562,6 +562,21 @@ abstract class DocumentTabViewModel(
     ) {
         val chosen = _pages.value.filter { it.id in pageIds }
         val targets = PageDefaults.targets(chosen.map { it.id to overridesOf(it) }, field, mode).toSet()
+        // Optimistic, like setPageOverride: the settings session's dirty
+        // check must see an All-pages change at once, not only after the
+        // async save lands (otherwise Cancel/Back can slip past it).
+        _pages.value = _pages.value.map { page ->
+            if (page.id !in targets) page else when (field) {
+                PageField.PAPER -> page.copy(paper = value)
+                PageField.BACKGROUND -> page.copy(background = value)
+                PageField.INK -> page.copy(ink = value)
+                PageField.SIZE -> page.copy(fontSp = value?.toFloatOrNull())
+                PageField.FONT -> page.copy(font = value)
+                PageField.MARGIN_COLOR -> page.copy(marginColor = value)
+                PageField.BACKGROUND_IMAGE -> page.copy(backgroundImage = value)
+                PageField.ALIGNMENT -> page.copy(alignment = value)
+            }
+        }
         runSave {
             val dao = db.notePageDao()
             chosen.filter { it.id in targets }.forEach { page ->
