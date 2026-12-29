@@ -212,6 +212,7 @@ fun DocumentEditorScreen(
     val confirmDelete by viewModel.confirmDelete.collectAsStateWithLifecycle()
     val pageTemplate by viewModel.pageTemplate.collectAsStateWithLifecycle()
     val notesThemes by viewModel.notesThemes.collectAsStateWithLifecycle()
+    val themeCategories by viewModel.themeCategories.collectAsStateWithLifecycle()
     val savedLooks by viewModel.savedLooks.collectAsStateWithLifecycle()
     val currentLook by viewModel.currentLook.collectAsStateWithLifecycle()
     val todoDefaults by viewModel.todoDefaults.collectAsStateWithLifecycle()
@@ -616,6 +617,10 @@ fun DocumentEditorScreen(
                         "default" -> viewModel.updatePageDefaults { doc ->
                             doc.copy(look = doc.look.copy(backgroundImage = copied))
                         }
+                        "document" -> viewModel.applyFieldToDocument(
+                            com.blife_os.bisto.core.PageField.BACKGROUND_IMAGE,
+                            copied
+                        )
                         "external" -> viewModel.setNotesExternalImage(copied)
                     }
                 }
@@ -711,6 +716,17 @@ fun DocumentEditorScreen(
                             .withSaved(merged, named)
                     }
                     viewModel.setNotesThemes(merged)
+                    val importedCategories = text?.let {
+                        com.blife_os.bisto.core.NotesThemes.decodeCategories(it)
+                    }.orEmpty()
+                    if (importedCategories.isNotEmpty()) {
+                        viewModel.setThemeCategories(
+                            importedCategories.fold(themeCategories) { acc, name ->
+                                com.blife_os.bisto.core.NotesThemes
+                                    .withCategory(acc, name)
+                            }
+                        )
+                    }
                     message = context.getString(R.string.settings_theme_imported)
                 }
             }
@@ -2299,15 +2315,20 @@ fun DocumentEditorScreen(
                 onPageTemplate = { viewModel.setPageTemplate(it) },
                 notesThemes = notesThemes,
                 onNotesThemes = { viewModel.setNotesThemes(it) },
+                themeCategories = themeCategories,
+                onThemeCategories = { viewModel.setThemeCategories(it) },
+                onApplyToDocument = { field, value ->
+                    viewModel.applyFieldToDocument(field, value)
+                },
+                onPickDocumentImage = {
+                    pendingBgImage = "document"
+                    bgImagePicker.launch("image/*")
+                },
                 savedLooks = savedLooks,
                 currentLook = currentLook,
                 onApplyLookToApp = { viewModel.setLook(it) },
                 onSetBar = { viewModel.setBar(it) },
-                onResetBar = {
-                    viewModel.setBar(
-                        com.blife_os.bisto.core.EditorToolbarModel.notesDefault
-                    )
-                },
+                onResetBar = { viewModel.resetBar() },
                 onSetPalette = { keys ->
                     viewModel.updatePage { it.copy(palette = keys) }
                 },
@@ -2327,7 +2348,7 @@ fun DocumentEditorScreen(
                 onExportThemes = {
                     themesExportText =
                         com.blife_os.bisto.core.NotesThemes
-                            .encodeSaved(notesThemes)
+                            .encodeSaved(notesThemes, themeCategories)
                     themesExportSaver.launch("blife-notes-themes.json")
                 },
                 onImportThemes = {
@@ -2919,7 +2940,7 @@ private suspend fun resolveImportedImages(
  * with plain JSON values. Anything else is refused whole — a restore never
  * half-applies a file it does not recognise.
  */
-private fun parseNotesSettingsBackup(text: String): Map<String, Any?>? =
+internal fun parseNotesSettingsBackup(text: String): Map<String, Any?>? =
     runCatching {
         val root = org.json.JSONObject(text)
         if (root.optString("format") != "blife.notesSettings") return null
@@ -2940,7 +2961,7 @@ private fun parseNotesSettingsBackup(text: String): Map<String, Any?>? =
         }
     }.getOrNull()
 
-private fun notesSettingsBackupText(values: Map<String, Any?>): String {
+internal fun notesSettingsBackupText(values: Map<String, Any?>): String {
     val json = org.json.JSONObject()
     json.put("format", "blife.notesSettings")
     val body = org.json.JSONObject()

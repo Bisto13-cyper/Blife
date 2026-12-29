@@ -38,7 +38,27 @@ data class RenderedText(
     val origToVisible: IntArray,
     val visibleToOrig: IntArray,
     /** Visible toggle markers, for the editor's tappable chevrons over the text. */
-    val toggleMarkers: List<ToggleMarker> = emptyList()
+    val toggleMarkers: List<ToggleMarker> = emptyList(),
+    /** Divider lines as single objects, for the editor's rule overlay over the text. */
+    val dividers: List<DividerLine> = emptyList()
+)
+
+/**
+ * One divider line as drawn: a single placeholder character in the visible text standing
+ * for the whole stored line, so the caret steps over it in one move, selecting the
+ * placeholder selects exactly [origStart]..[origEnd] (the stored divider, copied/moved
+ * as one), and the editor draws one continuous rule over its line instead of the stored
+ * row of `─` characters wrapping.
+ */
+data class DividerLine(
+    /** Offset of the placeholder character in the visible text. */
+    val visibleOffset: Int,
+    /** Stored offset where the divider line's characters start. */
+    val origStart: Int,
+    /** Stored offset just past the divider line's characters (before any newline). */
+    val origEnd: Int,
+    /** Line index of the divider in the stored text. */
+    val startLine: Int
 )
 
 /** One toggle header's marker as drawn: where it sits in the visible text, and its state. */
@@ -151,6 +171,7 @@ object RichText {
         // caret can never land in the wrong place.
         val toggleStates = Toggles.lineStates(source)
         val toggleMarkers = mutableListOf<ToggleMarker>()
+        val dividers = mutableListOf<DividerLine>()
 
         var lineStart = 0
         var i = 0
@@ -217,6 +238,48 @@ object RichText {
                 // The header's newline is a real visible line break: dropping it
                 // glued the next line onto the title and left the newline offset
                 // mapped to 0.
+                origToVisible[lineEnd] = visible.length
+                put('\n', lineEnd)
+                lineStart = lineEnd + 1
+                continue
+            }
+            // A divider line is one object, wherever it sits: inside a multi-line block
+            // exactly as in a block of its own. The stored row of ─ (or ---) collapses
+            // to a single invisible placeholder, so it can never wrap, the caret treats
+            // it as one step, and selecting the placeholder selects the whole stored
+            // line. The editor draws the continuous rule over this line (BlockPage).
+            // A page break (--- page ---) is not a divider and keeps its words.
+            if (toggleState?.inToggle != true && !NotePages.isBreak(line) &&
+                isDividerLine(line)
+            ) {
+                val indent = line.takeWhile { it == ' ' }.length
+                for (k in 0 until indent) {
+                    put(' ', lineStart + k)
+                    origToVisible[lineStart + k] = visible.length - 1
+                }
+                val placeholderAt = visible.length
+                // Non-breaking space: invisible whatever colour the line wears, one
+                // character wide for the caret and the selection highlight.
+                put('\u00A0', lineStart + indent)
+                spans += TextSpan(placeholderAt, placeholderAt + 1, SpanKind.TOGGLE_MARKER)
+                val contentEnd = lineStart + line.trimEnd().length
+                dividers += DividerLine(
+                    visibleOffset = placeholderAt,
+                    origStart = lineStart + indent,
+                    origEnd = contentEnd,
+                    startLine = lineNumber
+                )
+                for (k in indent until line.length) {
+                    origToVisible[lineStart + k] =
+                        if (lineStart + k == lineStart + indent) placeholderAt
+                        else placeholderAt + 1
+                }
+                lines += LineInfo(lineVisibleStart, visible.length, LineKind.DIVIDER)
+                lineNumber++
+                if (newline < 0) {
+                    origToVisible[source.length] = visible.length
+                    break
+                }
                 origToVisible[lineEnd] = visible.length
                 put('\n', lineEnd)
                 lineStart = lineEnd + 1
@@ -456,7 +519,8 @@ object RichText {
             lines = lines,
             origToVisible = origToVisible,
             visibleToOrig = visibleToOrig.toIntArray(),
-            toggleMarkers = toggleMarkers
+            toggleMarkers = toggleMarkers,
+            dividers = dividers
         )
     }
 

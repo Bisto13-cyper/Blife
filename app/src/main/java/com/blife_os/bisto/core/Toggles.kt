@@ -35,8 +35,13 @@ object Toggles {
     /** Deepest indent the editor draws; deeper nesting still works, it just stops marching right. */
     const val MAX_INDENT_LEVEL = 6
 
-    /** Visible spaces per indent level: one level aligns a body under its toggle's title. */
-    const val INDENT_SPACES = 2
+    /**
+     * Visible spaces per indent level. A header draws its chevron glyph plus two spaces
+     * before the title, so one level is three characters: the body starts exactly under
+     * the title, a nested header's chevron starts exactly where its parent's body text
+     * starts, and the top header's chevron starts where a sibling line's text starts.
+     */
+    const val INDENT_SPACES = 3
 
     data class Block(
         /** Line index of the toggle's header. */

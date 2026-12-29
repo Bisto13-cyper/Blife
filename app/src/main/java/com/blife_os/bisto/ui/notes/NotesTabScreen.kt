@@ -194,6 +194,24 @@ fun NotesTabScreen(
     val topToolbarColor by viewModel.topToolbarColor.collectAsStateWithLifecycle()
     val toolbarColor by viewModel.toolbarColor.collectAsStateWithLifecycle()
     val externalColor by viewModel.notesExternalColor.collectAsStateWithLifecycle()
+    val sectionLineSpacing by viewModel.lineSpacing.collectAsStateWithLifecycle()
+    val sectionPageMargin by viewModel.pageMarginDp.collectAsStateWithLifecycle()
+    val sectionMoving by viewModel.pageMovingMode.collectAsStateWithLifecycle()
+    val sectionTransitionStyle by
+        viewModel.transitionStyle.collectAsStateWithLifecycle()
+    val sectionTransitionSpeed by
+        viewModel.transitionSpeed.collectAsStateWithLifecycle()
+    val sectionAnimations by viewModel.pageAnimations.collectAsStateWithLifecycle()
+    val sectionToolbarCompact by
+        viewModel.toolbarCompact.collectAsStateWithLifecycle()
+    val sectionToolbarIconSize by
+        viewModel.toolbarIconSize.collectAsStateWithLifecycle()
+    val sectionConfirmDelete by
+        viewModel.confirmDelete.collectAsStateWithLifecycle()
+    val sectionPageTemplate by viewModel.pageTemplate.collectAsStateWithLifecycle()
+    val sectionThemes by viewModel.notesThemes.collectAsStateWithLifecycle()
+    val sectionThemeCategories by
+        viewModel.themeCategories.collectAsStateWithLifecycle()
     val swipeEnabled by viewModel.swipeEnabled.collectAsStateWithLifecycle()
     val ground = MaterialTheme.colorScheme.background.toArgb().toLong() and 0xFFFFFFFFL
 
@@ -619,7 +637,7 @@ fun NotesTabScreen(
     }
 
 if (sectionSettingsOpen) {
-        SectionSettingsDialog(
+        SectionSettingsHost(
             title = stringResource(R.string.notes_general_settings),
             scopeLabel = stringResource(R.string.settings_scope_notes_default),
             defaults = defaults,
@@ -630,6 +648,36 @@ if (sectionSettingsOpen) {
             onToolbarColor = { viewModel.setToolbarColor(it) },
             externalColor = externalColor,
             onExternalColor = { viewModel.setNotesExternalColor(it) },
+            extras = SectionSettingsExtras(
+                lineSpacing = sectionLineSpacing,
+                onLineSpacing = { viewModel.setLineSpacing(it) },
+                pageMarginDp = sectionPageMargin,
+                onPageMarginDp = { viewModel.setPageMarginDp(it) },
+                pageMovingMode = sectionMoving,
+                onPageMovingMode = { viewModel.setPageMovingMode(it) },
+                transitionStyle = sectionTransitionStyle,
+                onTransitionStyle = { viewModel.setTransitionStyle(it) },
+                transitionSpeed = sectionTransitionSpeed,
+                onTransitionSpeed = { viewModel.setTransitionSpeed(it) },
+                animationsEnabled = sectionAnimations,
+                onAnimationsEnabled = { viewModel.setPageAnimations(it) },
+                toolbarCompact = sectionToolbarCompact,
+                onToolbarCompact = { viewModel.setToolbarCompact(it) },
+                toolbarIconSize = sectionToolbarIconSize,
+                onToolbarIconSize = { viewModel.setToolbarIconSize(it) },
+                confirmDelete = sectionConfirmDelete,
+                onConfirmDelete = { viewModel.setConfirmDelete(it) },
+                pageTemplate = sectionPageTemplate,
+                onPageTemplate = { viewModel.setPageTemplate(it) },
+                themes = sectionThemes,
+                themeCategories = sectionThemeCategories,
+                onThemes = { viewModel.setNotesThemes(it) },
+                onThemeCategories = { viewModel.setThemeCategories(it) },
+                storageCounts = { viewModel.notesStorageCounts() }
+            ),
+            settingsSnapshot = { viewModel.notesSettingsSnapshot() },
+            onRestoreSettings = { viewModel.restoreNotesSettings(it) },
+            onMessage = { message = it },
             onClose = { sectionSettingsOpen = false }
         )
     }

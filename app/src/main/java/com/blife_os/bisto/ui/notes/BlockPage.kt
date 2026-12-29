@@ -31,7 +31,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -83,7 +82,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -444,10 +442,20 @@ private fun BlockField(
     // Toggle markers in this block. The marker glyph in the text is transparent; a real
     // 40dp button with a drawn, rotating chevron is laid over it below, so tapping the
     // marker itself expands/collapses without moving the caret or stealing focus.
-    val toggleMarkers = remember(value.text) {
-        if (value.text.contains(Toggles.MARKER)) RichText.render(value.text).toggleMarkers
-        else emptyList()
+    val renderedObjects = remember(value.text) {
+        if (value.text.contains(Toggles.MARKER) || value.text.contains('─') ||
+            value.text.contains("---")
+        ) {
+            RichText.render(value.text)
+        } else {
+            null
+        }
     }
+    val toggleMarkers = renderedObjects?.toggleMarkers ?: emptyList()
+    // Divider lines in this block, each one object: RichText collapses the stored
+    // row to a single placeholder and a continuous rule is drawn over its line
+    // below, in a multi-line block exactly as in a divider block of its own.
+    val dividerLines = renderedObjects?.dividers ?: emptyList()
     var textLayout by remember(block.id) { mutableStateOf<TextLayoutResult?>(null) }
     val latestMarkers by rememberUpdatedState(toggleMarkers)
 
@@ -493,12 +501,6 @@ private fun BlockField(
         )
     }
 
-    // A divider block is exactly one content row: a rule across the content bounds,
-    // with the transparent single-line field over it so focus, Enter and Backspace
-    // keep working without the stored ─ characters wrapping or overflowing.
-    val isDivider = !shown.contains('\n') && shown.trim().let { trimmed ->
-        trimmed.length >= 3 && trimmed.all { it == '─' || it == '-' }
-    }
     val layoutHolder = remember(block.id) { arrayOfNulls<TextLayoutResult>(1) }
     val latestOnSelectionChange by rememberUpdatedState(onSelectionChange)
     // Double-tap word selection, observed in the Initial pass and never consuming:
@@ -555,7 +557,16 @@ private fun BlockField(
                         val original = rendered.visibleToOrig[
                             visibleOffset.coerceIn(0, rendered.visibleToOrig.size - 1)
                         ]
-                        WordSelection.rangeAt(value.text, original)?.let { range ->
+                        // A divider is one object: double-tapping its rule selects
+                        // the whole stored line, ready to copy, move or delete as one.
+                        val divider = rendered.dividers.firstOrNull {
+                            original in it.origStart..it.origEnd
+                        }
+                        if (divider != null) {
+                            val selection = TextRange(divider.origStart, divider.origEnd)
+                            value = value.copy(selection = selection)
+                            latestOnSelectionChange(selection)
+                        } else WordSelection.rangeAt(value.text, original)?.let { range ->
                             val selection = TextRange(range.first, range.last + 1)
                             value = value.copy(selection = selection)
                             latestOnSelectionChange(selection)
@@ -583,19 +594,10 @@ private fun BlockField(
                 }
             )
     ) {
-        if (isDivider) {
-            HorizontalDivider(
-                modifier = Modifier
-                    .align(androidx.compose.ui.Alignment.Center)
-                    .fillMaxWidth()
-                    .padding(horizontal = 2.dp),
-                color = textColor.copy(alpha = 0.45f)
-            )
-        }
     BasicTextField(
         value = value,
         readOnly = readOnly,
-        maxLines = if (isDivider) 1 else Int.MAX_VALUE,
+        maxLines = Int.MAX_VALUE,
         onTextLayout = { result ->
             layoutHolder[0] = result
             val previous = textLayout
@@ -629,7 +631,7 @@ private fun BlockField(
             }
         },
         textStyle = TextStyle(
-            color = if (isDivider) Color.Transparent else textColor,
+            color = textColor,
             fontFamily = lettering,
             fontSize = fontSp.sp,
             lineHeight = (fontSp * lineSpacing).sp,
@@ -642,29 +644,21 @@ private fun BlockField(
                 BlockAlign.JUSTIFY -> androidx.compose.ui.text.style.TextAlign.Justify
             }
         ),
-        cursorBrush = SolidColor(if (isDivider) Color.Transparent else textColor),
-        visualTransformation = if (isDivider) VisualTransformation.None else transformation,
+        cursorBrush = SolidColor(textColor),
+        visualTransformation = transformation,
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.Sentences,
             imeAction = ImeAction.Default
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .then(
-                if (isDivider) {
-                    Modifier.height((fontSp * lineSpacing).dp).clipToBounds()
-                } else {
-                    Modifier.heightIn(min = 40.dp)
-                }
-            )
-            // A toggle block keeps a gutter at the start edge so the 40dp marker target
-            // sits over the chevron instead of spilling off the page or over the title.
-            .padding(
-                start = if (toggleMarkers.isNotEmpty()) 24.dp else 2.dp,
-                end = 2.dp,
-                top = if (isDivider) 0.dp else 4.dp,
-                bottom = if (isDivider) 0.dp else 4.dp
-            )
+            .heightIn(min = 40.dp)
+            // The same 2dp start padding as every sibling block, toggle or not: a
+            // toggle header's chevron starts where a sibling line's text starts, its
+            // body one level deeper (drawn indent in RichText), a nested header where
+            // its parent's body text starts. The 40dp marker target overlays the
+            // chevron from there; it must not shift the whole block right.
+            .padding(start = 2.dp, end = 2.dp, top = 4.dp, bottom = 4.dp)
             .then(doubleTap)
             .then(
                 if (bringIntoView != null) Modifier.bringIntoViewRequester(bringIntoView)
@@ -688,17 +682,49 @@ private fun BlockField(
                 }
             }
     )
-        // The tappable chevrons, centred on each marker glyph's real laid-out position.
-        // The field's content origin inside this box is the start gutter (24dp, on the
-        // right in RTL) plus the 4dp vertical padding.
+        // One continuous rule over each divider line, wherever it sits in the block:
+        // the stored row collapsed to a single placeholder in the text, so the rule
+        // is drawn here at that line's real laid-out height and can never wrap. It
+        // thickens and takes the accent colour while the caret/selection is on the
+        // divider, so the object reads as selected.
         val layout = textLayout
+        if (layout != null && dividerLines.isNotEmpty()) {
+            val density = LocalDensity.current
+            val originY = with(density) { 4.dp.toPx() }
+            dividerLines.forEach { divider ->
+                if (divider.visibleOffset < layout.layoutInput.text.length) {
+                    val line = layout.getLineForOffset(divider.visibleOffset)
+                    val centerY = originY +
+                        (layout.getLineTop(line) + layout.getLineBottom(line)) / 2f
+                    val active = value.selection.min <= divider.origEnd &&
+                        value.selection.max >= divider.origStart
+                    key(divider.startLine) {
+                        HorizontalDivider(
+                            modifier = Modifier
+                                .offset { IntOffset(0, centerY.roundToInt()) }
+                                .fillMaxWidth()
+                                .padding(horizontal = 2.dp),
+                            thickness = if (active) 2.dp else 1.dp,
+                            color = if (active) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                textColor.copy(alpha = 0.45f)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        // The tappable chevrons, centred on each marker glyph's real laid-out position.
+        // The field's content origin inside this box is the same 2dp start padding
+        // every sibling block has (on the right in RTL, where the layout's own
+        // coordinates already run from the left) plus the 4dp vertical padding.
         if (layout != null && toggleMarkers.isNotEmpty()) {
             val density = LocalDensity.current
-            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
             val buttonPx = with(density) { 40.dp.toPx() }
-            val originX = with(density) { (if (rtl) 2.dp else 24.dp).toPx() }
+            val originX = with(density) { 2.dp.toPx() }
             val originY = with(density) { 4.dp.toPx() }
-            val totalWidthPx = layout.size.width + with(density) { 26.dp.toPx() }
+            val totalWidthPx = layout.size.width + with(density) { 4.dp.toPx() }
             toggleMarkers.forEach { marker ->
                 if (marker.visibleOffset < layout.layoutInput.text.length) {
                     val glyph = layout.getBoundingBox(marker.visibleOffset)

@@ -15,6 +15,8 @@ package com.blife_os.bisto.core
  */
 data class NotesTheme(
     val name: String,
+    /** User category organising the global saved themes; organisational only. */
+    val category: String = NotesThemes.UNCATEGORIZED,
     val look: PageLook = PageLook(),
     val externalColor: String? = null,
     val topToolbarColor: String? = null,
@@ -25,6 +27,99 @@ data class NotesTheme(
 object NotesThemes {
 
     const val SECTION = "notes"
+
+    /** The default category every theme starts in, and old files decode to. */
+    const val UNCATEGORIZED = "Uncategorized"
+
+    fun cleanCategory(category: String?): String =
+        category?.trim()?.takeIf { it.isNotEmpty() } ?: UNCATEGORIZED
+
+    /** Every category in use or created, Uncategorized first, then A–Z. */
+    fun categories(saved: List<NotesTheme>, created: List<String>): List<String> {
+        val all = (created + saved.map { cleanCategory(it.category) })
+            .map { cleanCategory(it) }
+            .distinctBy { it.lowercase() }
+        return listOf(UNCATEGORIZED) +
+            all.filterNot { it.equals(UNCATEGORIZED, ignoreCase = true) }
+                .sortedBy { it.lowercase() }
+    }
+
+    /** Creates a category (no-op for blank/duplicate/Uncategorized). */
+    fun withCategory(created: List<String>, name: String): List<String> {
+        val clean = name.trim()
+        if (clean.isEmpty() || clean.equals(UNCATEGORIZED, ignoreCase = true)) {
+            return created
+        }
+        if (created.any { it.equals(clean, ignoreCase = true) }) return created
+        return created + clean
+    }
+
+    /**
+     * Deletes a category: its themes move to Uncategorized, never deleted.
+     * Returns the created list and the themes, both updated.
+     */
+    fun withoutCategory(
+        saved: List<NotesTheme>,
+        created: List<String>,
+        name: String
+    ): Pair<List<NotesTheme>, List<String>> {
+        if (name.equals(UNCATEGORIZED, ignoreCase = true)) return saved to created
+        val themes = saved.map {
+            if (cleanCategory(it.category).equals(name, ignoreCase = true)) {
+                it.copy(category = UNCATEGORIZED)
+            } else {
+                it
+            }
+        }
+        return themes to created.filterNot { it.equals(name, ignoreCase = true) }
+    }
+
+    /** Renames a category everywhere it is used; Uncategorized is fixed. */
+    fun renamedCategory(
+        saved: List<NotesTheme>,
+        created: List<String>,
+        name: String,
+        newName: String
+    ): Pair<List<NotesTheme>, List<String>> {
+        val clean = newName.trim()
+        if (clean.isEmpty() || name.equals(UNCATEGORIZED, ignoreCase = true)) {
+            return saved to created
+        }
+        val themes = saved.map {
+            if (cleanCategory(it.category).equals(name, ignoreCase = true)) {
+                it.copy(category = clean)
+            } else {
+                it
+            }
+        }
+        val nextCreated = withCategory(
+            created.filterNot { it.equals(name, ignoreCase = true) }, clean
+        )
+        return themes to nextCreated
+    }
+
+    /** Moves one theme to a category (created on the way if new). */
+    fun moved(
+        saved: List<NotesTheme>,
+        name: String,
+        category: String
+    ): List<NotesTheme> = saved.map {
+        if (it.name.equals(name, ignoreCase = true)) {
+            it.copy(category = cleanCategory(category))
+        } else {
+            it
+        }
+    }
+
+    /** Themes in one category; null category means all of them. */
+    fun inCategory(saved: List<NotesTheme>, category: String?): List<NotesTheme> =
+        if (category == null) {
+            saved
+        } else {
+            saved.filter {
+                cleanCategory(it.category).equals(category, ignoreCase = true)
+            }
+        }
 
     /** The theme a global [Look] becomes when applied to Notes only. */
     fun fromLook(look: Look): NotesTheme = NotesTheme(
@@ -90,6 +185,7 @@ object NotesThemes {
 
     private fun themeObj(theme: NotesTheme): JsonValue = MiniJson.obj(
         "name" to MiniJson.str(theme.name),
+        "category" to MiniJson.str(cleanCategory(theme.category)),
         "paper" to MiniJson.str(theme.look.paper),
         "background" to MiniJson.str(theme.look.background),
         "ink" to MiniJson.str(theme.look.ink),
@@ -114,14 +210,54 @@ object NotesThemes {
         )
     )
 
-    fun encodeSaved(saved: List<NotesTheme>): String = MiniJson.write(
+    fun encodeSaved(
+        saved: List<NotesTheme>,
+        createdCategories: List<String> = emptyList()
+    ): String = MiniJson.write(
         MiniJson.obj(
             "kind" to MiniJson.str("blife.notesThemes"),
-            "version" to MiniJson.num(1),
+            "version" to MiniJson.num(2),
             "section" to MiniJson.str(SECTION),
+            "categories" to MiniJson.arr(
+                categories(saved, createdCategories)
+                    .filterNot { it.equals(UNCATEGORIZED, ignoreCase = true) }
+                    .map { MiniJson.str(it) }
+            ),
             "themes" to MiniJson.arr(saved.map { themeObj(it) })
         )
     )
+
+    /** Categories named by a saved-list file; old (v1) files give none. */
+    fun decodeCategories(text: String?): List<String> {
+        if (text.isNullOrBlank()) return emptyList()
+        val root = runCatching { MiniJson.parse(text) }.getOrNull() as? JsonValue.Obj
+            ?: return emptyList()
+        if ((root.values["kind"] as? JsonValue.Str)?.value != "blife.notesThemes") {
+            return emptyList()
+        }
+        return ((root.values["categories"] as? JsonValue.Arr)?.values.orEmpty())
+            .mapNotNull { (it as? JsonValue.Str)?.value }
+            .fold(emptyList()) { acc, name -> withCategory(acc, name) }
+    }
+
+    /** The created-category list as stored in preferences (JSON array). */
+    fun encodeCategories(created: List<String>): String = MiniJson.write(
+        MiniJson.arr(
+            created.map { cleanCategory(it) }
+                .filterNot { it.equals(UNCATEGORIZED, ignoreCase = true) }
+                .distinctBy { it.lowercase() }
+                .map { MiniJson.str(it) }
+        )
+    )
+
+    fun decodeStoredCategories(stored: String?): List<String> {
+        if (stored.isNullOrBlank()) return emptyList()
+        val root = runCatching { MiniJson.parse(stored) }.getOrNull()
+            as? JsonValue.Arr ?: return emptyList()
+        return root.values
+            .mapNotNull { (it as? JsonValue.Str)?.value }
+            .fold(emptyList()) { acc, name -> withCategory(acc, name) }
+    }
 
     /** True when the text is one of our Notes-theme files (single or saved list). */
     fun isThemeFile(text: String): Boolean {
@@ -165,6 +301,7 @@ object NotesThemes {
         }
         return NotesTheme(
             name = name,
+            category = cleanCategory(str("category")),
             look = PageLook(
                 paper = PaperStyle.fromKey(str("paper").orEmpty()).key,
                 background = BlifeColor.normalize(str("background")),

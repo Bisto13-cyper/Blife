@@ -124,3 +124,58 @@ enum class PageTemplate(val key: String, val paper: String, val content: String)
             entries.firstOrNull { it.key == key } ?: BLANK
     }
 }
+
+/**
+ * The two document sections. Notes and Ideas each own their general
+ * settings store (defaults, external/top/bottom toolbar colours, layout
+ * and toolbar behaviour): changing one section never changes the other.
+ * Saved themes are the one deliberate exception — they are global, shared
+ * by both sections, organised by user categories (see [NotesThemes]).
+ */
+enum class DocumentSection(val ownerKind: String) {
+    NOTES("note"),
+    IDEAS("idea");
+
+    companion object {
+        fun fromOwnerKind(ownerKind: String): DocumentSection =
+            if (ownerKind == IDEAS.ownerKind) IDEAS else NOTES
+    }
+}
+
+/**
+ * The three scopes a page-changing setting can be applied to, chosen in
+ * the small centred popup before anything is written. The scopes never
+ * merge: this page's override, every page of this document, or the
+ * section defaults new pages start from.
+ */
+enum class PageSettingScope { THIS_PAGE, ALL_PAGES_IN_DOCUMENT, NEW_PAGES }
+
+/**
+ * Settings Filter criteria, distinct from Search: Search matches text,
+ * Filter narrows by what a setting is. A row declares its kind and
+ * whether it differs from its default; the filter decides visibility.
+ */
+enum class SettingsFilter { ALL, CHANGED, COLORS, BEHAVIOUR }
+
+enum class SettingsRowKind { COLOR, BEHAVIOUR, OTHER }
+
+object SettingsFiltering {
+    fun matches(
+        filter: SettingsFilter,
+        kind: SettingsRowKind,
+        changedFromDefault: Boolean
+    ): Boolean = when (filter) {
+        SettingsFilter.ALL -> true
+        SettingsFilter.CHANGED -> changedFromDefault
+        SettingsFilter.COLORS -> kind == SettingsRowKind.COLOR
+        SettingsFilter.BEHAVIOUR -> kind == SettingsRowKind.BEHAVIOUR
+    }
+
+    /** Search: blank matches all; otherwise title or group must contain it. */
+    fun matchesSearch(query: String, title: String, group: String = ""): Boolean {
+        val clean = query.trim()
+        return clean.isEmpty() ||
+            title.contains(clean, ignoreCase = true) ||
+            group.contains(clean, ignoreCase = true)
+    }
+}

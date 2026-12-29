@@ -1,6 +1,11 @@
 package com.blife_os.bisto.ui.notes
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -48,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blife_os.bisto.R
+import com.blife_os.bisto.core.BlifeColor
 import com.blife_os.bisto.core.Tables
 import kotlin.math.roundToInt
 
@@ -331,9 +337,16 @@ fun TableBlock(
 }
 
 /**
- * Table colour targets, each through the shared Color Picker (spec §6):
- * background, header row, borders, text — only the chosen target
- * changes; content, dimensions and editing state are untouched.
+ * Table colour (spec §6) as a floated list: tapping the control opens a
+ * [androidx.compose.material3.DropdownMenu] anchored to it, floating above the
+ * editor — never a full page and never an inline expansion that pushes the
+ * table around. The first list names the target (background, header row,
+ * borders, text) with its current colour as a swatch; choosing one opens a
+ * second floated list, still anchored to the same control, where a preset
+ * swatch applies to that target at once and only that target changes.
+ * "Custom colour" is the one route into the shared Color Picker dialog, and
+ * clearing a target (or all of them) is in the list too. Content, dimensions
+ * and editing state are untouched throughout.
  */
 @Composable
 private fun TableColorControls(
@@ -341,7 +354,34 @@ private fun TableColorControls(
     onColors: (Tables.TableColors) -> Unit
 ) {
     var menu by remember { mutableStateOf(false) }
+    // The target whose floated swatch list is open, if any.
+    var listing by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf<String?>(null) }
+
+    fun currentOf(target: String): String? = when (target) {
+        "header" -> colors.header
+        "border" -> colors.border
+        "text" -> colors.text
+        else -> colors.background
+    }
+
+    fun apply(target: String, chosen: String?) {
+        onColors(
+            when (target) {
+                "header" -> colors.copy(header = chosen)
+                "border" -> colors.copy(border = chosen)
+                "text" -> colors.copy(text = chosen)
+                else -> colors.copy(background = chosen)
+            }
+        )
+    }
+
+    val targets = listOf(
+        "background" to R.string.table_color_background,
+        "header" to R.string.table_color_header,
+        "border" to R.string.table_color_border,
+        "text" to R.string.table_color_text
+    )
     Box {
         TextButton(onClick = { menu = true }) {
             Text(stringResource(R.string.table_color))
@@ -350,17 +390,13 @@ private fun TableColorControls(
             expanded = menu,
             onDismissRequest = { menu = false }
         ) {
-            listOf(
-                "background" to R.string.table_color_background,
-                "header" to R.string.table_color_header,
-                "border" to R.string.table_color_border,
-                "text" to R.string.table_color_text
-            ).forEach { (target, label) ->
+            targets.forEach { (target, label) ->
                 androidx.compose.material3.DropdownMenuItem(
                     text = { Text(stringResource(label)) },
+                    leadingIcon = { TableColorSwatch(currentOf(target)) },
                     onClick = {
                         menu = false
-                        picking = target
+                        listing = target
                     }
                 )
             }
@@ -372,6 +408,83 @@ private fun TableColorControls(
                         onColors(Tables.TableColors())
                     }
                 )
+            }
+        }
+        // The floated swatch list for one target, anchored to the same control
+        // and floating above the editor: presets apply immediately, so the
+        // common case never opens a dialog over the whole page.
+        val listed = listing
+        androidx.compose.material3.DropdownMenu(
+            expanded = listed != null,
+            onDismissRequest = { listing = null }
+        ) {
+            if (listed != null) {
+                val label = targets.first { it.first == listed }.second
+                androidx.compose.material3.DropdownMenuItem(
+                    text = {
+                        Text(
+                            stringResource(label),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    },
+                    leadingIcon = { TableColorSwatch(currentOf(listed)) },
+                    enabled = false,
+                    onClick = {}
+                )
+                // Pale shades for grounds, saturated for borders/text, from the
+                // shared picker's own swatch grid so presets and custom agree.
+                val shade = if (listed == "border" || listed == "text") 5 else 1
+                val presets = BlifeColor.swatchRows().drop(1)
+                    .mapNotNull { row -> row.getOrNull(shade) }
+                presets.chunked(6).forEach { row ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        row.forEach { hex ->
+                            val chosen = BlifeColor.normalize(currentOf(listed)) == hex
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        com.blife_os.bisto.ui.components
+                                            .blifeColorOrNull(hex) ?: Color.Transparent
+                                    )
+                                    .border(
+                                        if (chosen) 2.dp else 0.5.dp,
+                                        if (chosen) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.outline
+                                        },
+                                        CircleShape
+                                    )
+                                    .semantics { contentDescription = hex }
+                                    .clickable {
+                                        listing = null
+                                        apply(listed, hex)
+                                    }
+                            )
+                        }
+                    }
+                }
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(stringResource(R.string.color_custom)) },
+                    onClick = {
+                        listing = null
+                        picking = listed
+                    }
+                )
+                if (currentOf(listed) != null) {
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(stringResource(R.string.color_clear_value)) },
+                        onClick = {
+                            listing = null
+                            apply(listed, null)
+                        }
+                    )
+                }
             }
         }
     }
@@ -397,17 +510,25 @@ private fun TableColorControls(
             onDismiss = { picking = null },
             onDone = { chosen ->
                 picking = null
-                onColors(
-                    when (target) {
-                        "header" -> colors.copy(header = chosen)
-                        "border" -> colors.copy(border = chosen)
-                        "text" -> colors.copy(text = chosen)
-                        else -> colors.copy(background = chosen)
-                    }
-                )
+                apply(target, chosen)
             }
         )
     }
+}
+
+/** A target's current colour in the floated list; an empty ring when unset. */
+@Composable
+private fun TableColorSwatch(hex: String?) {
+    Box(
+        modifier = Modifier
+            .size(20.dp)
+            .clip(CircleShape)
+            .background(
+                com.blife_os.bisto.ui.components.blifeColorOrNull(hex)
+                    ?: Color.Transparent
+            )
+            .border(0.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
+    )
 }
 
 @Composable

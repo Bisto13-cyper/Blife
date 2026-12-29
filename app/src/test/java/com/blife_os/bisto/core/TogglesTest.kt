@@ -220,7 +220,7 @@ class NestedTogglesTest {
         assertEquals(9, markers.size)
         // Marker offsets step right, then stop at the cap instead of marching off-page.
         val indents = markers.map { it.visibleOffset - rendered.text.lastIndexOf('\n', it.visibleOffset - 1) - 1 }
-        assertEquals(listOf(0, 2, 4, 6, 8, 10, 12, 12, 12), indents)
+        assertEquals(listOf(0, 3, 6, 9, 12, 15, 18, 18, 18), indents)
     }
 
     @Test

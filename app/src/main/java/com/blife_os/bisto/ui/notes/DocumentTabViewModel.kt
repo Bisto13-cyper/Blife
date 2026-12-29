@@ -107,7 +107,11 @@ abstract class DocumentTabViewModel(
     private val _blocksPageId = MutableStateFlow(0L)
     val blocksPageId: StateFlow<Long> = _blocksPageId.asStateFlow()
 
-    val pageDefaults = prefs.pageDefaults
+    /** This section's own defaults store (Notes and Ideas are separate). */
+    val section: com.blife_os.bisto.core.DocumentSection =
+        com.blife_os.bisto.core.DocumentSection.fromOwnerKind(ownerKind)
+
+    val pageDefaults = prefs.pageDefaultsFor(section)
 
     /** Pages whose passive sync was refused to protect stored text; surfaced in the editor. */
     val heldBack: StateFlow<Set<Long>> = blockRepo.heldBack
@@ -393,7 +397,7 @@ abstract class DocumentTabViewModel(
 
     fun addPage(documentId: Long, afterIndex: Int = _pageIndex.value) {
         runSave {
-            val template = prefs.pageTemplate.value
+            val template = prefs.pageTemplateFor(section).value
             val at = blockRepo.addPage(
                 ownerKind, documentId, afterIndex,
                 templateText = template.content,
@@ -587,12 +591,37 @@ abstract class DocumentTabViewModel(
         alignment = page.alignment
     )
 
+    /**
+     * "All pages in this document" scope: writes one field to every page
+     * of the open document (bulk ALL), leaving other documents and the
+     * section defaults untouched.
+     */
+    fun applyFieldToDocument(field: PageField, value: String?) {
+        applyBulk(
+            openDocumentId, _pages.value.map { it.id }, field, value,
+            PageDefaults.BulkMode.ALL
+        )
+    }
+
+    /** The bottom bar back to this section's own default tool set. */
+    fun resetBar() {
+        setBar(
+            if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+                com.blife_os.bisto.core.EditorToolbarModel.ideasDefault
+            } else {
+                com.blife_os.bisto.core.EditorToolbarModel.notesDefault
+            }
+        )
+    }
+
     fun updatePageDefaults(block: (PageDefaults.Document) -> PageDefaults.Document) =
-        prefs.updatePageDefaults(block)
+        prefs.updatePageDefaultsFor(section, block)
 
     /** Back to the factory default page look; navigation/separator choices are kept. */
     fun resetDefaultPageLook() =
-        prefs.updatePageDefaults { it.copy(look = com.blife_os.bisto.core.PageLook()) }
+        prefs.updatePageDefaultsFor(section) {
+            it.copy(look = com.blife_os.bisto.core.PageLook())
+        }
 
     /**
      * "Reset page to defaults": clears every stored override of this one page, so it
@@ -625,17 +654,19 @@ abstract class DocumentTabViewModel(
 
     // ---------- Notes/Ideas-wide editor settings (full-screen settings) ----------
 
-    val pageMarginDp: StateFlow<Int> = prefs.pageMarginDp
-    fun setPageMarginDp(dp: Int) = prefs.setPageMarginDp(dp)
+    val pageMarginDp: StateFlow<Int> = prefs.pageMarginDpFor(section)
+    fun setPageMarginDp(dp: Int) = prefs.setPageMarginDpFor(section, dp)
 
-    val lineSpacing: StateFlow<Float> = prefs.lineSpacing
-    fun setLineSpacing(spacing: Float) = prefs.setLineSpacing(spacing)
+    val lineSpacing: StateFlow<Float> = prefs.lineSpacingFor(section)
+    fun setLineSpacing(spacing: Float) = prefs.setLineSpacingFor(section, spacing)
 
-    val toolbarCompact: StateFlow<Boolean> = prefs.toolbarCompact
-    fun setToolbarCompact(compact: Boolean) = prefs.setToolbarCompact(compact)
+    val toolbarCompact: StateFlow<Boolean> = prefs.toolbarCompactFor(section)
+    fun setToolbarCompact(compact: Boolean) =
+        prefs.setToolbarCompactFor(section, compact)
 
-    val pageAnimations: StateFlow<Boolean> = prefs.pageAnimations
-    fun setPageAnimations(enabled: Boolean) = prefs.setPageAnimations(enabled)
+    val pageAnimations: StateFlow<Boolean> = prefs.pageAnimationsFor(section)
+    fun setPageAnimations(enabled: Boolean) =
+        prefs.setPageAnimationsFor(section, enabled)
 
     val historySettings: StateFlow<com.blife_os.bisto.core.HistoryCore.Policy> =
         prefs.historySettings
@@ -644,44 +675,53 @@ abstract class DocumentTabViewModel(
         prefs.updateHistorySettings { it.copy(enabled = enabled) }
 
     // Notes settings spec stores, exposed for the settings screen/editor.
-    val pageMovingMode = prefs.pageMovingMode
+    val pageMovingMode = prefs.pageMovingModeFor(section)
     fun setPageMovingMode(mode: com.blife_os.bisto.core.PageMovingMode) =
-        prefs.setPageMovingMode(mode)
+        prefs.setPageMovingModeFor(section, mode)
 
-    val transitionStyle = prefs.transitionStyle
+    val transitionStyle = prefs.transitionStyleFor(section)
     fun setTransitionStyle(style: com.blife_os.bisto.core.TransitionStyle) =
-        prefs.setTransitionStyle(style)
+        prefs.setTransitionStyleFor(section, style)
 
-    val transitionSpeed = prefs.transitionSpeed
+    val transitionSpeed = prefs.transitionSpeedFor(section)
     fun setTransitionSpeed(speed: com.blife_os.bisto.core.TransitionSpeed) =
-        prefs.setTransitionSpeed(speed)
+        prefs.setTransitionSpeedFor(section, speed)
 
-    val notesExternalColor = prefs.notesExternalColor
-    fun setNotesExternalColor(hex: String?) = prefs.setNotesExternalColor(hex)
+    val notesExternalColor = prefs.externalColorFor(section)
+    fun setNotesExternalColor(hex: String?) =
+        prefs.setExternalColorFor(section, hex)
 
-    val notesExternalImage = prefs.notesExternalImage
-    fun setNotesExternalImage(path: String?) = prefs.setNotesExternalImage(path)
+    val notesExternalImage = prefs.externalImageFor(section)
+    fun setNotesExternalImage(path: String?) =
+        prefs.setExternalImageFor(section, path)
 
-    val topToolbarColor = prefs.topToolbarColor
-    fun setTopToolbarColor(hex: String?) = prefs.setTopToolbarColor(hex)
+    val topToolbarColor = prefs.topToolbarColorFor(section)
+    fun setTopToolbarColor(hex: String?) =
+        prefs.setTopToolbarColorFor(section, hex)
 
-    val toolbarColor = prefs.toolbarColor
-    fun setToolbarColor(hex: String?) = prefs.setToolbarColor(hex)
+    val toolbarColor = prefs.toolbarColorFor(section)
+    fun setToolbarColor(hex: String?) = prefs.setToolbarColorFor(section, hex)
 
-    val toolbarIconSize = prefs.toolbarIconSize
+    val toolbarIconSize = prefs.toolbarIconSizeFor(section)
     fun setToolbarIconSize(size: com.blife_os.bisto.core.ToolbarIconSize) =
-        prefs.setToolbarIconSize(size)
+        prefs.setToolbarIconSizeFor(section, size)
 
-    val confirmDelete = prefs.confirmDelete
-    fun setConfirmDelete(enabled: Boolean) = prefs.setConfirmDelete(enabled)
+    val confirmDelete = prefs.confirmDeleteFor(section)
+    fun setConfirmDelete(enabled: Boolean) =
+        prefs.setConfirmDeleteFor(section, enabled)
 
-    val pageTemplate = prefs.pageTemplate
+    val pageTemplate = prefs.pageTemplateFor(section)
     fun setPageTemplate(template: com.blife_os.bisto.core.PageTemplate) =
-        prefs.setPageTemplate(template)
+        prefs.setPageTemplateFor(section, template)
 
+    /** Saved themes are global: one store shared by Notes and Ideas. */
     val notesThemes = prefs.notesThemes
     fun setNotesThemes(themes: List<com.blife_os.bisto.core.NotesTheme>) =
         prefs.setNotesThemes(themes)
+
+    val themeCategories = prefs.themeCategories
+    fun setThemeCategories(categories: List<String>) =
+        prefs.setThemeCategories(categories)
 
     val savedLooks = prefs.savedLooks
     val currentLook = prefs.look
@@ -701,16 +741,16 @@ abstract class DocumentTabViewModel(
     /** Real Notes storage numbers for the Storage category. */
     suspend fun notesStorageCounts(): Pair<Int, Long> {
         val dao = db.notePageDao()
-        return dao.countForKind(NotePageEntity.OWNER_NOTE) to
-            dao.textBytesForKind(NotePageEntity.OWNER_NOTE)
+        return dao.countForKind(ownerKind) to dao.textBytesForKind(ownerKind)
     }
 
     // ---------- swipe + groups ----------
 
     /** Whether swiping on the page itself turns pages (the strip and buttons always work). */
-    val swipeEnabled: StateFlow<Boolean> = prefs.pageSwipeEnabled
+    val swipeEnabled: StateFlow<Boolean> = prefs.pageSwipeEnabledFor(section)
 
-    fun setSwipeEnabled(enabled: Boolean) = prefs.setPageSwipeEnabled(enabled)
+    fun setSwipeEnabled(enabled: Boolean) =
+        prefs.setPageSwipeEnabledFor(section, enabled)
 
     /** This module's groups, flat; the tree shape is core's [com.blife_os.bisto.core.DocumentGroups]. */
     val groups: StateFlow<List<DocumentGroupEntity>> = groupRepo.observeGroups(ownerKind)

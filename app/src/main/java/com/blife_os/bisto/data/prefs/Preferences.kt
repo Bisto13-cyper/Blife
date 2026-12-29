@@ -115,6 +115,7 @@ class Preferences(context: Context) {
     // note_pages. The old per-tab PageStyle look is folded into the default look once, below.
     init {
         migrateLegacyPageStyle()
+        migrateSharedSectionSettings()
     }
 
     private val _pageSwipeEnabled = MutableStateFlow(prefs.getBoolean(KEY_PAGE_SWIPE, true))
@@ -128,6 +129,16 @@ class Preferences(context: Context) {
     fun setPageSwipeEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_PAGE_SWIPE, enabled).apply()
         _pageSwipeEnabled.value = enabled
+    }
+
+    private val _ideasPageSwipeEnabled =
+        MutableStateFlow(prefs.getBoolean(KEY_IDEAS_PAGE_SWIPE, true))
+    val ideasPageSwipeEnabled: StateFlow<Boolean> =
+        _ideasPageSwipeEnabled.asStateFlow()
+
+    fun setIdeasPageSwipeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_IDEAS_PAGE_SWIPE, enabled).apply()
+        _ideasPageSwipeEnabled.value = enabled
     }
 
     // Notes/Ideas-wide editor settings (Step 6 full-screen settings). Defaults are exactly
@@ -148,6 +159,22 @@ class Preferences(context: Context) {
         _pageMarginDp.value = fixed
     }
 
+    private val _ideasPageMarginDp = MutableStateFlow(
+        com.blife_os.bisto.core.NotesSettings.clampMarginDp(
+            prefs.getInt(
+                KEY_IDEAS_PAGE_MARGIN,
+                com.blife_os.bisto.core.NotesSettings.DEFAULT_MARGIN_DP
+            )
+        )
+    )
+    val ideasPageMarginDp: StateFlow<Int> = _ideasPageMarginDp.asStateFlow()
+
+    fun setIdeasPageMarginDp(dp: Int) {
+        val fixed = com.blife_os.bisto.core.NotesSettings.clampMarginDp(dp)
+        prefs.edit().putInt(KEY_IDEAS_PAGE_MARGIN, fixed).apply()
+        _ideasPageMarginDp.value = fixed
+    }
+
     private val _lineSpacing = MutableStateFlow(
         com.blife_os.bisto.core.NotesSettings.clampLineSpacing(
             prefs.getFloat(
@@ -163,6 +190,22 @@ class Preferences(context: Context) {
         _lineSpacing.value = fixed
     }
 
+    private val _ideasLineSpacing = MutableStateFlow(
+        com.blife_os.bisto.core.NotesSettings.clampLineSpacing(
+            prefs.getFloat(
+                KEY_IDEAS_LINE_SPACING,
+                com.blife_os.bisto.core.NotesSettings.DEFAULT_LINE_SPACING
+            )
+        )
+    )
+    val ideasLineSpacing: StateFlow<Float> = _ideasLineSpacing.asStateFlow()
+
+    fun setIdeasLineSpacing(spacing: Float) {
+        val fixed = com.blife_os.bisto.core.NotesSettings.clampLineSpacing(spacing)
+        prefs.edit().putFloat(KEY_IDEAS_LINE_SPACING, fixed).apply()
+        _ideasLineSpacing.value = fixed
+    }
+
     private val _toolbarCompact = MutableStateFlow(prefs.getBoolean(KEY_TOOLBAR_COMPACT, false))
     val toolbarCompact: StateFlow<Boolean> = _toolbarCompact.asStateFlow()
 
@@ -171,12 +214,30 @@ class Preferences(context: Context) {
         _toolbarCompact.value = compact
     }
 
+    private val _ideasToolbarCompact =
+        MutableStateFlow(prefs.getBoolean(KEY_IDEAS_TOOLBAR_COMPACT, false))
+    val ideasToolbarCompact: StateFlow<Boolean> = _ideasToolbarCompact.asStateFlow()
+
+    fun setIdeasToolbarCompact(compact: Boolean) {
+        prefs.edit().putBoolean(KEY_IDEAS_TOOLBAR_COMPACT, compact).apply()
+        _ideasToolbarCompact.value = compact
+    }
+
     private val _pageAnimations = MutableStateFlow(prefs.getBoolean(KEY_PAGE_ANIMATIONS, true))
     val pageAnimations: StateFlow<Boolean> = _pageAnimations.asStateFlow()
 
     fun setPageAnimations(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_PAGE_ANIMATIONS, enabled).apply()
         _pageAnimations.value = enabled
+    }
+
+    private val _ideasPageAnimations =
+        MutableStateFlow(prefs.getBoolean(KEY_IDEAS_PAGE_ANIMATIONS, true))
+    val ideasPageAnimations: StateFlow<Boolean> = _ideasPageAnimations.asStateFlow()
+
+    fun setIdeasPageAnimations(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_IDEAS_PAGE_ANIMATIONS, enabled).apply()
+        _ideasPageAnimations.value = enabled
     }
 
     // Notes settings spec stores. All are plain preferences, so backup v2
@@ -199,6 +260,26 @@ class Preferences(context: Context) {
         _pageSwipeEnabled.value = mode == com.blife_os.bisto.core.PageMovingMode.SWIPE
     }
 
+    private val _ideasPageMovingMode = MutableStateFlow(
+        com.blife_os.bisto.core.PageMovingMode.fromKey(
+            prefs.getString(KEY_IDEAS_PAGE_MOVING, null)
+        )
+    )
+    val ideasPageMovingMode: StateFlow<com.blife_os.bisto.core.PageMovingMode> =
+        _ideasPageMovingMode.asStateFlow()
+
+    fun setIdeasPageMovingMode(mode: com.blife_os.bisto.core.PageMovingMode) {
+        prefs.edit().putString(KEY_IDEAS_PAGE_MOVING, mode.name)
+            .putBoolean(
+                KEY_IDEAS_PAGE_SWIPE,
+                mode == com.blife_os.bisto.core.PageMovingMode.SWIPE
+            )
+            .apply()
+        _ideasPageMovingMode.value = mode
+        _ideasPageSwipeEnabled.value =
+            mode == com.blife_os.bisto.core.PageMovingMode.SWIPE
+    }
+
     private val _transitionStyle = MutableStateFlow(
         com.blife_os.bisto.core.TransitionStyle.fromKey(prefs.getString(KEY_TRANSITION_STYLE, null))
     )
@@ -210,6 +291,19 @@ class Preferences(context: Context) {
         _transitionStyle.value = style
     }
 
+    private val _ideasTransitionStyle = MutableStateFlow(
+        com.blife_os.bisto.core.TransitionStyle.fromKey(
+            prefs.getString(KEY_IDEAS_TRANSITION_STYLE, null)
+        )
+    )
+    val ideasTransitionStyle: StateFlow<com.blife_os.bisto.core.TransitionStyle> =
+        _ideasTransitionStyle.asStateFlow()
+
+    fun setIdeasTransitionStyle(style: com.blife_os.bisto.core.TransitionStyle) {
+        prefs.edit().putString(KEY_IDEAS_TRANSITION_STYLE, style.name).apply()
+        _ideasTransitionStyle.value = style
+    }
+
     private val _transitionSpeed = MutableStateFlow(
         com.blife_os.bisto.core.TransitionSpeed.fromKey(prefs.getString(KEY_TRANSITION_SPEED, null))
     )
@@ -219,6 +313,19 @@ class Preferences(context: Context) {
     fun setTransitionSpeed(speed: com.blife_os.bisto.core.TransitionSpeed) {
         prefs.edit().putString(KEY_TRANSITION_SPEED, speed.name).apply()
         _transitionSpeed.value = speed
+    }
+
+    private val _ideasTransitionSpeed = MutableStateFlow(
+        com.blife_os.bisto.core.TransitionSpeed.fromKey(
+            prefs.getString(KEY_IDEAS_TRANSITION_SPEED, null)
+        )
+    )
+    val ideasTransitionSpeed: StateFlow<com.blife_os.bisto.core.TransitionSpeed> =
+        _ideasTransitionSpeed.asStateFlow()
+
+    fun setIdeasTransitionSpeed(speed: com.blife_os.bisto.core.TransitionSpeed) {
+        prefs.edit().putString(KEY_IDEAS_TRANSITION_SPEED, speed.name).apply()
+        _ideasTransitionSpeed.value = speed
     }
 
     /** External Notes/workspace colour (Look), independent of page/margin. */
@@ -233,6 +340,20 @@ class Preferences(context: Context) {
         _notesExternalColor.value = clean
     }
 
+    /** Ideas' own external colour; Notes changes never reach it. */
+    private val _ideasExternalColor = MutableStateFlow(
+        com.blife_os.bisto.core.BlifeColor.normalize(
+            prefs.getString(KEY_IDEAS_EXTERNAL_COLOR, null)
+        )
+    )
+    val ideasExternalColor: StateFlow<String?> = _ideasExternalColor.asStateFlow()
+
+    fun setIdeasExternalColor(hex: String?) {
+        val clean = com.blife_os.bisto.core.BlifeColor.normalize(hex)
+        prefs.edit().putString(KEY_IDEAS_EXTERNAL_COLOR, clean.orEmpty()).apply()
+        _ideasExternalColor.value = clean
+    }
+
     /** External Notes background image (an `images/…` copy), independent of the page image. */
     private val _notesExternalImage = MutableStateFlow(
         prefs.getString(KEY_NOTES_EXTERNAL_IMAGE, null)?.takeIf { it.isNotBlank() }
@@ -242,6 +363,16 @@ class Preferences(context: Context) {
     fun setNotesExternalImage(path: String?) {
         prefs.edit().putString(KEY_NOTES_EXTERNAL_IMAGE, path.orEmpty()).apply()
         _notesExternalImage.value = path?.takeIf { it.isNotBlank() }
+    }
+
+    private val _ideasExternalImage = MutableStateFlow(
+        prefs.getString(KEY_IDEAS_EXTERNAL_IMAGE, null)?.takeIf { it.isNotBlank() }
+    )
+    val ideasExternalImage: StateFlow<String?> = _ideasExternalImage.asStateFlow()
+
+    fun setIdeasExternalImage(path: String?) {
+        prefs.edit().putString(KEY_IDEAS_EXTERNAL_IMAGE, path.orEmpty()).apply()
+        _ideasExternalImage.value = path?.takeIf { it.isNotBlank() }
     }
 
     /** Top toolbar (back + gear bar) background colour, separate from the bottom bar. */
@@ -256,6 +387,21 @@ class Preferences(context: Context) {
         _topToolbarColor.value = clean
     }
 
+    /** Ideas' own top-toolbar colour, separate from Notes'. */
+    private val _ideasTopToolbarColor = MutableStateFlow(
+        com.blife_os.bisto.core.BlifeColor.normalize(
+            prefs.getString(KEY_IDEAS_TOP_TOOLBAR_COLOR, null)
+        )
+    )
+    val ideasTopToolbarColor: StateFlow<String?> =
+        _ideasTopToolbarColor.asStateFlow()
+
+    fun setIdeasTopToolbarColor(hex: String?) {
+        val clean = com.blife_os.bisto.core.BlifeColor.normalize(hex)
+        prefs.edit().putString(KEY_IDEAS_TOP_TOOLBAR_COLOR, clean.orEmpty()).apply()
+        _ideasTopToolbarColor.value = clean
+    }
+
     /** Bottom editing-toolbar background colour, independent of every other colour. */
     private val _toolbarColor = MutableStateFlow(
         com.blife_os.bisto.core.BlifeColor.normalize(prefs.getString(KEY_TOOLBAR_COLOR, null))
@@ -266,6 +412,20 @@ class Preferences(context: Context) {
         val clean = com.blife_os.bisto.core.BlifeColor.normalize(hex)
         prefs.edit().putString(KEY_TOOLBAR_COLOR, clean.orEmpty()).apply()
         _toolbarColor.value = clean
+    }
+
+    /** Ideas' own bottom-toolbar colour, separate from Notes'. */
+    private val _ideasToolbarColor = MutableStateFlow(
+        com.blife_os.bisto.core.BlifeColor.normalize(
+            prefs.getString(KEY_IDEAS_TOOLBAR_COLOR, null)
+        )
+    )
+    val ideasToolbarColor: StateFlow<String?> = _ideasToolbarColor.asStateFlow()
+
+    fun setIdeasToolbarColor(hex: String?) {
+        val clean = com.blife_os.bisto.core.BlifeColor.normalize(hex)
+        prefs.edit().putString(KEY_IDEAS_TOOLBAR_COLOR, clean.orEmpty()).apply()
+        _ideasToolbarColor.value = clean
     }
 
     private val _toolbarIconSize = MutableStateFlow(
@@ -279,6 +439,19 @@ class Preferences(context: Context) {
         _toolbarIconSize.value = size
     }
 
+    private val _ideasToolbarIconSize = MutableStateFlow(
+        com.blife_os.bisto.core.ToolbarIconSize.fromKey(
+            prefs.getString(KEY_IDEAS_TOOLBAR_ICON_SIZE, null)
+        )
+    )
+    val ideasToolbarIconSize: StateFlow<com.blife_os.bisto.core.ToolbarIconSize> =
+        _ideasToolbarIconSize.asStateFlow()
+
+    fun setIdeasToolbarIconSize(size: com.blife_os.bisto.core.ToolbarIconSize) {
+        prefs.edit().putString(KEY_IDEAS_TOOLBAR_ICON_SIZE, size.name).apply()
+        _ideasToolbarIconSize.value = size
+    }
+
     /** Confirm before deleting pages/documents (General). On, as before. */
     private val _confirmDelete = MutableStateFlow(prefs.getBoolean(KEY_CONFIRM_DELETE, true))
     val confirmDelete: StateFlow<Boolean> = _confirmDelete.asStateFlow()
@@ -286,6 +459,15 @@ class Preferences(context: Context) {
     fun setConfirmDelete(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_CONFIRM_DELETE, enabled).apply()
         _confirmDelete.value = enabled
+    }
+
+    private val _ideasConfirmDelete =
+        MutableStateFlow(prefs.getBoolean(KEY_IDEAS_CONFIRM_DELETE, true))
+    val ideasConfirmDelete: StateFlow<Boolean> = _ideasConfirmDelete.asStateFlow()
+
+    fun setIdeasConfirmDelete(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_IDEAS_CONFIRM_DELETE, enabled).apply()
+        _ideasConfirmDelete.value = enabled
     }
 
     /** Template new pages start from (spec §2.1K). */
@@ -298,6 +480,19 @@ class Preferences(context: Context) {
     fun setPageTemplate(template: com.blife_os.bisto.core.PageTemplate) {
         prefs.edit().putString(KEY_PAGE_TEMPLATE, template.key).apply()
         _pageTemplate.value = template
+    }
+
+    private val _ideasPageTemplate = MutableStateFlow(
+        com.blife_os.bisto.core.PageTemplate.fromKey(
+            prefs.getString(KEY_IDEAS_PAGE_TEMPLATE, null)
+        )
+    )
+    val ideasPageTemplate: StateFlow<com.blife_os.bisto.core.PageTemplate> =
+        _ideasPageTemplate.asStateFlow()
+
+    fun setIdeasPageTemplate(template: com.blife_os.bisto.core.PageTemplate) {
+        prefs.edit().putString(KEY_IDEAS_PAGE_TEMPLATE, template.key).apply()
+        _ideasPageTemplate.value = template
     }
 
     // Shared Color Picker collections (spec §5.2G): recent and saved are
@@ -341,6 +536,31 @@ class Preferences(context: Context) {
             .putString(KEY_NOTES_THEMES, com.blife_os.bisto.core.NotesThemes.encodeSaved(themes))
             .apply()
         _notesThemes.value = themes
+    }
+
+    /**
+     * User categories for the global saved themes. Organisational only;
+     * backup carries them with every preference (exportAll is generic),
+     * and the settings reset never touches themes or their categories.
+     */
+    private val _themeCategories = MutableStateFlow(
+        com.blife_os.bisto.core.NotesThemes.decodeStoredCategories(
+            prefs.getString(KEY_THEME_CATEGORIES, null)
+        )
+    )
+    val themeCategories: StateFlow<List<String>> = _themeCategories.asStateFlow()
+
+    fun setThemeCategories(categories: List<String>) {
+        val clean = categories.fold(emptyList<String>()) { acc, name ->
+            com.blife_os.bisto.core.NotesThemes.withCategory(acc, name)
+        }
+        prefs.edit()
+            .putString(
+                KEY_THEME_CATEGORIES,
+                com.blife_os.bisto.core.NotesThemes.encodeCategories(clean)
+            )
+            .apply()
+        _themeCategories.value = clean
     }
 
     /** Todo's own defaults (spec §3), separate from page defaults. */
@@ -409,6 +629,15 @@ class Preferences(context: Context) {
             }
         }
         editor.apply()
+        // An old settings backup knows only the shared (now Notes) keys:
+        // fold them into Ideas too, as the split migration would have.
+        if (values.keys.none { it.startsWith("ideas_") } &&
+            values.isNotEmpty()
+        ) {
+            val fold = prefs.edit()
+            copySharedSectionToIdeas(fold, overwrite = true)
+            fold.apply()
+        }
         refreshAll()
     }
 
@@ -463,52 +692,436 @@ class Preferences(context: Context) {
         _historySettings.value = next
     }
 
-    private val _pageDefaults = MutableStateFlow(readPageDefaults())
-    val pageDefaults: StateFlow<com.blife_os.bisto.core.PageDefaults.Document> = _pageDefaults.asStateFlow()
+    /** Notes' section defaults (the original shared keys, now Notes-only). */
+    private val _pageDefaults = MutableStateFlow(readPageDefaults(ideas = false))
+    val pageDefaults: StateFlow<com.blife_os.bisto.core.PageDefaults.Document> =
+        _pageDefaults.asStateFlow()
 
-    fun updatePageDefaults(block: (com.blife_os.bisto.core.PageDefaults.Document) -> com.blife_os.bisto.core.PageDefaults.Document) {
+    /** Ideas' own section defaults; Notes changes never reach them. */
+    private val _ideasPageDefaults = MutableStateFlow(readPageDefaults(ideas = true))
+    val ideasPageDefaults: StateFlow<com.blife_os.bisto.core.PageDefaults.Document> =
+        _ideasPageDefaults.asStateFlow()
+
+    fun updatePageDefaults(
+        block: (com.blife_os.bisto.core.PageDefaults.Document) ->
+        com.blife_os.bisto.core.PageDefaults.Document
+    ) {
         val next = block(_pageDefaults.value)
-        prefs.edit()
-            .putString(KEY_PAGE_PAPER, next.look.paper)
-            .putString(KEY_PAGE_BACKGROUND, next.look.background.orEmpty())
-            .putString(KEY_PAGE_INK, next.look.ink)
-            .putFloat(KEY_PAGE_SIZE, next.look.fontSp)
-            .putString(KEY_PAGE_FONT, next.look.font)
-            .putString(KEY_PAGE_MARGIN_COLOR, next.look.marginColor.orEmpty())
-            .putString(KEY_PAGE_BG_IMAGE, next.look.backgroundImage.orEmpty())
-            .putString(KEY_PAGE_ALIGNMENT, next.look.alignment)
-            .putString(KEY_PAGE_NAV, next.nav.name)
-            .putString(KEY_PAGE_SEPARATOR, next.separator.name)
-            .apply()
+        writePageDefaults(ideas = false, next)
         _pageDefaults.value = next
     }
 
-    private fun readPageDefaults(): com.blife_os.bisto.core.PageDefaults.Document {
+    fun updateIdeasPageDefaults(
+        block: (com.blife_os.bisto.core.PageDefaults.Document) ->
+        com.blife_os.bisto.core.PageDefaults.Document
+    ) {
+        val next = block(_ideasPageDefaults.value)
+        writePageDefaults(ideas = true, next)
+        _ideasPageDefaults.value = next
+    }
+
+    private fun writePageDefaults(
+        ideas: Boolean,
+        next: com.blife_os.bisto.core.PageDefaults.Document
+    ) {
+        prefs.edit()
+            .putString(
+                if (ideas) KEY_IDEAS_PAGE_PAPER else KEY_PAGE_PAPER, next.look.paper
+            )
+            .putString(
+                if (ideas) KEY_IDEAS_PAGE_BACKGROUND else KEY_PAGE_BACKGROUND,
+                next.look.background.orEmpty()
+            )
+            .putString(if (ideas) KEY_IDEAS_PAGE_INK else KEY_PAGE_INK, next.look.ink)
+            .putFloat(if (ideas) KEY_IDEAS_PAGE_SIZE else KEY_PAGE_SIZE, next.look.fontSp)
+            .putString(if (ideas) KEY_IDEAS_PAGE_FONT else KEY_PAGE_FONT, next.look.font)
+            .putString(
+                if (ideas) KEY_IDEAS_PAGE_MARGIN_COLOR else KEY_PAGE_MARGIN_COLOR,
+                next.look.marginColor.orEmpty()
+            )
+            .putString(
+                if (ideas) KEY_IDEAS_PAGE_BG_IMAGE else KEY_PAGE_BG_IMAGE,
+                next.look.backgroundImage.orEmpty()
+            )
+            .putString(
+                if (ideas) KEY_IDEAS_PAGE_ALIGNMENT else KEY_PAGE_ALIGNMENT,
+                next.look.alignment
+            )
+            .putString(if (ideas) KEY_IDEAS_PAGE_NAV else KEY_PAGE_NAV, next.nav.name)
+            .putString(
+                if (ideas) KEY_IDEAS_PAGE_SEPARATOR else KEY_PAGE_SEPARATOR,
+                next.separator.name
+            )
+            .apply()
+    }
+
+    private fun readPageDefaults(
+        ideas: Boolean
+    ): com.blife_os.bisto.core.PageDefaults.Document {
         val look = com.blife_os.bisto.core.PageLook(
-            paper = prefs.getString(KEY_PAGE_PAPER, null) ?: com.blife_os.bisto.core.PaperStyle.RULED.key,
-            background = prefs.getString(KEY_PAGE_BACKGROUND, null)?.takeIf { it.isNotBlank() },
-            ink = prefs.getString(KEY_PAGE_INK, null) ?: "auto",
-            fontSp = prefs.getFloat(KEY_PAGE_SIZE, 16f).takeIf { it.isFinite() && it > 0f } ?: 16f,
-            font = prefs.getString(KEY_PAGE_FONT, null) ?: "sans",
-            marginColor = prefs.getString(KEY_PAGE_MARGIN_COLOR, null)
-                ?.let { com.blife_os.bisto.core.BlifeColor.normalize(it) },
-            backgroundImage = prefs.getString(KEY_PAGE_BG_IMAGE, null)
-                ?.takeIf { it.isNotBlank() },
-            alignment = prefs.getString(KEY_PAGE_ALIGNMENT, null)
-                ?.takeIf { a -> com.blife_os.bisto.core.BlockAlign.entries.any { it.name == a } }
-                ?: com.blife_os.bisto.core.BlockAlign.START.name
+            paper = prefs.getString(
+                if (ideas) KEY_IDEAS_PAGE_PAPER else KEY_PAGE_PAPER, null
+            ) ?: com.blife_os.bisto.core.PaperStyle.RULED.key,
+            background = prefs.getString(
+                if (ideas) KEY_IDEAS_PAGE_BACKGROUND else KEY_PAGE_BACKGROUND, null
+            )?.takeIf { it.isNotBlank() },
+            ink = prefs.getString(
+                if (ideas) KEY_IDEAS_PAGE_INK else KEY_PAGE_INK, null
+            ) ?: "auto",
+            fontSp = prefs.getFloat(
+                if (ideas) KEY_IDEAS_PAGE_SIZE else KEY_PAGE_SIZE, 16f
+            ).takeIf { it.isFinite() && it > 0f } ?: 16f,
+            font = prefs.getString(
+                if (ideas) KEY_IDEAS_PAGE_FONT else KEY_PAGE_FONT, null
+            ) ?: "sans",
+            marginColor = prefs.getString(
+                if (ideas) KEY_IDEAS_PAGE_MARGIN_COLOR else KEY_PAGE_MARGIN_COLOR, null
+            )?.let { com.blife_os.bisto.core.BlifeColor.normalize(it) },
+            backgroundImage = prefs.getString(
+                if (ideas) KEY_IDEAS_PAGE_BG_IMAGE else KEY_PAGE_BG_IMAGE, null
+            )?.takeIf { it.isNotBlank() },
+            alignment = prefs.getString(
+                if (ideas) KEY_IDEAS_PAGE_ALIGNMENT else KEY_PAGE_ALIGNMENT, null
+            )?.takeIf { a ->
+                com.blife_os.bisto.core.BlockAlign.entries.any { it.name == a }
+            } ?: com.blife_os.bisto.core.BlockAlign.START.name
         )
         val nav = runCatching {
             com.blife_os.bisto.core.PageNav.valueOf(
-                prefs.getString(KEY_PAGE_NAV, com.blife_os.bisto.core.PageNav.HORIZONTAL.name)!!
+                prefs.getString(
+                    if (ideas) KEY_IDEAS_PAGE_NAV else KEY_PAGE_NAV,
+                    com.blife_os.bisto.core.PageNav.HORIZONTAL.name
+                )!!
             )
         }.getOrDefault(com.blife_os.bisto.core.PageNav.HORIZONTAL)
         val separator = runCatching {
             com.blife_os.bisto.core.PageSeparator.valueOf(
-                prefs.getString(KEY_PAGE_SEPARATOR, com.blife_os.bisto.core.PageSeparator.VERTICAL.name)!!
+                prefs.getString(
+                    if (ideas) KEY_IDEAS_PAGE_SEPARATOR else KEY_PAGE_SEPARATOR,
+                    com.blife_os.bisto.core.PageSeparator.VERTICAL.name
+                )!!
             )
         }.getOrDefault(com.blife_os.bisto.core.PageSeparator.VERTICAL)
-        return com.blife_os.bisto.core.PageDefaults.Document(look = look, nav = nav, separator = separator)
+        return com.blife_os.bisto.core.PageDefaults.Document(
+            look = look, nav = nav, separator = separator
+        )
+    }
+
+    // ---------- section accessors ----------
+    //
+    // The editor is parameterised by section; these pick that section's
+    // own store so Notes and Ideas settings can never be merged by a
+    // caller forgetting which one it is.
+
+    fun pageDefaultsFor(
+        section: com.blife_os.bisto.core.DocumentSection
+    ): StateFlow<com.blife_os.bisto.core.PageDefaults.Document> =
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            ideasPageDefaults
+        } else {
+            pageDefaults
+        }
+
+    fun updatePageDefaultsFor(
+        section: com.blife_os.bisto.core.DocumentSection,
+        block: (com.blife_os.bisto.core.PageDefaults.Document) ->
+        com.blife_os.bisto.core.PageDefaults.Document
+    ) {
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            updateIdeasPageDefaults(block)
+        } else {
+            updatePageDefaults(block)
+        }
+    }
+
+    fun externalColorFor(
+        section: com.blife_os.bisto.core.DocumentSection
+    ): StateFlow<String?> =
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            ideasExternalColor
+        } else {
+            notesExternalColor
+        }
+
+    fun setExternalColorFor(
+        section: com.blife_os.bisto.core.DocumentSection, hex: String?
+    ) {
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            setIdeasExternalColor(hex)
+        } else {
+            setNotesExternalColor(hex)
+        }
+    }
+
+    fun externalImageFor(
+        section: com.blife_os.bisto.core.DocumentSection
+    ): StateFlow<String?> =
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            ideasExternalImage
+        } else {
+            notesExternalImage
+        }
+
+    fun setExternalImageFor(
+        section: com.blife_os.bisto.core.DocumentSection, path: String?
+    ) {
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            setIdeasExternalImage(path)
+        } else {
+            setNotesExternalImage(path)
+        }
+    }
+
+    fun topToolbarColorFor(
+        section: com.blife_os.bisto.core.DocumentSection
+    ): StateFlow<String?> =
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            ideasTopToolbarColor
+        } else {
+            topToolbarColor
+        }
+
+    fun setTopToolbarColorFor(
+        section: com.blife_os.bisto.core.DocumentSection, hex: String?
+    ) {
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            setIdeasTopToolbarColor(hex)
+        } else {
+            setTopToolbarColor(hex)
+        }
+    }
+
+    fun toolbarColorFor(
+        section: com.blife_os.bisto.core.DocumentSection
+    ): StateFlow<String?> =
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            ideasToolbarColor
+        } else {
+            toolbarColor
+        }
+
+    fun setToolbarColorFor(
+        section: com.blife_os.bisto.core.DocumentSection, hex: String?
+    ) {
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            setIdeasToolbarColor(hex)
+        } else {
+            setToolbarColor(hex)
+        }
+    }
+
+    fun lineSpacingFor(
+        section: com.blife_os.bisto.core.DocumentSection
+    ): StateFlow<Float> =
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            ideasLineSpacing
+        } else {
+            lineSpacing
+        }
+
+    fun setLineSpacingFor(
+        section: com.blife_os.bisto.core.DocumentSection, spacing: Float
+    ) {
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            setIdeasLineSpacing(spacing)
+        } else {
+            setLineSpacing(spacing)
+        }
+    }
+
+    fun pageMarginDpFor(
+        section: com.blife_os.bisto.core.DocumentSection
+    ): StateFlow<Int> =
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            ideasPageMarginDp
+        } else {
+            pageMarginDp
+        }
+
+    fun setPageMarginDpFor(
+        section: com.blife_os.bisto.core.DocumentSection, dp: Int
+    ) {
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            setIdeasPageMarginDp(dp)
+        } else {
+            setPageMarginDp(dp)
+        }
+    }
+
+    fun toolbarCompactFor(
+        section: com.blife_os.bisto.core.DocumentSection
+    ): StateFlow<Boolean> =
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            ideasToolbarCompact
+        } else {
+            toolbarCompact
+        }
+
+    fun setToolbarCompactFor(
+        section: com.blife_os.bisto.core.DocumentSection, compact: Boolean
+    ) {
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            setIdeasToolbarCompact(compact)
+        } else {
+            setToolbarCompact(compact)
+        }
+    }
+
+    fun toolbarIconSizeFor(
+        section: com.blife_os.bisto.core.DocumentSection
+    ): StateFlow<com.blife_os.bisto.core.ToolbarIconSize> =
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            ideasToolbarIconSize
+        } else {
+            toolbarIconSize
+        }
+
+    fun setToolbarIconSizeFor(
+        section: com.blife_os.bisto.core.DocumentSection,
+        size: com.blife_os.bisto.core.ToolbarIconSize
+    ) {
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            setIdeasToolbarIconSize(size)
+        } else {
+            setToolbarIconSize(size)
+        }
+    }
+
+    fun pageMovingModeFor(
+        section: com.blife_os.bisto.core.DocumentSection
+    ): StateFlow<com.blife_os.bisto.core.PageMovingMode> =
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            ideasPageMovingMode
+        } else {
+            pageMovingMode
+        }
+
+    fun setPageMovingModeFor(
+        section: com.blife_os.bisto.core.DocumentSection,
+        mode: com.blife_os.bisto.core.PageMovingMode
+    ) {
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            setIdeasPageMovingMode(mode)
+        } else {
+            setPageMovingMode(mode)
+        }
+    }
+
+    fun transitionStyleFor(
+        section: com.blife_os.bisto.core.DocumentSection
+    ): StateFlow<com.blife_os.bisto.core.TransitionStyle> =
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            ideasTransitionStyle
+        } else {
+            transitionStyle
+        }
+
+    fun setTransitionStyleFor(
+        section: com.blife_os.bisto.core.DocumentSection,
+        style: com.blife_os.bisto.core.TransitionStyle
+    ) {
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            setIdeasTransitionStyle(style)
+        } else {
+            setTransitionStyle(style)
+        }
+    }
+
+    fun transitionSpeedFor(
+        section: com.blife_os.bisto.core.DocumentSection
+    ): StateFlow<com.blife_os.bisto.core.TransitionSpeed> =
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            ideasTransitionSpeed
+        } else {
+            transitionSpeed
+        }
+
+    fun setTransitionSpeedFor(
+        section: com.blife_os.bisto.core.DocumentSection,
+        speed: com.blife_os.bisto.core.TransitionSpeed
+    ) {
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            setIdeasTransitionSpeed(speed)
+        } else {
+            setTransitionSpeed(speed)
+        }
+    }
+
+    fun pageAnimationsFor(
+        section: com.blife_os.bisto.core.DocumentSection
+    ): StateFlow<Boolean> =
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            ideasPageAnimations
+        } else {
+            pageAnimations
+        }
+
+    fun setPageAnimationsFor(
+        section: com.blife_os.bisto.core.DocumentSection, enabled: Boolean
+    ) {
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            setIdeasPageAnimations(enabled)
+        } else {
+            setPageAnimations(enabled)
+        }
+    }
+
+    fun confirmDeleteFor(
+        section: com.blife_os.bisto.core.DocumentSection
+    ): StateFlow<Boolean> =
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            ideasConfirmDelete
+        } else {
+            confirmDelete
+        }
+
+    fun setConfirmDeleteFor(
+        section: com.blife_os.bisto.core.DocumentSection, enabled: Boolean
+    ) {
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            setIdeasConfirmDelete(enabled)
+        } else {
+            setConfirmDelete(enabled)
+        }
+    }
+
+    fun pageTemplateFor(
+        section: com.blife_os.bisto.core.DocumentSection
+    ): StateFlow<com.blife_os.bisto.core.PageTemplate> =
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            ideasPageTemplate
+        } else {
+            pageTemplate
+        }
+
+    fun setPageTemplateFor(
+        section: com.blife_os.bisto.core.DocumentSection,
+        template: com.blife_os.bisto.core.PageTemplate
+    ) {
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            setIdeasPageTemplate(template)
+        } else {
+            setPageTemplate(template)
+        }
+    }
+
+    fun pageSwipeEnabledFor(
+        section: com.blife_os.bisto.core.DocumentSection
+    ): StateFlow<Boolean> =
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            ideasPageSwipeEnabled
+        } else {
+            pageSwipeEnabled
+        }
+
+    fun setPageSwipeEnabledFor(
+        section: com.blife_os.bisto.core.DocumentSection, enabled: Boolean
+    ) {
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            setIdeasPageSwipeEnabled(enabled)
+        } else {
+            setPageSwipeEnabled(enabled)
+        }
     }
 
     private val _notesPage = MutableStateFlow(readPage(KEY_NOTES_PAGE, PageStyle()))
@@ -664,6 +1277,41 @@ class Preferences(context: Context) {
     private fun hasLegacyPage(key: String): Boolean =
         listOf("ink", "size", "paper", "lettering").any { prefs.contains("${key}_$it") }
 
+    /**
+     * One-time split of the formerly shared section appearance/settings
+     * into separate Notes and Ideas stores. Notes keeps the original
+     * keys; every stored shared value is copied to the Ideas key (only
+     * where Ideas has none of its own), so both sections start from
+     * exactly what the user had and nothing is lost. From then on the
+     * two stores diverge independently. Restoring an old backup (which
+     * has only the shared keys and no migrated flag) runs this again on
+     * import, folding the shared values into both sections.
+     */
+    private fun migrateSharedSectionSettings() {
+        if (prefs.getBoolean(KEY_SECTION_SPLIT_MIGRATED, false)) return
+        val editor = prefs.edit().putBoolean(KEY_SECTION_SPLIT_MIGRATED, true)
+        copySharedSectionToIdeas(editor, overwrite = false)
+        editor.apply()
+    }
+
+    private fun copySharedSectionToIdeas(
+        editor: SharedPreferences.Editor,
+        overwrite: Boolean
+    ) {
+        SHARED_TO_IDEAS_KEYS.forEach { (shared, ideas) ->
+            if (!prefs.contains(shared)) return@forEach
+            if (!overwrite && prefs.contains(ideas)) return@forEach
+            when (val value = prefs.all[shared]) {
+                is String -> editor.putString(ideas, value)
+                is Boolean -> editor.putBoolean(ideas, value)
+                is Int -> editor.putInt(ideas, value)
+                is Long -> editor.putLong(ideas, value)
+                is Float -> editor.putFloat(ideas, value)
+                else -> Unit
+            }
+        }
+    }
+
     // ---------- whole-store snapshot, for backup ----------
 
     /**
@@ -703,6 +1351,7 @@ class Preferences(context: Context) {
         }
         check(editor.commit()) { "restoring preferences failed" }
         migrateLegacyPageStyle()
+        migrateSharedSectionSettings()
         refreshAll()
     }
 
@@ -745,7 +1394,8 @@ class Preferences(context: Context) {
         _ideasView.value = runCatching {
             IdeasView.valueOf(prefs.getString(KEY_IDEAS_VIEW, IdeasView.LIST.name)!!)
         }.getOrDefault(IdeasView.LIST)
-        _pageDefaults.value = readPageDefaults()
+        _pageDefaults.value = readPageDefaults(ideas = false)
+        _ideasPageDefaults.value = readPageDefaults(ideas = true)
         _historySettings.value = readHistorySettings()
         _notesPage.value = readPage(KEY_NOTES_PAGE, PageStyle())
         _ideasPage.value = readPage(KEY_IDEAS_PAGE, PageStyle())
@@ -780,6 +1430,66 @@ class Preferences(context: Context) {
             com.blife_os.bisto.core.TodoDefaultsCodec.decode(prefs.getString(KEY_TODO_DEFAULTS, null))
         _todoLists.value =
             com.blife_os.bisto.core.TodoDefaultsCodec.decodeLists(prefs.getString(KEY_TODO_LISTS, null))
+        _themeCategories.value =
+            com.blife_os.bisto.core.NotesThemes.decodeStoredCategories(
+                prefs.getString(KEY_THEME_CATEGORIES, null)
+            )
+        _ideasPageSwipeEnabled.value = prefs.getBoolean(KEY_IDEAS_PAGE_SWIPE, true)
+        _ideasPageMarginDp.value =
+            com.blife_os.bisto.core.NotesSettings.clampMarginDp(
+                prefs.getInt(
+                    KEY_IDEAS_PAGE_MARGIN,
+                    com.blife_os.bisto.core.NotesSettings.DEFAULT_MARGIN_DP
+                )
+            )
+        _ideasLineSpacing.value =
+            com.blife_os.bisto.core.NotesSettings.clampLineSpacing(
+                prefs.getFloat(
+                    KEY_IDEAS_LINE_SPACING,
+                    com.blife_os.bisto.core.NotesSettings.DEFAULT_LINE_SPACING
+                )
+            )
+        _ideasToolbarCompact.value =
+            prefs.getBoolean(KEY_IDEAS_TOOLBAR_COMPACT, false)
+        _ideasPageAnimations.value =
+            prefs.getBoolean(KEY_IDEAS_PAGE_ANIMATIONS, true)
+        _ideasPageMovingMode.value =
+            com.blife_os.bisto.core.PageMovingMode.fromKey(
+                prefs.getString(KEY_IDEAS_PAGE_MOVING, null)
+            )
+        _ideasTransitionStyle.value =
+            com.blife_os.bisto.core.TransitionStyle.fromKey(
+                prefs.getString(KEY_IDEAS_TRANSITION_STYLE, null)
+            )
+        _ideasTransitionSpeed.value =
+            com.blife_os.bisto.core.TransitionSpeed.fromKey(
+                prefs.getString(KEY_IDEAS_TRANSITION_SPEED, null)
+            )
+        _ideasExternalColor.value =
+            com.blife_os.bisto.core.BlifeColor.normalize(
+                prefs.getString(KEY_IDEAS_EXTERNAL_COLOR, null)
+            )
+        _ideasExternalImage.value =
+            prefs.getString(KEY_IDEAS_EXTERNAL_IMAGE, null)
+                ?.takeIf { it.isNotBlank() }
+        _ideasTopToolbarColor.value =
+            com.blife_os.bisto.core.BlifeColor.normalize(
+                prefs.getString(KEY_IDEAS_TOP_TOOLBAR_COLOR, null)
+            )
+        _ideasToolbarColor.value =
+            com.blife_os.bisto.core.BlifeColor.normalize(
+                prefs.getString(KEY_IDEAS_TOOLBAR_COLOR, null)
+            )
+        _ideasToolbarIconSize.value =
+            com.blife_os.bisto.core.ToolbarIconSize.fromKey(
+                prefs.getString(KEY_IDEAS_TOOLBAR_ICON_SIZE, null)
+            )
+        _ideasConfirmDelete.value =
+            prefs.getBoolean(KEY_IDEAS_CONFIRM_DELETE, true)
+        _ideasPageTemplate.value =
+            com.blife_os.bisto.core.PageTemplate.fromKey(
+                prefs.getString(KEY_IDEAS_PAGE_TEMPLATE, null)
+            )
     }
 
     fun setPetCorner(corner: PetCorner) {
@@ -935,7 +1645,48 @@ class Preferences(context: Context) {
             "notes_page_animations", "notes_page_moving", "notes_transition_style",
             "notes_transition_speed", "notes_external_color", "notes_external_image",
             "notes_toolbar_color", "notes_top_toolbar_color", "notes_toolbar_icon_size", "notes_confirm_delete",
-            "notes_page_template", "notes_bar", "ideas_bar", "todo_defaults"
+            "notes_page_template", "notes_bar", "ideas_bar", "todo_defaults",
+            "ideas_page_default_paper", "ideas_page_default_background",
+            "ideas_page_default_ink", "ideas_page_default_size",
+            "ideas_page_default_font", "ideas_page_default_margin_color",
+            "ideas_page_default_bg_image", "ideas_page_default_alignment",
+            "ideas_page_nav", "ideas_page_separator", "ideas_page_swipe_enabled",
+            "ideas_page_margin_dp", "ideas_line_spacing",
+            "ideas_toolbar_compact", "ideas_page_animations",
+            "ideas_page_moving", "ideas_transition_style",
+            "ideas_transition_speed", "ideas_external_color",
+            "ideas_external_image", "ideas_toolbar_color",
+            "ideas_top_toolbar_color", "ideas_toolbar_icon_size",
+            "ideas_confirm_delete", "ideas_page_template"
+        )
+
+        /** Formerly shared key -> its Ideas counterpart, for the split. */
+        val SHARED_TO_IDEAS_KEYS: List<Pair<String, String>> = listOf(
+            "page_default_paper" to "ideas_page_default_paper",
+            "page_default_background" to "ideas_page_default_background",
+            "page_default_ink" to "ideas_page_default_ink",
+            "page_default_size" to "ideas_page_default_size",
+            "page_default_font" to "ideas_page_default_font",
+            "page_default_margin_color" to "ideas_page_default_margin_color",
+            "page_default_bg_image" to "ideas_page_default_bg_image",
+            "page_default_alignment" to "ideas_page_default_alignment",
+            "page_nav" to "ideas_page_nav",
+            "page_separator" to "ideas_page_separator",
+            "page_swipe_enabled" to "ideas_page_swipe_enabled",
+            "notes_page_margin_dp" to "ideas_page_margin_dp",
+            "notes_line_spacing" to "ideas_line_spacing",
+            "notes_toolbar_compact" to "ideas_toolbar_compact",
+            "notes_page_animations" to "ideas_page_animations",
+            "notes_page_moving" to "ideas_page_moving",
+            "notes_transition_style" to "ideas_transition_style",
+            "notes_transition_speed" to "ideas_transition_speed",
+            "notes_external_color" to "ideas_external_color",
+            "notes_external_image" to "ideas_external_image",
+            "notes_toolbar_color" to "ideas_toolbar_color",
+            "notes_top_toolbar_color" to "ideas_top_toolbar_color",
+            "notes_toolbar_icon_size" to "ideas_toolbar_icon_size",
+            "notes_confirm_delete" to "ideas_confirm_delete",
+            "notes_page_template" to "ideas_page_template"
         )
         const val KEY_ONE_THING_ID = "one_thing_task_id"
         const val KEY_ONE_THING_DAY = "one_thing_day"
@@ -1008,5 +1759,33 @@ class Preferences(context: Context) {
     private const val KEY_TODO_LISTS = "todo_list_configs"
     private const val KEY_SHEET_THEMES = "sheet_themes"
     private const val KEY_SHEET_THEME = "sheet_theme_default"
+    private const val KEY_THEME_CATEGORIES = "notes_theme_categories"
+    private const val KEY_SECTION_SPLIT_MIGRATED = "section_split_migrated_v1"
+    private const val KEY_IDEAS_PAGE_PAPER = "ideas_page_default_paper"
+    private const val KEY_IDEAS_PAGE_BACKGROUND = "ideas_page_default_background"
+    private const val KEY_IDEAS_PAGE_INK = "ideas_page_default_ink"
+    private const val KEY_IDEAS_PAGE_SIZE = "ideas_page_default_size"
+    private const val KEY_IDEAS_PAGE_FONT = "ideas_page_default_font"
+    private const val KEY_IDEAS_PAGE_MARGIN_COLOR =
+        "ideas_page_default_margin_color"
+    private const val KEY_IDEAS_PAGE_BG_IMAGE = "ideas_page_default_bg_image"
+    private const val KEY_IDEAS_PAGE_ALIGNMENT = "ideas_page_default_alignment"
+    private const val KEY_IDEAS_PAGE_NAV = "ideas_page_nav"
+    private const val KEY_IDEAS_PAGE_SEPARATOR = "ideas_page_separator"
+    private const val KEY_IDEAS_PAGE_SWIPE = "ideas_page_swipe_enabled"
+    private const val KEY_IDEAS_PAGE_MARGIN = "ideas_page_margin_dp"
+    private const val KEY_IDEAS_LINE_SPACING = "ideas_line_spacing"
+    private const val KEY_IDEAS_TOOLBAR_COMPACT = "ideas_toolbar_compact"
+    private const val KEY_IDEAS_PAGE_ANIMATIONS = "ideas_page_animations"
+    private const val KEY_IDEAS_PAGE_MOVING = "ideas_page_moving"
+    private const val KEY_IDEAS_TRANSITION_STYLE = "ideas_transition_style"
+    private const val KEY_IDEAS_TRANSITION_SPEED = "ideas_transition_speed"
+    private const val KEY_IDEAS_EXTERNAL_COLOR = "ideas_external_color"
+    private const val KEY_IDEAS_EXTERNAL_IMAGE = "ideas_external_image"
+    private const val KEY_IDEAS_TOOLBAR_COLOR = "ideas_toolbar_color"
+    private const val KEY_IDEAS_TOP_TOOLBAR_COLOR = "ideas_top_toolbar_color"
+    private const val KEY_IDEAS_TOOLBAR_ICON_SIZE = "ideas_toolbar_icon_size"
+    private const val KEY_IDEAS_CONFIRM_DELETE = "ideas_confirm_delete"
+    private const val KEY_IDEAS_PAGE_TEMPLATE = "ideas_page_template"
     }
 }

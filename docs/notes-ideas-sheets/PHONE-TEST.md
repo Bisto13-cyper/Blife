@@ -396,3 +396,37 @@ more than a description.
       on the main tab Back shows Stay/Exit — Stay (or Back on the
       dialog) keeps the app open, Exit closes. Edge swipe behaves
       the same. Keyboard-open Back only hides the keyboard.
+
+## 11. Settings structure and editor corrections (0.53.0)
+
+Backup first, install over 0.52.0 (no schema change).
+
+- [ ] Notes tab gear opens "Notes settings", Ideas tab gear opens
+      "Ideas settings" — separate stores: change page/margin/top/
+      bottom/external colours in Ideas, confirm Notes unchanged
+      (and vice versa). Existing values carried into both.
+- [ ] Ideas general settings contain default To-do settings + Done;
+      Notes general contains neither; To-do settings still open
+      from inside a to-do list; page settings contain no To-do/Done.
+- [ ] Appearance group contains Margin Colour and Top Toolbar
+      Colour; top colour changes only the top bar, bottom only the
+      bottom bar, margin/page independent.
+- [ ] Editing a page appearance setting opens the centred scope
+      popup (This page only / All pages in this document / New
+      pages); Cancel applies nothing; each scope affects exactly
+      its target.
+- [ ] Saved Themes popup (centred): filter by category, create/
+      rename/delete category, move theme, save/apply/rename/
+      duplicate/delete/export/import; apply asks scope; themes
+      visible from both Notes and Ideas.
+- [ ] Search finds settings by text; Filter (funnel) narrows by
+      criteria — distinct controls in section and page settings.
+- [ ] Table colour opens a floated list anchored to the control;
+      preset applies to that target only; Custom colour opens the
+      shared picker.
+- [ ] Toggle heading aligns with the sibling above it; content one
+      level deeper; nested deeper again. Enter inside content adds
+      a line inside; Enter again on the empty line exits outside.
+- [ ] Divider inside a multi-line block is one continuous rule;
+      selecting it and Backspace/Delete removes the whole divider
+      in one action, surrounding text preserved, no blank line.

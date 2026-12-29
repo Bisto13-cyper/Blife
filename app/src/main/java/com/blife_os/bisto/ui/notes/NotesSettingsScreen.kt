@@ -38,16 +38,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -94,6 +89,7 @@ import com.blife_os.bisto.core.PageField
 import com.blife_os.bisto.core.PageLook
 import com.blife_os.bisto.core.PageMovingMode
 import com.blife_os.bisto.core.PageNav
+import com.blife_os.bisto.core.PageSettingScope
 import com.blife_os.bisto.core.PageOverrides
 import com.blife_os.bisto.core.PageSeparator
 import com.blife_os.bisto.core.PageTemplate
@@ -110,6 +106,8 @@ import com.blife_os.bisto.ui.components.SettingsLabelledContent
 import com.blife_os.bisto.ui.components.SettingsNavRow
 import com.blife_os.bisto.ui.components.SettingsNote
 import com.blife_os.bisto.ui.components.SettingsRow
+import com.blife_os.bisto.ui.components.SettingsScopeDialog
+import com.blife_os.bisto.ui.components.SettingsSearchFilterBarOptions
 import com.blife_os.bisto.ui.components.SettingsSection
 import com.blife_os.bisto.ui.components.SettingsSwitchRow
 import com.blife_os.bisto.ui.components.UriImage
@@ -154,6 +152,11 @@ class NotesSettingsExtras(
     val onPageTemplate: (PageTemplate) -> Unit,
     val notesThemes: List<NotesTheme>,
     val onNotesThemes: (List<NotesTheme>) -> Unit,
+    val themeCategories: List<String>,
+    val onThemeCategories: (List<String>) -> Unit,
+    /** "All pages in this document" scope: one field to every page. */
+    val onApplyToDocument: (PageField, String?) -> Unit,
+    val onPickDocumentImage: () -> Unit,
     val savedLooks: List<Look>,
     val currentLook: Look,
     val onApplyLookToApp: (Look) -> Unit,
@@ -171,18 +174,79 @@ class NotesSettingsExtras(
     val storageCounts: suspend () -> Pair<Int, Long>,
 )
 
-private enum class SettingsCategory(val titleRes: Int, val bodyRes: Int) {
-    APPEARANCE(R.string.settings_cat_appearance, R.string.notes_scope_page),
-    LOOK(R.string.settings_cat_look, R.string.notes_scope_document),
-    LAYOUT(R.string.notes_cat_layout, R.string.notes_scope_wide),
-    TOOLBAR(R.string.notes_cat_toolbar, R.string.notes_scope_wide),
-    GENERAL(R.string.notes_cat_general, R.string.notes_scope_wide),
-    IMPORT_EXPORT(R.string.notes_cat_import_export, R.string.notes_scope_document),
-    STORAGE(R.string.notes_cat_storage, R.string.notes_scope_wide)
-}
+/** Which level a settings category belongs to, for the Filter criteria. */
+private enum class CategoryScope { PAGE, DOCUMENT, SECTION }
 
-/** Which layer an Appearance edit writes to. The three never mix. */
-private enum class AppearanceScope { PAGE, NEW_PAGES, DOCUMENT }
+/** Filter criteria for page settings: by scope, or changed this session. */
+private enum class PageSettingsFilter { ALL, PAGE, DOCUMENT, SECTION, CHANGED }
+
+private enum class SettingsCategory(
+    val titleRes: Int,
+    val bodyRes: Int,
+    val scope: CategoryScope,
+    /** Setting titles inside, so Search finds settings, not only groups. */
+    val settingTitleRes: List<Int>
+) {
+    APPEARANCE(
+        R.string.settings_cat_appearance, R.string.notes_scope_page,
+        CategoryScope.PAGE,
+        listOf(
+            R.string.settings_text_color, R.string.settings_page_color,
+            R.string.settings_page_bg_image, R.string.settings_margin_color,
+            R.string.settings_top_toolbar_color,
+            R.string.settings_bottom_toolbar_color,
+            R.string.settings_font_style, R.string.page_paper,
+            R.string.settings_text_size, R.string.settings_text_alignment,
+            R.string.notes_line_spacing, R.string.settings_themes
+        )
+    ),
+    LOOK(
+        R.string.settings_cat_look, R.string.notes_scope_document,
+        CategoryScope.DOCUMENT,
+        listOf(
+            R.string.settings_external_color, R.string.settings_external_image
+        )
+    ),
+    LAYOUT(
+        R.string.notes_cat_layout, R.string.notes_scope_wide,
+        CategoryScope.SECTION,
+        listOf(
+            R.string.settings_page_moving, R.string.settings_page_direction,
+            R.string.notes_page_margin, R.string.page_separator,
+            R.string.notes_animations, R.string.settings_transition,
+            R.string.settings_transition_speed
+        )
+    ),
+    TOOLBAR(
+        R.string.notes_cat_toolbar, R.string.notes_scope_wide,
+        CategoryScope.SECTION,
+        listOf(
+            R.string.settings_toolbar_icon_size, R.string.notes_toolbar_density,
+            R.string.settings_toolbar_tools, R.string.notes_palette_title
+        )
+    ),
+    GENERAL(
+        R.string.notes_cat_general, R.string.notes_scope_wide,
+        CategoryScope.SECTION,
+        listOf(
+            R.string.settings_default_template, R.string.settings_confirm_delete,
+            R.string.history_enabled, R.string.settings_reset_notes
+        )
+    ),
+    IMPORT_EXPORT(
+        R.string.notes_cat_import_export, R.string.notes_scope_document,
+        CategoryScope.DOCUMENT,
+        listOf(
+            R.string.settings_settings_backup, R.string.settings_settings_restore,
+            R.string.settings_theme_export, R.string.settings_theme_import
+        )
+    ),
+    STORAGE(
+        R.string.notes_cat_storage, R.string.notes_scope_wide,
+        CategoryScope.SECTION,
+        listOf(R.string.notes_cat_storage)
+    )
+}
 
 /**
  * The gear's settings, as a hierarchy (spec §1–§2, vocabulary §1):
@@ -247,6 +311,7 @@ fun NotesSettingsScreen(
 ) {
     var category by remember { mutableStateOf<SettingsCategory?>(null) }
     var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf(PageSettingsFilter.ALL) }
     var confirmingDiscard by remember { mutableStateOf(false) }
 
     // The session snapshot: everything Cancel must restore, captured once
@@ -380,7 +445,7 @@ fun NotesSettingsScreen(
             }
             Text(
                 text = category?.let { stringResource(it.titleRes) }
-                    ?: stringResource(R.string.notes_settings_title),
+                    ?: stringResource(R.string.page_settings_title),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
@@ -405,6 +470,9 @@ fun NotesSettingsScreen(
             SettingsOverview(
                 query = query,
                 onQueryChange = { query = it },
+                filter = filter,
+                onFilterChange = { filter = it },
+                sessionChanged = dirty,
                 onOpen = { category = it }
             )
         } else {
@@ -544,11 +612,18 @@ private data class SessionBundle(
     val pageTemplate: PageTemplate
 )
 
-/** Overview: categories only, with search filtering the category list. */
+/**
+ * Overview: categories, with Search over category and setting titles at
+ * this level, and Filter by scope (this page / document / section-wide)
+ * or changed-in-this-session — distinct from Search, as everywhere.
+ */
 @Composable
 private fun SettingsOverview(
     query: String,
     onQueryChange: (String) -> Unit,
+    filter: PageSettingsFilter,
+    onFilterChange: (PageSettingsFilter) -> Unit,
+    sessionChanged: Boolean,
     onOpen: (SettingsCategory) -> Unit
 ) {
     val categories = SettingsCategory.entries
@@ -559,38 +634,44 @@ private fun SettingsOverview(
             .padding(horizontal = 18.dp)
             .padding(bottom = 32.dp)
     ) {
-        SettingsNote(stringResource(R.string.notes_settings_shared_note))
+        SettingsNote(stringResource(R.string.settings_page_settings_explanation))
         Spacer(Modifier.size(10.dp))
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            label = { Text(stringResource(R.string.settings_search_hint)) },
-            leadingIcon = {
-                Icon(
-                    Icons.Filled.Search,
-                    contentDescription = stringResource(R.string.settings_search_hint)
-                )
-            },
-            trailingIcon = if (query.isNotEmpty()) {
-                {
-                    IconButton(onClick = { onQueryChange("") }) {
-                        Icon(
-                            Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.a11y_close)
-                        )
-                    }
-                }
-            } else {
-                null
-            },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+        SettingsSearchFilterBarOptions(
+            query = query,
+            onQueryChange = onQueryChange,
+            filter = filter,
+            onFilterChange = onFilterChange,
+            options = listOf(
+                PageSettingsFilter.ALL to R.string.settings_filter_all,
+                PageSettingsFilter.PAGE to R.string.settings_filter_scope_page,
+                PageSettingsFilter.DOCUMENT to
+                    R.string.settings_filter_scope_document,
+                PageSettingsFilter.SECTION to
+                    R.string.settings_filter_scope_section,
+                PageSettingsFilter.CHANGED to R.string.settings_filter_changed
+            ),
+            allValue = PageSettingsFilter.ALL
         )
         Spacer(Modifier.size(14.dp))
         val shown = categories.filter { entry ->
-            query.isBlank() ||
+            val scopeMatches = when (filter) {
+                PageSettingsFilter.ALL -> true
+                PageSettingsFilter.PAGE -> entry.scope == CategoryScope.PAGE
+                PageSettingsFilter.DOCUMENT ->
+                    entry.scope == CategoryScope.DOCUMENT
+                PageSettingsFilter.SECTION ->
+                    entry.scope == CategoryScope.SECTION
+                // Changed is judged for the session as a whole here; the
+                // Appearance rows label each setting's own state.
+                PageSettingsFilter.CHANGED -> sessionChanged
+            }
+            val searchMatches = query.isBlank() ||
                 stringResource(entry.titleRes).contains(query, ignoreCase = true) ||
-                stringResource(entry.bodyRes).contains(query, ignoreCase = true)
+                stringResource(entry.bodyRes).contains(query, ignoreCase = true) ||
+                entry.settingTitleRes.any {
+                    stringResource(it).contains(query, ignoreCase = true)
+                }
+            scopeMatches && searchMatches
         }
         if (shown.isEmpty()) {
             SettingsNote(stringResource(R.string.settings_search_no_results))
@@ -610,12 +691,15 @@ private fun SettingsOverview(
 }
 
 /**
- * Appearance (spec §2.1): one set of rows, three labelled scopes. The
- * segmented control chooses which layer the rows write to — this page's
- * overrides, the new-page defaults, or the document's ink/size — and the
- * layers are never silently merged. Live preview card on top.
+ * Appearance: one set of rows showing this page's resolved look. Editing
+ * any page-changing setting opens the small centred scope popup —
+ * This page only / All pages in this document / New pages — and nothing
+ * is written until Apply; Cancel applies nothing, and only the edited
+ * setting is affected. The layers are never silently merged. Top and
+ * Bottom Toolbar Colours live here in Appearance (beside Margin Colour),
+ * each colouring its actual bar; they are section settings, as is line
+ * spacing, and are labelled as such.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AppearanceCategory(
     overrides: PageOverrides,
@@ -633,70 +717,37 @@ private fun AppearanceCategory(
     extras: NotesSettingsExtras,
     onMessage: (String) -> Unit
 ) {
-    var scope by remember { mutableStateOf(AppearanceScope.PAGE) }
     val resolved = PageDefaults.resolvePageLook(
         defaults.look,
         PageOverrides.fromDocument(documentInk, documentFontSp),
         overrides
     )
     val overridden = PageDefaults.overridden(overrides)
+    var pending by remember { mutableStateOf<PendingScopeChange?>(null) }
 
     fun updateDefault(block: (PageLook) -> PageLook) =
         onDefaults { it.copy(look = block(it.look)) }
 
-    // The value each row shows, per scope: page override (or inherited
-    // resolved value, labelled), the default itself, or the document layer.
-    val inkValue: String? = when (scope) {
-        AppearanceScope.PAGE -> overrides.ink ?: resolved.ink
-        AppearanceScope.NEW_PAGES -> defaults.look.ink
-        AppearanceScope.DOCUMENT -> documentInk.ifBlank { null }
-    }
-    val pageColorValue: String? = when (scope) {
-        AppearanceScope.PAGE -> overrides.background ?: resolved.background
-        AppearanceScope.NEW_PAGES -> defaults.look.background
-        AppearanceScope.DOCUMENT -> null
-    }
-    val marginColorValue: String? = when (scope) {
-        AppearanceScope.PAGE -> overrides.marginColor ?: resolved.marginColor
-        AppearanceScope.NEW_PAGES -> defaults.look.marginColor
-        AppearanceScope.DOCUMENT -> null
-    }
-    val bgImageValue: String? = when (scope) {
-        AppearanceScope.PAGE -> overrides.backgroundImage ?: resolved.backgroundImage
-        AppearanceScope.NEW_PAGES -> defaults.look.backgroundImage
-        AppearanceScope.DOCUMENT -> null
-    }
-    val paperValue: String = when (scope) {
-        AppearanceScope.PAGE -> overrides.paper ?: resolved.paper
-        AppearanceScope.NEW_PAGES -> defaults.look.paper
-        AppearanceScope.DOCUMENT -> resolved.paper
-    }
-    val fontValue: String = when (scope) {
-        AppearanceScope.PAGE -> overrides.font ?: resolved.font
-        AppearanceScope.NEW_PAGES -> defaults.look.font
-        AppearanceScope.DOCUMENT -> resolved.font
-    }
-    val sizeValue: Float = when (scope) {
-        AppearanceScope.PAGE -> overrides.fontSp ?: resolved.fontSp
-        AppearanceScope.NEW_PAGES -> defaults.look.fontSp
-        AppearanceScope.DOCUMENT ->
-            documentFontSp.takeIf { it > 0f } ?: resolved.fontSp
-    }
-    val alignmentValue: String = when (scope) {
-        AppearanceScope.PAGE -> overrides.alignment ?: resolved.alignment
-        AppearanceScope.NEW_PAGES -> defaults.look.alignment
-        AppearanceScope.DOCUMENT -> resolved.alignment
+    /** One edited setting, held until the scope popup confirms. */
+    fun request(
+        title: String,
+        field: PageField,
+        value: String?,
+        defaultBlock: (PageLook) -> PageLook
+    ) {
+        pending = PendingScopeChange(title) { scope ->
+            when (scope) {
+                PageSettingScope.THIS_PAGE -> onOverride(field, value)
+                PageSettingScope.ALL_PAGES_IN_DOCUMENT ->
+                    extras.onApplyToDocument(field, value)
+                PageSettingScope.NEW_PAGES -> updateDefault(defaultBlock)
+            }
+        }
     }
 
     SettingsSection(
         stringResource(R.string.settings_preview),
-        stringResource(
-            when (scope) {
-                AppearanceScope.PAGE -> R.string.notes_scope_page
-                AppearanceScope.NEW_PAGES -> R.string.notes_scope_default
-                AppearanceScope.DOCUMENT -> R.string.notes_scope_document
-            }
-        )
+        stringResource(R.string.notes_scope_page)
     ) {
         AppearancePreview(
             look = resolved,
@@ -705,44 +756,23 @@ private fun AppearanceCategory(
             externalColor = extras.externalColor,
             externalImage = extras.externalImage
         )
-        Spacer(Modifier.size(10.dp))
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            listOf(
-                AppearanceScope.PAGE to R.string.settings_scope_this_page,
-                AppearanceScope.NEW_PAGES to R.string.settings_scope_new_pages,
-                AppearanceScope.DOCUMENT to R.string.settings_scope_document
-            ).forEachIndexed { index, (value, label) ->
-                SegmentedButton(
-                    selected = scope == value,
-                    onClick = { scope = value },
-                    shape = SegmentedButtonDefaults.itemShape(index, 3)
-                ) { Text(stringResource(label)) }
-            }
-        }
         SettingsNote(stringResource(R.string.settings_scope_appearance_note))
     }
 
     SettingsSection(
         stringResource(R.string.settings_cat_appearance),
-        stringResource(
-            when (scope) {
-                AppearanceScope.PAGE -> R.string.notes_scope_page
-                AppearanceScope.NEW_PAGES -> R.string.notes_scope_default
-                AppearanceScope.DOCUMENT -> R.string.notes_scope_document
-            }
-        )
+        stringResource(R.string.notes_scope_page)
     ) {
-        // Text colour: picker with Automatic as the clear choice.
+        val textColorTitle = stringResource(R.string.settings_text_color)
         ScopeRow(
-            title = stringResource(R.string.settings_text_color),
-            scope = scope,
+            title = textColorTitle,
             inherited = PageField.INK !in overridden,
             onReset = { onOverride(PageField.INK, null) }
         ) {
             SettingsColorRow(
-                title = stringResource(R.string.settings_text_color),
-                value = inkPickerHex(inkValue, ground),
-                valueLabel = inkValueLabel(inkValue),
+                title = textColorTitle,
+                value = inkPickerHex(resolved.ink, ground),
+                valueLabel = inkValueLabel(resolved.ink),
                 allowClear = true,
                 clearLabel = stringResource(R.string.settings_value_auto),
                 contrastGround = BlifeColor.hex(
@@ -758,193 +788,188 @@ private fun AppearanceCategory(
                 ),
                 onValueChange = { chosen ->
                     val value = chosen ?: "auto"
-                    when (scope) {
-                        AppearanceScope.PAGE -> onOverride(PageField.INK, value)
-                        AppearanceScope.NEW_PAGES ->
-                            updateDefault { it.copy(ink = value) }
-                        AppearanceScope.DOCUMENT ->
-                            onDocumentInkFont(chosen.orEmpty(), documentFontSp)
+                    request(textColorTitle, PageField.INK, value) {
+                        it.copy(ink = value)
                     }
                 }
             )
         }
-        if (scope != AppearanceScope.DOCUMENT) {
-            SettingsDivider()
-            ScopeRow(
-                title = stringResource(R.string.settings_page_color),
-                scope = scope,
-                inherited = PageField.BACKGROUND !in overridden,
-                onReset = { onOverride(PageField.BACKGROUND, null) }
-            ) {
-                SettingsColorRow(
-                    title = stringResource(R.string.settings_page_color),
-                    value = pageColorValue,
-                    valueLabel = pageColorValue
-                        ?: stringResource(R.string.page_background_none),
-                    allowClear = true,
-                    clearLabel = stringResource(R.string.page_background_none),
-                    sampleColors = listOfNotNull(
-                        inkPickerHex(resolved.ink, ground),
-                        resolved.marginColor,
-                        extras.externalColor
-                    ),
-                    onValueChange = { chosen ->
-                        when (scope) {
-                            AppearanceScope.PAGE ->
-                                onOverride(PageField.BACKGROUND, chosen)
-                            AppearanceScope.NEW_PAGES ->
-                                updateDefault { it.copy(background = chosen) }
-                            AppearanceScope.DOCUMENT -> Unit
-                        }
+        SettingsDivider()
+        val pageColorTitle = stringResource(R.string.settings_page_color)
+        ScopeRow(
+            title = pageColorTitle,
+            inherited = PageField.BACKGROUND !in overridden,
+            onReset = { onOverride(PageField.BACKGROUND, null) }
+        ) {
+            SettingsColorRow(
+                title = pageColorTitle,
+                value = resolved.background,
+                valueLabel = resolved.background
+                    ?: stringResource(R.string.page_background_none),
+                allowClear = true,
+                clearLabel = stringResource(R.string.page_background_none),
+                sampleColors = listOfNotNull(
+                    inkPickerHex(resolved.ink, ground),
+                    resolved.marginColor,
+                    extras.externalColor
+                ),
+                onValueChange = { chosen ->
+                    request(pageColorTitle, PageField.BACKGROUND, chosen) {
+                        it.copy(background = chosen)
                     }
-                )
-            }
-            SettingsDivider()
-            // Page background image: select / change / remove, colour kept.
-            ScopeRow(
-                title = stringResource(R.string.settings_page_bg_image),
-                scope = scope,
-                inherited = PageField.BACKGROUND_IMAGE !in overridden,
-                onReset = { onOverride(PageField.BACKGROUND_IMAGE, null) }
-            ) {
-                ImageSettingRow(
-                    title = stringResource(R.string.settings_page_bg_image),
-                    imagePath = bgImageValue,
-                    onPick = {
-                        if (scope == AppearanceScope.PAGE) {
-                            extras.onPickPageImage()
-                        } else {
-                            extras.onPickDefaultImage()
-                        }
-                    },
-                    onRemove = {
-                        when (scope) {
-                            AppearanceScope.PAGE ->
-                                onOverride(PageField.BACKGROUND_IMAGE, null)
-                            AppearanceScope.NEW_PAGES ->
-                                updateDefault { it.copy(backgroundImage = null) }
-                            AppearanceScope.DOCUMENT -> Unit
-                        }
-                    }
-                )
-            }
-            SettingsNote(stringResource(R.string.settings_image_note))
-            SettingsDivider()
-            ScopeRow(
-                title = stringResource(R.string.settings_margin_color),
-                scope = scope,
-                inherited = PageField.MARGIN_COLOR !in overridden,
-                onReset = { onOverride(PageField.MARGIN_COLOR, null) }
-            ) {
-                SettingsColorRow(
-                    title = stringResource(R.string.settings_margin_color),
-                    value = marginColorValue,
-                    valueLabel = marginColorValue
-                        ?: stringResource(R.string.page_background_none),
-                    allowClear = true,
-                    clearLabel = stringResource(R.string.page_background_none),
-                    sampleColors = listOfNotNull(
-                        BlifeColor.normalize(resolved.background),
-                        extras.externalColor
-                    ),
-                    onValueChange = { chosen ->
-                        when (scope) {
-                            AppearanceScope.PAGE ->
-                                onOverride(PageField.MARGIN_COLOR, chosen)
-                            AppearanceScope.NEW_PAGES ->
-                                updateDefault { it.copy(marginColor = chosen) }
-                            AppearanceScope.DOCUMENT -> Unit
-                        }
-                    }
-                )
-            }
-            SettingsDivider()
-            // Font Style: Floating Menu (anchored overlay, no layout push).
-            ScopeRow(
-                title = stringResource(R.string.settings_font_style),
-                scope = scope,
-                inherited = PageField.FONT !in overridden,
-                onReset = { onOverride(PageField.FONT, null) }
-            ) {
-                FloatingMenuRow(
-                    title = stringResource(R.string.settings_font_style),
-                    valueLabel = stringResource(
-                        when (fontValue) {
-                            "serif" -> R.string.font_serif
-                            "mono" -> R.string.font_mono
-                            else -> R.string.font_sans
-                        }
-                    ),
-                    options = listOf(
-                        "sans" to R.string.font_sans,
-                        "serif" to R.string.font_serif,
-                        "mono" to R.string.font_mono
-                    ),
-                    selectedKey = fontValue,
-                    onPick = { key ->
-                        when (scope) {
-                            AppearanceScope.PAGE -> onOverride(PageField.FONT, key)
-                            AppearanceScope.NEW_PAGES ->
-                                updateDefault { it.copy(font = key) }
-                            AppearanceScope.DOCUMENT -> Unit
-                        }
-                    }
-                )
-            }
-            SettingsDivider()
-            // Paper: Floating Menu over the content, never pushing it down.
-            ScopeRow(
-                title = stringResource(R.string.page_paper),
-                scope = scope,
-                inherited = PageField.PAPER !in overridden,
-                onReset = { onOverride(PageField.PAPER, null) }
-            ) {
-                FloatingMenuRow(
-                    title = stringResource(R.string.page_paper),
-                    valueLabel = stringResource(
-                        paperLabel(PaperStyle.fromKey(paperValue))
-                    ),
-                    options = PaperStyle.entries.map { it.key to paperLabel(it) },
-                    selectedKey = paperValue,
-                    onPick = { key ->
-                        when (scope) {
-                            AppearanceScope.PAGE -> onOverride(PageField.PAPER, key)
-                            AppearanceScope.NEW_PAGES ->
-                                updateDefault { it.copy(paper = key) }
-                            AppearanceScope.DOCUMENT -> Unit
-                        }
-                    }
-                )
-            }
+                }
+            )
         }
         SettingsDivider()
-        // Text Size: compact selectable block, 12–20.
+        // Page background image: select / change / remove, colour kept.
+        // Choosing the scope comes first; the picker then writes there.
+        val bgImageTitle = stringResource(R.string.settings_page_bg_image)
         ScopeRow(
-            title = stringResource(R.string.settings_text_size),
-            scope = scope,
+            title = bgImageTitle,
+            inherited = PageField.BACKGROUND_IMAGE !in overridden,
+            onReset = { onOverride(PageField.BACKGROUND_IMAGE, null) }
+        ) {
+            ImageSettingRow(
+                title = bgImageTitle,
+                imagePath = resolved.backgroundImage,
+                onPick = {
+                    pending = PendingScopeChange(bgImageTitle) { scope ->
+                        when (scope) {
+                            PageSettingScope.THIS_PAGE -> extras.onPickPageImage()
+                            PageSettingScope.ALL_PAGES_IN_DOCUMENT ->
+                                extras.onPickDocumentImage()
+                            PageSettingScope.NEW_PAGES ->
+                                extras.onPickDefaultImage()
+                        }
+                    }
+                },
+                onRemove = {
+                    request(bgImageTitle, PageField.BACKGROUND_IMAGE, null) {
+                        it.copy(backgroundImage = null)
+                    }
+                }
+            )
+        }
+        SettingsNote(stringResource(R.string.settings_image_note))
+        SettingsDivider()
+        val marginTitle = stringResource(R.string.settings_margin_color)
+        ScopeRow(
+            title = marginTitle,
+            inherited = PageField.MARGIN_COLOR !in overridden,
+            onReset = { onOverride(PageField.MARGIN_COLOR, null) }
+        ) {
+            SettingsColorRow(
+                title = marginTitle,
+                value = resolved.marginColor,
+                valueLabel = resolved.marginColor
+                    ?: stringResource(R.string.page_background_none),
+                allowClear = true,
+                clearLabel = stringResource(R.string.page_background_none),
+                sampleColors = listOfNotNull(
+                    BlifeColor.normalize(resolved.background),
+                    extras.externalColor
+                ),
+                onValueChange = { chosen ->
+                    request(marginTitle, PageField.MARGIN_COLOR, chosen) {
+                        it.copy(marginColor = chosen)
+                    }
+                }
+            )
+        }
+        SettingsDivider()
+        // Top Toolbar Colour, in Appearance with Margin Colour, colouring
+        // the actual top bar. Section setting, independent of the page.
+        ToolbarPreview(top = true, hex = extras.topToolbarColor)
+        SettingsColorRow(
+            title = stringResource(R.string.settings_top_toolbar_color),
+            body = stringResource(R.string.settings_top_toolbar_body),
+            value = extras.topToolbarColor,
+            valueLabel = extras.topToolbarColor
+                ?: stringResource(R.string.page_background_none),
+            allowClear = true,
+            clearLabel = stringResource(R.string.page_background_none),
+            onValueChange = extras.onTopToolbarColor
+        )
+        SettingsDivider()
+        ToolbarPreview(top = false, hex = extras.toolbarColor)
+        SettingsColorRow(
+            title = stringResource(R.string.settings_bottom_toolbar_color),
+            body = stringResource(R.string.settings_bottom_toolbar_body),
+            value = extras.toolbarColor,
+            valueLabel = extras.toolbarColor
+                ?: stringResource(R.string.page_background_none),
+            allowClear = true,
+            clearLabel = stringResource(R.string.page_background_none),
+            onValueChange = extras.onToolbarColor
+        )
+        SettingsDivider()
+        val fontTitle = stringResource(R.string.settings_font_style)
+        ScopeRow(
+            title = fontTitle,
+            inherited = PageField.FONT !in overridden,
+            onReset = { onOverride(PageField.FONT, null) }
+        ) {
+            FloatingMenuRow(
+                title = fontTitle,
+                valueLabel = stringResource(
+                    when (resolved.font) {
+                        "serif" -> R.string.font_serif
+                        "mono" -> R.string.font_mono
+                        else -> R.string.font_sans
+                    }
+                ),
+                options = listOf(
+                    "sans" to R.string.font_sans,
+                    "serif" to R.string.font_serif,
+                    "mono" to R.string.font_mono
+                ),
+                selectedKey = resolved.font,
+                onPick = { key ->
+                    request(fontTitle, PageField.FONT, key) { it.copy(font = key) }
+                }
+            )
+        }
+        SettingsDivider()
+        val paperTitle = stringResource(R.string.page_paper)
+        ScopeRow(
+            title = paperTitle,
+            inherited = PageField.PAPER !in overridden,
+            onReset = { onOverride(PageField.PAPER, null) }
+        ) {
+            FloatingMenuRow(
+                title = paperTitle,
+                valueLabel = stringResource(
+                    paperLabel(PaperStyle.fromKey(resolved.paper))
+                ),
+                options = PaperStyle.entries.map { it.key to paperLabel(it) },
+                selectedKey = resolved.paper,
+                onPick = { key ->
+                    request(paperTitle, PageField.PAPER, key) {
+                        it.copy(paper = key)
+                    }
+                }
+            )
+        }
+        SettingsDivider()
+        val sizeTitle = stringResource(R.string.settings_text_size)
+        ScopeRow(
+            title = sizeTitle,
             inherited = PageField.SIZE !in overridden,
             onReset = { onOverride(PageField.SIZE, null) }
         ) {
-            SettingsLabelledContent(title = stringResource(R.string.settings_text_size)) {
+            SettingsLabelledContent(title = sizeTitle) {
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     NotesSettings.textSizeChoices.forEach { size ->
                         FilterChip(
-                            selected = sizeValue == size.toFloat(),
+                            selected = resolved.fontSp == size.toFloat(),
                             onClick = {
-                                when (scope) {
-                                    AppearanceScope.PAGE -> onOverride(
-                                        PageField.SIZE, size.toFloat().toString()
-                                    )
-                                    AppearanceScope.NEW_PAGES -> updateDefault {
-                                        it.copy(fontSp = size.toFloat())
-                                    }
-                                    AppearanceScope.DOCUMENT -> onDocumentInkFont(
-                                        documentInk, size.toFloat()
-                                    )
-                                }
+                                request(
+                                    sizeTitle, PageField.SIZE,
+                                    size.toFloat().toString()
+                                ) { it.copy(fontSp = size.toFloat()) }
                             },
                             label = { Text(size.toString()) }
                         )
@@ -952,49 +977,39 @@ private fun AppearanceCategory(
                 }
             }
         }
-        if (scope != AppearanceScope.DOCUMENT) {
-            SettingsDivider()
-            ScopeRow(
-                title = stringResource(R.string.settings_text_alignment),
-                scope = scope,
-                inherited = PageField.ALIGNMENT !in overridden,
-                onReset = { onOverride(PageField.ALIGNMENT, null) }
-            ) {
-                SettingsLabelledContent(
-                    title = stringResource(R.string.settings_text_alignment)
+        SettingsDivider()
+        val alignmentTitle = stringResource(R.string.settings_text_alignment)
+        ScopeRow(
+            title = alignmentTitle,
+            inherited = PageField.ALIGNMENT !in overridden,
+            onReset = { onOverride(PageField.ALIGNMENT, null) }
+        ) {
+            SettingsLabelledContent(title = alignmentTitle) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(
-                            BlockAlign.START to R.string.editor_align_start,
-                            BlockAlign.CENTER to R.string.editor_align_center,
-                            BlockAlign.END to R.string.editor_align_end,
-                            BlockAlign.JUSTIFY to R.string.settings_align_justify
-                        ).forEach { (align, label) ->
-                            FilterChip(
-                                selected = alignmentValue == align.name,
-                                onClick = {
-                                    when (scope) {
-                                        AppearanceScope.PAGE -> onOverride(
-                                            PageField.ALIGNMENT, align.name
-                                        )
-                                        AppearanceScope.NEW_PAGES -> updateDefault {
-                                            it.copy(alignment = align.name)
-                                        }
-                                        AppearanceScope.DOCUMENT -> Unit
-                                    }
-                                },
-                                label = { Text(stringResource(label)) }
-                            )
-                        }
+                    listOf(
+                        BlockAlign.START to R.string.editor_align_start,
+                        BlockAlign.CENTER to R.string.editor_align_center,
+                        BlockAlign.END to R.string.editor_align_end,
+                        BlockAlign.JUSTIFY to R.string.settings_align_justify
+                    ).forEach { (align, label) ->
+                        FilterChip(
+                            selected = resolved.alignment == align.name,
+                            onClick = {
+                                request(
+                                    alignmentTitle, PageField.ALIGNMENT, align.name
+                                ) { it.copy(alignment = align.name) }
+                            },
+                            label = { Text(stringResource(label)) }
+                        )
                     }
                 }
             }
         }
         SettingsDivider()
-        // Line Spacing: Notes-wide, exactly the five spec values.
+        // Line Spacing: section-wide (no per-page store), labelled so.
         SettingsLabelledContent(
             title = stringResource(R.string.notes_line_spacing),
             body = stringResource(R.string.notes_scope_wide)
@@ -1012,83 +1027,92 @@ private fun AppearanceCategory(
                 }
             }
         }
-        SettingsDivider()
-        // Resets: one scope at a time, category reset confirmed.
-        when (scope) {
-            AppearanceScope.PAGE -> {
-                if (overrides.any) {
-                    SettingsActionRow(
-                        title = stringResource(R.string.settings_use_section_default),
-                        body = stringResource(R.string.notes_reset_page_body),
-                        onClick = onResetPage
-                    )
-                }
-            }
-            AppearanceScope.NEW_PAGES -> {
-                if (defaults.look != PageLook()) {
-                    SettingsActionRow(
-                        title = stringResource(R.string.notes_reset_defaults),
-                        onClick = onResetDefaults
-                    )
-                }
-            }
-            AppearanceScope.DOCUMENT -> {
-                if (documentInk.isNotBlank() || documentFontSp > 0f) {
-                    SettingsActionRow(
-                        title = stringResource(R.string.notes_doc_style_clear),
-                        onClick = { onDocumentInkFont("", 0f) }
-                    )
-                }
-            }
+        // Resets: each layer's own, explicitly labelled.
+        if (overrides.any) {
+            SettingsDivider()
+            SettingsActionRow(
+                title = stringResource(R.string.settings_use_section_default),
+                body = stringResource(R.string.notes_reset_page_body),
+                onClick = onResetPage
+            )
+        }
+        if (defaults.look != PageLook()) {
+            SettingsDivider()
+            SettingsActionRow(
+                title = stringResource(R.string.notes_reset_defaults),
+                onClick = onResetDefaults
+            )
+        }
+        if (documentInk.isNotBlank() || documentFontSp > 0f) {
+            SettingsDivider()
+            SettingsActionRow(
+                title = stringResource(R.string.notes_doc_style_clear),
+                onClick = { onDocumentInkFont("", 0f) }
+            )
         }
     }
 
     ThemesSection(
         defaults = defaults,
         onDefaults = onDefaults,
+        onOverride = onOverride,
         lineSpacing = lineSpacing,
         onLineSpacing = onLineSpacing,
         ground = ground,
         extras = extras,
         onMessage = onMessage
     )
+
+    pending?.let { change ->
+        SettingsScopeDialog(
+            settingTitle = change.title,
+            onConfirm = { scope ->
+                pending = null
+                change.apply(scope)
+            },
+            onDismiss = { pending = null }
+        )
+    }
 }
 
+/** One edited setting waiting for its scope confirmation. */
+private class PendingScopeChange(
+    val title: String,
+    val apply: (PageSettingScope) -> Unit
+)
+
 /**
- * One Appearance row with its scope state: in page scope, whether the
- * page chose this itself or inherits it, with a per-setting reset.
+ * One Appearance row with its state: whether this page chose the setting
+ * itself or inherits it, with a per-setting reset to inheriting.
  */
 @Composable
 private fun ScopeRow(
     title: String,
-    scope: AppearanceScope,
     inherited: Boolean,
     onReset: () -> Unit,
     content: @Composable () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        if (scope == AppearanceScope.PAGE) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
-            ) {
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = stringResource(
-                        if (inherited) R.string.page_inherited
-                        else R.string.page_overridden
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (inherited) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    }
-                )
-                if (!inherited) {
-                    TextButton(onClick = onReset) {
-                        Text(stringResource(R.string.page_reset))
-                    }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+        ) {
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = stringResource(
+                    if (inherited) R.string.page_inherited
+                    else R.string.page_overridden
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (inherited) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.primary
+                }
+            )
+            if (!inherited) {
+                TextButton(onClick = onReset) {
+                    Text(stringResource(R.string.page_reset))
                 }
             }
         }
@@ -1310,46 +1334,58 @@ private fun inkPickerHex(value: String?, ground: Long): String? =
             ?.let { BlifeColor.hex(TextInk.resolveValue(it, ground)) }
 
 /**
- * Themes (spec §2.1J, §7): Notes section themes and global Looks, kept
- * apart. A section theme applies to Notes defaults/external/toolbar only;
- * a global theme applied to Notes maps its colours into Notes values, and
- * applying it to the whole app is its own explicit action. Preview shows
- * the theme on a sample page before anything is applied.
+ * Themes: the action opens the centred Themes popup (browse by user
+ * category, apply, save current, export/import, manage categories) —
+ * never an inline list. Saved themes are global, shared by Notes and
+ * Ideas; applying one here goes through the three-scope popup. Global
+ * Looks stay apart: applying one to this section maps its colours into
+ * section values through the same scope choice, and applying it to the
+ * whole app is its own explicit action.
  */
 @Composable
 private fun ThemesSection(
     defaults: PageDefaults.Document,
     onDefaults: ((PageDefaults.Document) -> PageDefaults.Document) -> Unit,
+    onOverride: (PageField, String?) -> Unit,
     lineSpacing: Float,
     onLineSpacing: (Float) -> Unit,
     ground: Long,
     extras: NotesSettingsExtras,
     onMessage: (String) -> Unit
 ) {
-    val context = LocalContext.current
-    var saving by remember { mutableStateOf(false) }
-    var previewing by remember { mutableStateOf<NotesTheme?>(null) }
-    var renaming by remember { mutableStateOf<NotesTheme?>(null) }
-    var deleting by remember { mutableStateOf<NotesTheme?>(null) }
+    var themesOpen by remember { mutableStateOf(false) }
+    var pendingTheme by remember { mutableStateOf<NotesTheme?>(null) }
     val appliedMessage = stringResource(R.string.settings_theme_applied)
 
-    fun currentTheme(name: String): NotesTheme = NotesTheme(
-        name = name,
-        look = defaults.look,
-        externalColor = extras.externalColor,
-        topToolbarColor = extras.topToolbarColor,
-        toolbarColor = extras.toolbarColor,
-        lineSpacing = lineSpacing
-    )
-
-    fun applyTheme(theme: NotesTheme) {
-        // Section scope only: new-page defaults + external + toolbar.
-        // Page overrides and other sections are never touched.
-        onDefaults { it.copy(look = theme.look) }
-        extras.onExternalColor(theme.externalColor)
-        extras.onTopToolbarColor(theme.topToolbarColor)
-        extras.onToolbarColor(theme.toolbarColor)
-        onLineSpacing(NotesSettings.clampLineSpacing(theme.lineSpacing))
+    fun applyTheme(theme: NotesTheme, scope: PageSettingScope) {
+        // The page-look fields go to the chosen scope. External/top/bottom
+        // toolbar colours and line spacing are section settings, so they
+        // are written only for the New pages (section defaults) scope.
+        val fields = listOf(
+            PageField.PAPER to theme.look.paper,
+            PageField.BACKGROUND to theme.look.background,
+            PageField.INK to theme.look.ink,
+            PageField.SIZE to theme.look.fontSp.toString(),
+            PageField.FONT to theme.look.font,
+            PageField.MARGIN_COLOR to theme.look.marginColor,
+            PageField.BACKGROUND_IMAGE to theme.look.backgroundImage,
+            PageField.ALIGNMENT to theme.look.alignment
+        )
+        when (scope) {
+            PageSettingScope.THIS_PAGE ->
+                fields.forEach { (field, value) -> onOverride(field, value) }
+            PageSettingScope.ALL_PAGES_IN_DOCUMENT ->
+                fields.forEach { (field, value) ->
+                    extras.onApplyToDocument(field, value)
+                }
+            PageSettingScope.NEW_PAGES -> {
+                onDefaults { it.copy(look = theme.look) }
+                extras.onExternalColor(theme.externalColor)
+                extras.onTopToolbarColor(theme.topToolbarColor)
+                extras.onToolbarColor(theme.toolbarColor)
+                onLineSpacing(NotesSettings.clampLineSpacing(theme.lineSpacing))
+            }
+        }
         onMessage(appliedMessage)
     }
 
@@ -1357,45 +1393,10 @@ private fun ThemesSection(
         stringResource(R.string.settings_theme_section),
         stringResource(R.string.notes_scope_default)
     ) {
-        if (extras.notesThemes.isEmpty()) {
-            SettingsNote(stringResource(R.string.settings_theme_none))
-        }
-        extras.notesThemes.forEachIndexed { index, theme ->
-            if (index > 0) SettingsDivider()
-            ThemeRow(
-                name = theme.name,
-                swatches = listOfNotNull(
-                    theme.externalColor,
-                    BlifeColor.normalize(theme.look.background),
-                    theme.look.marginColor,
-                    inkPickerHex(theme.look.ink, ground),
-                    theme.toolbarColor
-                ),
-                onPreview = { previewing = theme },
-                onApply = { applyTheme(theme) },
-                onRename = { renaming = theme },
-                onDuplicate = {
-                    extras.onNotesThemes(
-                        NotesThemes.duplicated(extras.notesThemes, theme.name)
-                    )
-                },
-                onDelete = { deleting = theme }
-            )
-        }
-        SettingsDivider()
         SettingsActionRow(
-            title = stringResource(R.string.settings_theme_save_current),
-            onClick = { saving = true }
-        )
-        SettingsDivider()
-        SettingsActionRow(
-            title = stringResource(R.string.settings_theme_export),
-            onClick = extras.onExportThemes
-        )
-        SettingsDivider()
-        SettingsActionRow(
-            title = stringResource(R.string.settings_theme_import),
-            onClick = extras.onImportThemes
+            title = stringResource(R.string.settings_themes),
+            body = stringResource(R.string.settings_theme_browse_body),
+            onClick = { themesOpen = true }
         )
     }
 
@@ -1437,11 +1438,8 @@ private fun ThemesSection(
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(onClick = { previewing = NotesThemes.fromLook(look) }) {
-                    Text(stringResource(R.string.settings_theme_preview))
-                }
                 TextButton(onClick = {
-                    applyTheme(NotesThemes.fromLook(look))
+                    pendingTheme = NotesThemes.fromLook(look)
                 }) {
                     Text(stringResource(R.string.settings_theme_apply_notes))
                 }
@@ -1452,62 +1450,30 @@ private fun ThemesSection(
         }
     }
 
-    if (saving) {
-        var name by remember { mutableStateOf("") }
-        val problem = NotesThemes.nameProblem(name, extras.notesThemes)
-        AlertDialog(
-            onDismissRequest = { saving = false },
-            title = { Text(stringResource(R.string.settings_theme_save_current)) },
-            text = {
-                Column {
-                    AppearancePreview(
-                        look = defaults.look,
-                        lineSpacing = lineSpacing,
-                        ground = ground,
-                        externalColor = extras.externalColor,
-                        externalImage = extras.externalImage
-                    )
-                    Spacer(Modifier.size(10.dp))
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text(stringResource(R.string.settings_theme_name_hint)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+    if (themesOpen) {
+        ThemesPopupDialog(
+            themes = extras.notesThemes,
+            categories = extras.themeCategories,
+            onThemes = extras.onNotesThemes,
+            onCategories = extras.onThemeCategories,
+            currentTheme = { name, category ->
+                NotesTheme(
+                    name = name,
+                    category = category,
+                    look = defaults.look,
+                    externalColor = extras.externalColor,
+                    topToolbarColor = extras.topToolbarColor,
+                    toolbarColor = extras.toolbarColor,
+                    lineSpacing = lineSpacing
+                )
             },
-            confirmButton = {
-                TextButton(
-                    enabled = name.isNotBlank(),
-                    onClick = {
-                        val theme = currentTheme(
-                            if (problem == null) {
-                                name.trim()
-                            } else {
-                                NotesThemes.freeName(name, extras.notesThemes)
-                            }
-                        )
-                        extras.onNotesThemes(
-                            NotesThemes.withSaved(extras.notesThemes, theme)
-                        )
-                        saving = false
-                    }
-                ) { Text(stringResource(R.string.common_save)) }
+            onApply = { theme ->
+                themesOpen = false
+                pendingTheme = theme
             },
-            dismissButton = {
-                TextButton(onClick = { saving = false }) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            }
-        )
-    }
-
-    previewing?.let { theme ->
-        AlertDialog(
-            onDismissRequest = { previewing = null },
-            title = { Text(theme.name) },
-            text = {
+            onExport = extras.onExportThemes,
+            onImport = extras.onImportThemes,
+            previewContent = { theme ->
                 AppearancePreview(
                     look = theme.look,
                     lineSpacing = theme.lineSpacing,
@@ -1516,151 +1482,20 @@ private fun ThemesSection(
                     externalImage = null
                 )
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    previewing = null
-                    applyTheme(theme)
-                }) { Text(stringResource(R.string.settings_theme_apply)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { previewing = null }) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            }
+            onDismiss = { themesOpen = false }
         )
     }
 
-    renaming?.let { theme ->
-        var name by remember(theme.name) { mutableStateOf(theme.name) }
-        AlertDialog(
-            onDismissRequest = { renaming = null },
-            title = { Text(stringResource(R.string.settings_theme_rename)) },
-            text = {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.settings_theme_name_hint)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+    pendingTheme?.let { theme ->
+        SettingsScopeDialog(
+            settingTitle = theme.name,
+            initial = PageSettingScope.NEW_PAGES,
+            onConfirm = { scope ->
+                pendingTheme = null
+                applyTheme(theme, scope)
             },
-            confirmButton = {
-                TextButton(
-                    enabled = name.isNotBlank(),
-                    onClick = {
-                        extras.onNotesThemes(
-                            NotesThemes.renamed(
-                                extras.notesThemes, theme.name, name
-                            )
-                        )
-                        renaming = null
-                    }
-                ) { Text(stringResource(R.string.common_save)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { renaming = null }) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            }
+            onDismiss = { pendingTheme = null }
         )
-    }
-
-    deleting?.let { theme ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text(stringResource(R.string.common_delete)) },
-            text = {
-                Text(stringResource(R.string.settings_theme_delete_body, theme.name))
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    extras.onNotesThemes(
-                        NotesThemes.without(extras.notesThemes, theme.name)
-                    )
-                    deleting = null
-                }) {
-                    Text(
-                        stringResource(R.string.common_delete),
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleting = null }) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            }
-        )
-    }
-}
-
-@Composable
-private fun ThemeRow(
-    name: String,
-    swatches: List<String>,
-    onPreview: () -> Unit,
-    onApply: () -> Unit,
-    onRename: () -> Unit,
-    onDuplicate: () -> Unit,
-    onDelete: () -> Unit
-) {
-    var menu by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            swatches.take(5).forEach { hex ->
-                Box(
-                    modifier = Modifier
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(
-                            blifeColorOrNull(hex)
-                                ?: MaterialTheme.colorScheme.surfaceVariant
-                        )
-                        .border(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant,
-                            CircleShape
-                        )
-                )
-            }
-        }
-        Spacer(Modifier.size(10.dp))
-        Text(
-            text = name,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f)
-        )
-        TextButton(onClick = onPreview) {
-            Text(stringResource(R.string.settings_theme_preview))
-        }
-        TextButton(onClick = onApply) {
-            Text(stringResource(R.string.settings_theme_apply))
-        }
-        Box {
-            TextButton(onClick = { menu = true }) { Text("⋮") }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.settings_theme_rename)) },
-                    onClick = { menu = false; onRename() }
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.settings_theme_duplicate)) },
-                    onClick = { menu = false; onDuplicate() }
-                )
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            stringResource(R.string.common_delete),
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    },
-                    onClick = { menu = false; onDelete() }
-                )
-            }
-        }
     }
 }
 
@@ -1851,9 +1686,9 @@ private fun LayoutCategory(
 }
 
 /**
- * Toolbar (spec §2.4): Multi-Select List for shown/hidden tools plus a
- * Reorderable List (drag handles) for their order, toolbar colour, icon
- * size, density, and the ink palette. Hidden is never deleted.
+ * Toolbar: Multi-Select List for shown/hidden tools plus a Reorderable
+ * List (drag handles) for their order, icon size, density, and the ink
+ * palette. Toolbar colours are in Appearance. Hidden is never deleted.
  */
 @Composable
 private fun ToolbarCategory(
@@ -1870,32 +1705,8 @@ private fun ToolbarCategory(
         stringResource(R.string.notes_cat_toolbar),
         stringResource(R.string.notes_scope_wide)
     ) {
-        // Top and bottom bars: separate settings, separate targets (§5/§6).
-        // Each preview is a miniature of the exact bar it colours.
-        ToolbarPreview(top = true, hex = extras.topToolbarColor)
-        SettingsColorRow(
-            title = stringResource(R.string.settings_top_toolbar_color),
-            body = stringResource(R.string.settings_top_toolbar_body),
-            value = extras.topToolbarColor,
-            valueLabel = extras.topToolbarColor
-                ?: stringResource(R.string.page_background_none),
-            allowClear = true,
-            clearLabel = stringResource(R.string.page_background_none),
-            onValueChange = extras.onTopToolbarColor
-        )
-        SettingsDivider()
-        ToolbarPreview(top = false, hex = extras.toolbarColor)
-        SettingsColorRow(
-            title = stringResource(R.string.settings_bottom_toolbar_color),
-            body = stringResource(R.string.settings_bottom_toolbar_body),
-            value = extras.toolbarColor,
-            valueLabel = extras.toolbarColor
-                ?: stringResource(R.string.page_background_none),
-            allowClear = true,
-            clearLabel = stringResource(R.string.page_background_none),
-            onValueChange = extras.onToolbarColor
-        )
-        SettingsDivider()
+        // Top/Bottom Toolbar Colours live in Appearance, beside Margin
+        // Colour; this group keeps icon size, density, tools and palette.
         SettingsLabelledContent(
             title = stringResource(R.string.settings_toolbar_icon_size)
         ) {

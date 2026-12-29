@@ -188,4 +188,131 @@ class NotesSettingsSpecTest {
             drawn
         )
     }
+
+    @Test
+    fun themeCategoriesOrganiseWithoutTouchingThemes() {
+        val sand = NotesTheme(name = "Sand", category = "Warm")
+        val sea = NotesTheme(name = "Sea", category = "Cool")
+        val plain = NotesTheme(name = "Plain")
+        var saved = listOf(sand, sea, plain)
+        var created = NotesThemes.withCategory(emptyList(), "Warm")
+        created = NotesThemes.withCategory(created, "warm")
+        created = NotesThemes.withCategory(created, "Uncategorized")
+        assertEquals(listOf("Warm"), created)
+        assertEquals(
+            listOf("Uncategorized", "Cool", "Warm"),
+            NotesThemes.categories(saved, created)
+        )
+        assertEquals(
+            listOf("Sand"),
+            NotesThemes.inCategory(saved, "warm").map { it.name }
+        )
+        assertEquals(3, NotesThemes.inCategory(saved, null).size)
+        // Move between categories; Uncategorized is the default.
+        saved = NotesThemes.moved(saved, "Plain", "Cool")
+        assertEquals("Cool", saved[2].category)
+        saved = NotesThemes.moved(saved, "Plain", "  ")
+        assertEquals(NotesThemes.UNCATEGORIZED, saved[2].category)
+        // Rename a category everywhere; delete moves themes, never deletes.
+        val renamed = NotesThemes.renamedCategory(saved, created, "Warm", "Desert")
+        assertEquals("Desert", renamed.first[0].category)
+        assertEquals(listOf("Desert"), renamed.second)
+        val deleted = NotesThemes.withoutCategory(
+            renamed.first, renamed.second, "Desert"
+        )
+        assertEquals(NotesThemes.UNCATEGORIZED, deleted.first[0].category)
+        assertEquals(3, deleted.first.size)
+        assertTrue(deleted.second.isEmpty())
+        // Uncategorized itself cannot be renamed or deleted away.
+        assertEquals(
+            deleted,
+            NotesThemes.withoutCategory(deleted.first, deleted.second, "Uncategorized")
+        )
+    }
+
+    @Test
+    fun themeCodecCarriesCategoriesAndOldFilesStillDecode() {
+        val saved = listOf(
+            NotesTheme(
+                name = "Sand", category = "Warm",
+                look = PageLook(background = "#F5EFE0")
+            ),
+            NotesTheme(name = "Plain")
+        )
+        val encoded = NotesThemes.encodeSaved(saved, listOf("Warm", "Empty Cat"))
+        assertEquals(saved, NotesThemes.decodeSaved(encoded))
+        assertEquals(
+            listOf("Empty Cat", "Warm"), NotesThemes.decodeCategories(encoded)
+        )
+        assertEquals(
+            listOf(saved[0]),
+            NotesThemes.decodeFile(NotesThemes.encode(saved[0]))
+        )
+        // A v1 file (no category anywhere) decodes to Uncategorized.
+        val old = "{\"kind\":\"blife.notesThemes\",\"version\":1," +
+            "\"section\":\"notes\",\"themes\":[{\"name\":\"Old\"," +
+            "\"background\":\"#112233\"}]}"
+        val decodedOld = NotesThemes.decodeSaved(old)
+        assertEquals(1, decodedOld.size)
+        assertEquals(NotesThemes.UNCATEGORIZED, decodedOld[0].category)
+        assertTrue(NotesThemes.decodeCategories(old).isEmpty())
+        // Stored category list round-trips.
+        assertEquals(
+            listOf("Warm", "Cool"),
+            NotesThemes.decodeStoredCategories(
+                NotesThemes.encodeCategories(listOf("Warm", "Cool", "warm"))
+            )
+        )
+    }
+
+    @Test
+    fun scopeAndFilterLogic() {
+        assertEquals(
+            DocumentSection.IDEAS, DocumentSection.fromOwnerKind("idea")
+        )
+        assertEquals(
+            DocumentSection.NOTES, DocumentSection.fromOwnerKind("note")
+        )
+        assertEquals(
+            listOf(
+                PageSettingScope.THIS_PAGE,
+                PageSettingScope.ALL_PAGES_IN_DOCUMENT,
+                PageSettingScope.NEW_PAGES
+            ),
+            PageSettingScope.entries
+        )
+        // Filter is by criteria, Search by text; they stay distinct.
+        assertTrue(
+            SettingsFiltering.matches(
+                SettingsFilter.ALL, SettingsRowKind.COLOR, false
+            )
+        )
+        assertTrue(
+            SettingsFiltering.matches(
+                SettingsFilter.CHANGED, SettingsRowKind.OTHER, true
+            )
+        )
+        assertFalse(
+            SettingsFiltering.matches(
+                SettingsFilter.CHANGED, SettingsRowKind.COLOR, false
+            )
+        )
+        assertTrue(
+            SettingsFiltering.matches(
+                SettingsFilter.COLORS, SettingsRowKind.COLOR, false
+            )
+        )
+        assertFalse(
+            SettingsFiltering.matches(
+                SettingsFilter.COLORS, SettingsRowKind.BEHAVIOUR, true
+            )
+        )
+        assertTrue(
+            SettingsFiltering.matchesSearch("margin", "Margin colour", "Appearance")
+        )
+        assertTrue(SettingsFiltering.matchesSearch("", "Anything"))
+        assertFalse(
+            SettingsFiltering.matchesSearch("toolbar", "Margin colour", "Appearance")
+        )
+    }
 }

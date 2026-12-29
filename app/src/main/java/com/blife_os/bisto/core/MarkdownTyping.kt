@@ -315,6 +315,28 @@ object MarkdownTyping {
         if (ch == '\n') return enter(text, caret, blockKind)
         val at = caret.coerceIn(0, text.length)
         if (blocked(text, at, blockKind)) return null
+        // Inside a toggle, markers are the toggle's own furniture: typing is raw text
+        // in the title/body, never a conversion that would eat a quote marker.
+        toggleLineAt(text, at)?.let { (_, state) ->
+            if (state.header != null || state.inToggle) return null
+        }
+        // A divider is one object: a character typed with the caret on it lands on a
+        // plain line beside it instead of breaking the stored row of ─ apart.
+        dividerLineAt(text, at)?.let { (start, end) ->
+            val next: String
+            val newCaret: Int
+            if (at <= start) {
+                next = text.substring(0, start) + ch + "\n" + text.substring(start)
+                newCaret = start + 1
+            } else {
+                next = text.substring(0, end) + "\n" + ch + text.substring(end)
+                newCaret = end + 2
+            }
+            return Result(
+                TextEdit(next, newCaret, newCaret), Action.CONTINUE,
+                BlockSplit.Kind.TEXT, LineKind.TEXT, contentStart = newCaret
+            )
+        }
 
         val current = text.substring(0, at) + ch + text.substring(at)
         val caretAfter = at + 1
@@ -463,6 +485,15 @@ object MarkdownTyping {
      */
     fun enter(text: String, caret: Int, blockKind: BlockSplit.Kind? = null): Result? {
         val at = caret.coerceIn(0, text.length)
+        // A toggle claims Return before anything else: inside its content Return
+        // continues the same level, and Return on the empty line that made leaves
+        // the toggle (one level at a time when nested). Without this the raw
+        // newline dropped the quote prefix and the body fell out of the toggle.
+        if (blockKind != BlockSplit.Kind.CODE && blockKind != BlockSplit.Kind.TABLE &&
+            blockKind != BlockSplit.Kind.IMAGE
+        ) {
+            enterToggle(text, at)?.let { return it }
+        }
         if (blocked(text, at, blockKind)) return null
         val start = lineStart(text, at)
         val end = lineEnd(text, at)
@@ -472,12 +503,22 @@ object MarkdownTyping {
         if (line.lineKind == LineKind.TEXT || line.lineKind == LineKind.TABLE) return null
 
         if (line.lineKind == LineKind.DIVIDER) {
-            if (at <= start) return null
-            val next = text.substring(0, end) + "\n" + text.substring(end)
-            return Result(
-                TextEdit(next, end + 1, end + 1), Action.CONTINUE,
-                BlockSplit.Kind.TEXT, LineKind.TEXT, contentStart = end + 1
-            )
+            // The divider is one object and Return never splits it: before it, an
+            // empty plain line opens above and the caret stays with the divider;
+            // on/after it, a plain line opens below with the caret on it.
+            return if (at <= start) {
+                val next = text.substring(0, start) + "\n" + text.substring(start)
+                Result(
+                    TextEdit(next, start + 1, start + 1), Action.CONTINUE,
+                    BlockSplit.Kind.DIVIDER, LineKind.DIVIDER, contentStart = start + 1
+                )
+            } else {
+                val next = text.substring(0, end) + "\n" + text.substring(end)
+                Result(
+                    TextEdit(next, end + 1, end + 1), Action.CONTINUE,
+                    BlockSplit.Kind.TEXT, LineKind.TEXT, contentStart = end + 1
+                )
+            }
         }
 
         val body = lineText.substring(line.prefixLength)
@@ -563,22 +604,36 @@ object MarkdownTyping {
      */
     fun backspace(text: String, caret: Int, blockKind: BlockSplit.Kind? = null): Result? {
         val at = caret.coerceIn(0, text.length)
-        if (at == 0 || blocked(text, at, blockKind)) return null
+        if (at == 0) return null
+        if (blockKind != BlockSplit.Kind.CODE && blockKind != BlockSplit.Kind.TABLE &&
+            blockKind != BlockSplit.Kind.IMAGE
+        ) {
+            backspaceToggle(text, at)?.let { return it }
+        }
+        if (blocked(text, at, blockKind)) return null
         val start = lineStart(text, at)
         val end = lineEnd(text, at)
         val lineText = text.substring(start, end)
         val line = classifyAt(text.split("\n"), text.substring(0, start).count { it == '\n' })
-        if (line.prefixLength == 0) return null
 
         if (line.lineKind == LineKind.DIVIDER) {
             if (at !in start..end) return null
-            val next = text.substring(0, start) + text.substring(end)
-            return Result(
-                TextEdit(next, start, start), Action.REVERT,
-                BlockSplit.Kind.TEXT, LineKind.TEXT,
-                typedMarker = line.marker, contentStart = start
-            )
+            // The whole object goes in one action, with one of its newlines, so
+            // the lines around it close up instead of leaving a blank line.
+            return deleteRange(text, start, end)
         }
+        // Backspace at the start of the line under a divider deletes the divider
+        // object above, rather than merging the words into its stored row.
+        if (at == start && start > 0) {
+            val aboveEnd = start - 1
+            val aboveStart = lineStart(text, aboveEnd)
+            if (classify(text.substring(aboveStart, aboveEnd)).lineKind ==
+                LineKind.DIVIDER
+            ) {
+                return deleteRange(text, aboveStart, aboveEnd)
+            }
+        }
+        if (line.prefixLength == 0) return null
         val contentStart = start + line.prefixLength
         if (at !in (start + 1)..contentStart) return null
         val body = lineText.substring(line.prefixLength)
@@ -609,6 +664,30 @@ object MarkdownTyping {
     ): Result? {
         if (previous == current) return null
         val at = caret.coerceIn(0, current.length)
+        // A deletion (or typing over a selection) that touches a divider deletes
+        // the whole object, never part of its stored row: Backspace/Delete with
+        // the divider selected, partly selected, or under the caret all land here,
+        // as does the single newline beside it. Surrounding text is preserved.
+        if (blockKind != BlockSplit.Kind.CODE && blockKind != BlockSplit.Kind.TABLE &&
+            blockKind != BlockSplit.Kind.IMAGE
+        ) {
+            var prefix = 0
+            while (prefix < minOf(previous.length, current.length) &&
+                previous[prefix] == current[prefix]
+            ) prefix++
+            var suffix = 0
+            while (suffix < minOf(previous.length, current.length) - prefix &&
+                previous[previous.length - 1 - suffix] ==
+                current[current.length - 1 - suffix]
+            ) suffix++
+            val deletedStart = prefix
+            val deletedEnd = previous.length - suffix
+            if (deletedEnd > deletedStart) {
+                val inserted = current.substring(prefix, current.length - suffix)
+                replaceOverDivider(previous, deletedStart, deletedEnd, inserted)
+                    ?.let { return it }
+            }
+        }
         if (current.length == previous.length + 1 && at > 0 &&
             current.removeRange(at - 1, at) == previous
         ) {
@@ -622,6 +701,276 @@ object MarkdownTyping {
             return backspace(previous, at + 1, blockKind)
         }
         return ListFormat.autoFormat(previous, current, at)?.let { legacy(it, "") }
+    }
+
+    /**
+     * Deletes [start]..[end] when that range touches a divider, expanding it to the
+     * whole divider line so the object goes in one action and no part of its stored
+     * row survives. A deletion of the divider alone also takes one adjacent newline,
+     * so the surrounding lines close up with no blank line left behind. Null when
+     * the range touches no divider (the ordinary deletion is already right).
+     */
+    fun deleteRange(text: String, start: Int, end: Int): Result? =
+        replaceOverDivider(
+            text,
+            minOf(start, end).coerceIn(0, text.length),
+            maxOf(start, end).coerceIn(0, text.length),
+            ""
+        )
+
+    /** [deleteRange] with [inserted] put in the deleted range's place (typing over it). */
+    private fun replaceOverDivider(
+        text: String,
+        deletedStart: Int,
+        deletedEnd: Int,
+        inserted: String
+    ): Result? {
+        val dividers = dividerLines(text)
+        if (dividers.isEmpty()) return null
+        // The single newline beside a divider, deleted by Backspace at the start of
+        // the line below or Delete at the end of the line above: the object goes.
+        if (inserted.isEmpty() && deletedEnd == deletedStart + 1 &&
+            text.getOrNull(deletedStart) == '\n'
+        ) {
+            for ((start, end) in dividers) {
+                if (deletedStart == end || deletedEnd == start) {
+                    val from = minOf(start, deletedStart)
+                    val to = maxOf(end, deletedEnd)
+                    val next = text.substring(0, from) + text.substring(to)
+                    val caret = if (deletedStart == end) start else deletedStart
+                    return Result(
+                        TextEdit(next, caret, caret), Action.REVERT,
+                        BlockSplit.Kind.TEXT, LineKind.TEXT, contentStart = caret
+                    )
+                }
+            }
+            return null
+        }
+        val touched = dividers.filter { (start, end) ->
+            deletedStart < end && deletedEnd > start
+        }
+        if (touched.isEmpty()) return null
+        var from = minOf(deletedStart, touched.first().first)
+        var to = maxOf(deletedEnd, touched.last().second)
+        var caret = from + inserted.length
+        // Deleting the divider alone (selected, partly selected, or under the
+        // caret) takes one of its newlines too; a wider selection already
+        // accounts for its own newlines and keeps everything outside it.
+        if (inserted.isEmpty() && touched.size == 1 &&
+            deletedStart >= touched.first().first && deletedEnd <= touched.first().second
+        ) {
+            when {
+                to < text.length && text[to] == '\n' -> to++
+                from > 0 && text[from - 1] == '\n' -> {
+                    from--
+                    caret = from
+                }
+            }
+        }
+        val next = text.substring(0, from) + inserted + text.substring(to)
+        return Result(
+            TextEdit(next, caret, caret),
+            if (inserted.isEmpty()) Action.REVERT else Action.CONVERT,
+            BlockSplit.Kind.TEXT, LineKind.TEXT, contentStart = caret
+        )
+    }
+
+    /** Every divider line in [text] as line-start to line-end stored offsets. */
+    private fun dividerLines(text: String): List<Pair<Int, Int>> {
+        val found = mutableListOf<Pair<Int, Int>>()
+        var start = 0
+        while (start <= text.length) {
+            val end = lineEnd(text, start)
+            val line = text.substring(start, end)
+            if (!NotePages.isBreak(line) &&
+                classify(line).lineKind == LineKind.DIVIDER
+            ) {
+                found += start to end
+            }
+            if (end >= text.length) break
+            start = end + 1
+        }
+        return found
+    }
+
+    /** The divider line the caret is on, as line-start to line-end, or null. */
+    private fun dividerLineAt(text: String, caret: Int): Pair<Int, Int>? {
+        val start = lineStart(text, caret)
+        val end = lineEnd(text, caret)
+        val line = text.substring(start, end)
+        // Only the stored drawn form is an object; a typed --- line that has
+        // not converted yet is still ordinary text the user may keep typing.
+        return if (!NotePages.isBreak(line) &&
+            line.trim().let { it.length >= 3 && it.all { c -> c == ListFormat.DIVIDER[0] } }
+        ) {
+            start to end
+        } else {
+            null
+        }
+    }
+
+    /** The toggle-tree state of the caret's line, with its line index, or null. */
+    private fun toggleLineAt(text: String, caret: Int): Pair<Int, Toggles.LineState>? {
+        if (!text.contains(Toggles.MARKER)) return null
+        val index = Toggles.lineOfOffset(text, caret)
+        val state = Toggles.lineStates(text).getOrNull(index) ?: return null
+        return index to state
+    }
+
+    /**
+     * Return inside a toggle. On the header, a body line opens under the title (a
+     * collapsed toggle opens too, so the caret never lands in a hidden body). In the
+     * body, Return continues the same level — the quote prefix, and a list/checklist/
+     * numbered marker inside it, carry onto the new line with the words after the
+     * caret. Return on the empty line that made leaves the toggle: one quote level
+     * comes off, so a nested toggle exits into its parent's body first and only the
+     * next Return on an empty line leaves the parent. No blank nested item is left
+     * behind and the content around is preserved. Null outside a toggle.
+     */
+    private fun enterToggle(text: String, caret: Int): Result? {
+        val (index, state) = toggleLineAt(text, caret) ?: return null
+        val start = lineStart(text, caret)
+        val end = lineEnd(text, caret)
+        val line = text.substring(start, end)
+        state.header?.let { header ->
+            val opened = if (header.collapsed) {
+                Toggles.setCollapsed(text, index, false)?.text ?: text
+            } else {
+                text
+            }
+            val headerEnd = lineEnd(opened, lineStart(opened, caret))
+            val prefix = "> ".repeat(header.depth)
+            val next = opened.substring(0, headerEnd) + "\n" + prefix +
+                opened.substring(headerEnd)
+            val newCaret = headerEnd + 1 + prefix.length
+            return Result(
+                TextEdit(next, newCaret, newCaret), Action.CONTINUE,
+                BlockSplit.Kind.TOGGLE, LineKind.QUOTE,
+                marker = prefix, contentStart = newCaret
+            )
+        }
+        if (!state.inToggle) return null
+        val depth = state.quoteDepth.coerceAtLeast(1)
+        val prefix = "> ".repeat(depth)
+        val contentOffset = Toggles.quoteContentStart(line)
+        val inner = line.substring(contentOffset)
+        val innerLine = classify(inner)
+        val innerBody = inner.substring(innerLine.prefixLength)
+        if (innerBody.isBlank()) {
+            // The empty line Return made (or an empty item in the body): leave one
+            // level. The line itself becomes the shallower empty line, so no blank
+            // nested item remains and following content keeps its own level.
+            val shallower = "> ".repeat(depth - 1)
+            val next = text.substring(0, start) + shallower + text.substring(end)
+            val newCaret = start + shallower.length
+            return Result(
+                TextEdit(next, newCaret, newCaret), Action.EXIT,
+                if (depth > 1) BlockSplit.Kind.TOGGLE else BlockSplit.Kind.TEXT,
+                if (depth > 1) LineKind.QUOTE else LineKind.TEXT,
+                marker = shallower, typedMarker = prefix, contentStart = newCaret
+            )
+        }
+        val contentStart = start + contentOffset + innerLine.prefixLength
+        if (caret <= contentStart) {
+            // Return before the first word: an empty line of the same level above,
+            // caret stays with the words.
+            val insertion = prefix + innerLine.marker + "\n"
+            val next = text.substring(0, start) + insertion + text.substring(start)
+            val newCaret = caret + insertion.length
+            return Result(
+                TextEdit(next, newCaret, newCaret), Action.CONTINUE,
+                BlockSplit.Kind.TOGGLE, LineKind.QUOTE,
+                marker = prefix + innerLine.marker, contentStart = newCaret
+            )
+        }
+        val nextMarker = when (innerLine.lineKind) {
+            LineKind.CHECK_OPEN, LineKind.CHECK_DONE -> "- [ ] "
+            LineKind.QUOTE -> "> "
+            LineKind.NUMBERED -> {
+                val style = innerLine.style ?: ListStyle.NUMBER
+                innerLine.indent +
+                    ListFormat.label(style, (innerLine.number ?: 1) + 1) +
+                    "." + ListFormat.GAP
+            }
+            LineKind.BULLET -> innerLine.marker
+            else -> ""
+        }
+        val insertion = "\n" + prefix + nextMarker
+        var next = text.substring(0, caret) + insertion + text.substring(caret)
+        val newCaret = caret + insertion.length
+        if (innerLine.lineKind == LineKind.NUMBERED) {
+            next = renumberToggleFollowing(next, newCaret, prefix, innerLine)
+        }
+        return Result(
+            TextEdit(next, newCaret, newCaret), Action.CONTINUE,
+            BlockSplit.Kind.TOGGLE, LineKind.QUOTE,
+            marker = prefix + nextMarker, contentStart = newCaret,
+            style = innerLine.style
+        )
+    }
+
+    /** Numbered items after a split inside a toggle count on, at the same quote depth. */
+    private fun renumberToggleFollowing(
+        text: String,
+        caret: Int,
+        prefix: String,
+        inserted: Line
+    ): String {
+        val lines = text.split("\n").toMutableList()
+        var expected = (inserted.number ?: 1) + 2
+        var index = Toggles.lineOfOffset(text, caret) + 1
+        val style = inserted.style ?: ListStyle.NUMBER
+        while (index < lines.size && lines[index].startsWith(prefix)) {
+            val inner = lines[index].substring(prefix.length)
+            val line = classify(inner)
+            if (line.lineKind != LineKind.NUMBERED || line.style != style ||
+                line.indent != inserted.indent
+            ) break
+            val marker = line.indent + ListFormat.label(style, expected) +
+                "." + ListFormat.GAP
+            lines[index] = prefix + marker + inner.substring(line.prefixLength)
+            expected++
+            index++
+        }
+        return lines.joinToString("\n")
+    }
+
+    /**
+     * Backspace at the visible start of a toggle line. In the body it takes one quote
+     * level off, keeping the words, so the line steps out of the toggle (or into its
+     * parent) instead of eating a quote marker character by character. On the header
+     * it protects the marker: the caret parks at the title's start and nothing is
+     * deleted. Null anywhere else, where the ordinary deletion is already right.
+     */
+    private fun backspaceToggle(text: String, caret: Int): Result? {
+        val (_, state) = toggleLineAt(text, caret) ?: return null
+        val start = lineStart(text, caret)
+        val end = lineEnd(text, caret)
+        val line = text.substring(start, end)
+        state.header?.let { header ->
+            val titleStart = start + header.titleStart
+            if (caret > titleStart) return null
+            return Result(
+                TextEdit(text, titleStart, titleStart), Action.REVERT,
+                BlockSplit.Kind.TOGGLE, LineKind.QUOTE, contentStart = titleStart
+            )
+        }
+        if (!state.inToggle) return null
+        val depth = state.quoteDepth.coerceAtLeast(1)
+        val contentOffset = Toggles.quoteContentStart(line)
+        val inner = line.substring(contentOffset)
+        val innerLine = classify(inner)
+        if (caret > start + contentOffset + innerLine.prefixLength) return null
+        val shallower = "> ".repeat(depth - 1)
+        val next = text.substring(0, start) + shallower + inner + text.substring(end)
+        val newCaret = start + shallower.length + innerLine.prefixLength
+        return Result(
+            TextEdit(next, newCaret, newCaret), Action.EXIT,
+            if (depth > 1) BlockSplit.Kind.TOGGLE else BlockSplit.Kind.TEXT,
+            if (depth > 1) LineKind.QUOTE else LineKind.TEXT,
+            marker = shallower, typedMarker = "> ".repeat(depth),
+            contentStart = newCaret
+        )
     }
 
     // ---- internals ----
@@ -640,14 +989,16 @@ object MarkdownTyping {
     }
 
     /**
-     * True when no input rule may fire at [caret]: a CODE/TABLE/IMAGE/TOGGLE block, a toggle
+     * True when no input rule may fire at [caret]: a CODE/TABLE/IMAGE block, a toggle
      * header line, a table row, or inside a fenced code block (an odd number of ``` lines above
      * the caret's line, or the caret on a fence line itself). Inline code needs no check: a
-     * marker inside backticks is never at the start of the line.
+     * marker inside backticks is never at the start of the line. A TOGGLE block is not
+     * blocked wholesale: [enterToggle]/[backspaceToggle] claim Return/Backspace inside
+     * the toggle first, and plain lines sharing the block keep the ordinary rules.
      */
     private fun blocked(text: String, caret: Int, blockKind: BlockSplit.Kind?): Boolean {
         if (blockKind == BlockSplit.Kind.CODE || blockKind == BlockSplit.Kind.TABLE ||
-            blockKind == BlockSplit.Kind.IMAGE || blockKind == BlockSplit.Kind.TOGGLE
+            blockKind == BlockSplit.Kind.IMAGE
         ) return true
         val start = lineStart(text, caret)
         val line = text.substring(start, lineEnd(text, caret))

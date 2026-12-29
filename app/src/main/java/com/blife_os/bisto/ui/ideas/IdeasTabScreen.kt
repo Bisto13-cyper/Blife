@@ -217,6 +217,25 @@ fun IdeasTabScreen(
     val topToolbarColor by viewModel.topToolbarColor.collectAsStateWithLifecycle()
     val toolbarColor by viewModel.toolbarColor.collectAsStateWithLifecycle()
     val externalColor by viewModel.notesExternalColor.collectAsStateWithLifecycle()
+    val sectionLineSpacing by viewModel.lineSpacing.collectAsStateWithLifecycle()
+    val sectionPageMargin by viewModel.pageMarginDp.collectAsStateWithLifecycle()
+    val sectionMoving by viewModel.pageMovingMode.collectAsStateWithLifecycle()
+    val sectionTransitionStyle by
+        viewModel.transitionStyle.collectAsStateWithLifecycle()
+    val sectionTransitionSpeed by
+        viewModel.transitionSpeed.collectAsStateWithLifecycle()
+    val sectionAnimations by viewModel.pageAnimations.collectAsStateWithLifecycle()
+    val sectionToolbarCompact by
+        viewModel.toolbarCompact.collectAsStateWithLifecycle()
+    val sectionToolbarIconSize by
+        viewModel.toolbarIconSize.collectAsStateWithLifecycle()
+    val sectionConfirmDelete by
+        viewModel.confirmDelete.collectAsStateWithLifecycle()
+    val sectionPageTemplate by viewModel.pageTemplate.collectAsStateWithLifecycle()
+    val sectionThemes by viewModel.notesThemes.collectAsStateWithLifecycle()
+    val sectionThemeCategories by
+        viewModel.themeCategories.collectAsStateWithLifecycle()
+    val sectionTodoDefaults by viewModel.todoDefaults.collectAsStateWithLifecycle()
     val swipeEnabled by viewModel.swipeEnabled.collectAsStateWithLifecycle()
     val ground = MaterialTheme.colorScheme.background.toArgb().toLong() and 0xFFFFFFFFL
 
@@ -903,7 +922,7 @@ fun IdeasTabScreen(
     }
 
 if (sectionSettingsOpen) {
-        com.blife_os.bisto.ui.notes.SectionSettingsDialog(
+        com.blife_os.bisto.ui.notes.SectionSettingsHost(
             title = stringResource(R.string.ideas_general_settings),
             scopeLabel = stringResource(R.string.settings_scope_ideas_default),
             defaults = defaults,
@@ -914,6 +933,44 @@ if (sectionSettingsOpen) {
             onToolbarColor = { viewModel.setToolbarColor(it) },
             externalColor = externalColor,
             onExternalColor = { viewModel.setNotesExternalColor(it) },
+            extras = com.blife_os.bisto.ui.notes.SectionSettingsExtras(
+                lineSpacing = sectionLineSpacing,
+                onLineSpacing = { viewModel.setLineSpacing(it) },
+                pageMarginDp = sectionPageMargin,
+                onPageMarginDp = { viewModel.setPageMarginDp(it) },
+                pageMovingMode = sectionMoving,
+                onPageMovingMode = { viewModel.setPageMovingMode(it) },
+                transitionStyle = sectionTransitionStyle,
+                onTransitionStyle = { viewModel.setTransitionStyle(it) },
+                transitionSpeed = sectionTransitionSpeed,
+                onTransitionSpeed = { viewModel.setTransitionSpeed(it) },
+                animationsEnabled = sectionAnimations,
+                onAnimationsEnabled = { viewModel.setPageAnimations(it) },
+                toolbarCompact = sectionToolbarCompact,
+                onToolbarCompact = { viewModel.setToolbarCompact(it) },
+                toolbarIconSize = sectionToolbarIconSize,
+                onToolbarIconSize = { viewModel.setToolbarIconSize(it) },
+                confirmDelete = sectionConfirmDelete,
+                onConfirmDelete = { viewModel.setConfirmDelete(it) },
+                pageTemplate = sectionPageTemplate,
+                onPageTemplate = { viewModel.setPageTemplate(it) },
+                themes = sectionThemes,
+                themeCategories = sectionThemeCategories,
+                onThemes = { viewModel.setNotesThemes(it) },
+                onThemeCategories = { viewModel.setThemeCategories(it) },
+                storageCounts = { viewModel.notesStorageCounts() }
+            ),
+            settingsSnapshot = { viewModel.notesSettingsSnapshot() },
+            onRestoreSettings = { viewModel.restoreNotesSettings(it) },
+            onMessage = { message = it },
+            todoContent = {
+                // Default To-do settings for Ideas live here; a list's own
+                // To-do settings stay in the To-do interface.
+                TodoSettingsContent(
+                    defaults = sectionTodoDefaults,
+                    onDefaults = { viewModel.setTodoDefaults(it) }
+                )
+            },
             doneContent = {
                 IdeasDoneSettingsContent(
                     archivedCount = archivedCount,

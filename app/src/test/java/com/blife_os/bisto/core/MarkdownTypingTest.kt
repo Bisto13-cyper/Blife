@@ -314,15 +314,23 @@ class MarkdownTypingTest {
     }
 
     @Test
-    fun a_code_table_image_or_toggle_block_never_converts() {
+    fun a_code_table_or_image_block_never_converts() {
         for (kind in listOf(
             BlockSplit.Kind.CODE, BlockSplit.Kind.TABLE,
-            BlockSplit.Kind.IMAGE, BlockSplit.Kind.TOGGLE
+            BlockSplit.Kind.IMAGE
         )) {
             assertNull(MarkdownTyping.typed("-", 1, ' ', kind))
             assertNull(MarkdownTyping.enter("•  item", 7, kind))
             assertNull(MarkdownTyping.backspace("# Title", 2, kind))
         }
+        // Inside a toggle the markers are its own furniture and never convert;
+        // Return/Backspace there are the toggle's own rules (EditorObjectsTest).
+        val toggle = "> [!toggle]+ A\n> -"
+        assertNull(
+            MarkdownTyping.typed(
+                toggle, toggle.length, ' ', BlockSplit.Kind.TOGGLE
+            )
+        )
     }
 
     @Test
@@ -425,7 +433,11 @@ class MarkdownTypingTest {
         val edit = MarkdownTyping.enter(divider, 26)!!
         assertEquals("$divider\n", edit.edit.text)
         assertEquals(27, edit.edit.selectionStart)
-        assertNull(MarkdownTyping.enter(divider, 0))
+        // Before the divider, Return opens a plain line above and the caret
+        // stays with the divider object instead of splitting it.
+        val above = MarkdownTyping.enter(divider, 0)!!
+        assertEquals("\n" + divider, above.edit.text)
+        assertEquals(1, above.edit.selectionStart)
     }
 
     // ---- Return: leaving an empty item ----
@@ -517,8 +529,10 @@ class MarkdownTypingTest {
         val divider = ListFormat.DIVIDER.repeat(26)
         assertEquals("", MarkdownTyping.backspace(divider, 26)!!.edit.text)
         assertEquals("", MarkdownTyping.backspace(divider, 13)!!.edit.text)
+        // The whole object and one newline go, so the lines around it close
+        // up with no blank line left behind.
         assertEquals(
-            "above\n\nbelow",
+            "above\nbelow",
             MarkdownTyping.backspace("above\n$divider\nbelow", 6 + 26)!!.edit.text
         )
     }
