@@ -225,6 +225,8 @@ private fun SettingsHub(
         ) {
             item {
                 Spacer(Modifier.size(8.dp))
+                SettingsNote(stringResource(R.string.settings_scope_app_wide))
+                Spacer(Modifier.size(8.dp))
                 SettingsCardGroup {
                     SettingsNavRow(
                         title = stringResource(R.string.settings_hub_look_title),

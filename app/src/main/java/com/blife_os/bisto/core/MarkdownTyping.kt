@@ -14,8 +14,12 @@ package com.blife_os.bisto.core
  *  - `- `, `* ` and `+ ` become the app's canonical bullet `•` plus [ListFormat.GAP]; `• `, `° `,
  *    `٭ `, `▪ ` and `◦ ` keep their glyph. (A stored `- ` is not hidden by [RichText], which is
  *    why the dash is canonicalised instead of kept; markdown export turns `•` back into `-`.)
- *  - `1. ` (1-3 digits, `.` or `)`) and Roman `I. ` become `1.` plus [ListFormat.GAP], the form
- *    the numbered-list toolbar already writes. The number itself stays visible, as it should.
+ *  - `1. ` (1-3 digits, `.` or `)`), Roman `I. ` and alphabetic `a. ` / `A. ` / `أ. ` become
+ *    the marker plus [ListFormat.GAP], the form the numbered-list toolbar already writes. The
+ *    marker itself stays visible, as it should. Tokens that are both Roman numerals and
+ *    letters (C. D. I. L. M. V. X.) are read in the context of the list above them, so an
+ *    A. B. C. list continues to D. instead of switching script to CI., while a genuine
+ *    I. II. III. list stays Roman.
  *  - `- [ ] ` / `- [x] ` stay as they are; [RichText] draws the box glyph in their place.
  *  - `> ` stays as it is; [RichText] hides it and draws the quote bar.
  *  - `---`, `***` and `___` become the drawn divider ([ListFormat.DIVIDER] repeated), exactly as
@@ -131,8 +135,27 @@ object MarkdownTyping {
      * Reads [line] (one line, no newline) as a block line. This recognises every stored form,
      * including imported ones the typing rules canonicalise away (`- item`, `* item`, `1) item`,
      * indented markers), so Return and Backspace behave on old text exactly as on new text.
+     *
+     * [previousLine], the contiguous list line above at the same indent, settles the tokens
+     * that are both Roman numerals and letters: C. under B. is the letter C
+     * ([ListStyle.UPPER_ALPHA] 3, so Return gives D.), while C. on its own, and II. under I.,
+     * stay Roman. Callers holding the whole text resolve the full run above the line (see
+     * classifyAt), so a D. under A. B. C. is a letter too, not the Roman five hundred.
      */
-    fun classify(line: String): Line {
+    fun classify(line: String, previousLine: String? = null): Line {
+        val previousToken = previousLine
+            ?.takeIf { indentLength(it) == indentLength(line) }
+            ?.let { orderedToken(it) }
+        val previous = previousToken?.let { ListFormat.orderedStyleOf(it) }
+        return classifyInContext(line, previousToken, previous)
+    }
+
+    /** [classify] with the line above already resolved in its own context. */
+    private fun classifyInContext(
+        line: String,
+        previousToken: String?,
+        previous: Pair<ListStyle, Int>?
+    ): Line {
         val indent = line.takeWhile { it == ' ' || it == '\t' }
         val rest = line.substring(indent.length)
         if (rest.isEmpty()) return Line(LineKind.TEXT)
@@ -183,7 +206,7 @@ object MarkdownTyping {
         }
         numberedPrefix.find(rest)?.let { match ->
             val token = match.groupValues[1]
-            val ordered = ListFormat.orderedStyleOf(token)
+            val ordered = ListFormat.orderedStyleOf(token, previousToken, previous)
             if (ordered != null) {
                 return Line(
                     LineKind.NUMBERED, indent, indent.length + match.value.length,
@@ -205,8 +228,63 @@ object MarkdownTyping {
     fun contentStart(text: String, caret: Int): Int? {
         val at = caret.coerceIn(0, text.length)
         val start = lineStart(text, at)
-        val line = classify(text.substring(start, lineEnd(text, at)))
+        val line = classifyAt(text.split("\n"), text.substring(0, start).count { it == '\n' })
         return if (line.prefixLength == 0) null else start + line.prefixLength
+    }
+
+    private fun indentLength(line: String): Int =
+        line.takeWhile { it == ' ' || it == '\t' }.length
+
+    /** The ordered marker token at the start of [line] (no dot), or null when there is none. */
+    private fun orderedToken(line: String): String? {
+        val rest = line.substring(indentLength(line))
+        return numberedPrefix.find(rest)?.groupValues?.get(1)
+    }
+
+    /**
+     * The index in [above] of the contiguous list line that gives a line at [indent] its
+     * context: the nearest ordered item at the same indent, skipping deeper-indented
+     * (nested) lines. A blank line, a shallower line, or a same-indent line that is not an
+     * ordered item breaks the run.
+     */
+    private fun contextIndexAbove(above: List<String>, indent: Int): Int? {
+        for (index in above.indices.reversed()) {
+            val line = above[index]
+            if (line.isBlank()) return null
+            val lineIndent = indentLength(line)
+            if (lineIndent > indent) continue
+            if (lineIndent < indent) return null
+            return if (orderedToken(line) != null) index else null
+        }
+        return null
+    }
+
+    /**
+     * [classify] for lines[index] with the whole contiguous run above it resolved top-down,
+     * so every item is read in its own context: A. B. C. D. is letters all the way down
+     * (D under C under B under A), I. II. III. IV. is Roman all the way down, and a nested
+     * run keeps its own reading without disturbing the outer list it sits inside.
+     */
+    private fun classifyAt(lines: List<String>, index: Int): Line {
+        val chain = mutableListOf(index)
+        var current = index
+        while (true) {
+            val context = contextIndexAbove(
+                lines.subList(0, current), indentLength(lines[current])
+            ) ?: break
+            chain += context
+            current = context
+        }
+        var previousToken: String? = null
+        var previous: Pair<ListStyle, Int>? = null
+        var result: Line? = null
+        for (lineIndex in chain.asReversed()) {
+            val line = classifyInContext(lines[lineIndex], previousToken, previous)
+            result = line
+            previousToken = orderedToken(lines[lineIndex])
+            previous = line.style?.let { style -> style to (line.number ?: 0) }
+        }
+        return result ?: classifyInContext(lines[index], null, null)
     }
 
     /**
@@ -319,25 +397,26 @@ object MarkdownTyping {
                         Line(LineKind.NUMBERED, indent, canonical.length, canonical, number = number, style = ListStyle.NUMBER)
                     )
                 }
-                ch == ' ' && body.matches(Regex("[IVXLCDM]{1,10}[.)] ")) -> {
-                    val value = ListFormat.romanValue(body.dropLast(2))
-                    if (value != null) {
-                        val canonical = indent + ListFormat.roman(value) + "." + ListFormat.GAP
-                        return converted(
-                            Action.CONVERT, canonical,
-                            Line(
-                                LineKind.NUMBERED, indent, canonical.length, canonical,
-                                number = value, roman = true, style = ListStyle.ROMAN
-                            )
-                        )
-                    }
-                }
-                // a. / A. / أ. and friends: any ordered token followed by a space.
+                // I. / a. / A. / أ. and friends: any ordered token followed by a space, read
+                // in the context of the run above. One branch for Roman and letters alike,
+                // so C. typed under B. converts as the letter C, not the Roman hundred,
+                // while II. typed under I. (or IV. on its own) stays Roman.
                 ch == ' ' && body.matches(
-                    Regex("([a-z]{1,3}|[A-Z]{1,3}|[${ListFormat.ARABIC_ALPHABET}]{1,3})[.)] ")
+                    Regex(
+                        "([IVXLCDM]{1,10}|[a-z]{1,3}|[A-Z]{1,3}|" +
+                            "[${ListFormat.ARABIC_ALPHABET}]{1,3})[.)] "
+                    )
                 ) -> {
                     val token = body.dropLast(2)
-                    val ordered = ListFormat.orderedStyleOf(token)
+                    val above = if (start == 0) emptyList()
+                    else current.substring(0, start - 1).split("\n")
+                    val context = contextIndexAbove(above, indent.length)
+                    val previousToken = context?.let { orderedToken(above[it]) }
+                    val previousLine = context?.let { classifyAt(above, it) }
+                    val previous = previousLine?.style?.let { style ->
+                        style to (previousLine.number ?: 0)
+                    }
+                    val ordered = ListFormat.orderedStyleOf(token, previousToken, previous)
                     if (ordered != null) {
                         val canonical = indent + ListFormat.label(ordered.first, ordered.second) +
                             "." + ListFormat.GAP
@@ -388,7 +467,8 @@ object MarkdownTyping {
         val start = lineStart(text, at)
         val end = lineEnd(text, at)
         val lineText = text.substring(start, end)
-        val line = classify(lineText)
+        // In context, so Return on C. under A. B. gives D., not CI.
+        val line = classifyAt(text.split("\n"), text.substring(0, start).count { it == '\n' })
         if (line.lineKind == LineKind.TEXT || line.lineKind == LineKind.TABLE) return null
 
         if (line.lineKind == LineKind.DIVIDER) {
@@ -487,7 +567,7 @@ object MarkdownTyping {
         val start = lineStart(text, at)
         val end = lineEnd(text, at)
         val lineText = text.substring(start, end)
-        val line = classify(lineText)
+        val line = classifyAt(text.split("\n"), text.substring(0, start).count { it == '\n' })
         if (line.prefixLength == 0) return null
 
         if (line.lineKind == LineKind.DIVIDER) {
@@ -596,7 +676,9 @@ object MarkdownTyping {
         var expected = (inserted.number ?: 1) + 1
         var index = caretLine + 1
         while (index < lines.size) {
-            val line = classify(lines[index])
+            // In context: the follower a split just duplicated (C. under the inserted C.
+            // of an A. B. C. list) still reads as a letter, so it renumbers to D.
+            val line = classifyAt(lines, index)
             if (line.lineKind != LineKind.NUMBERED || line.style != inserted.style ||
                 line.indent != inserted.indent
             ) break
@@ -612,7 +694,9 @@ object MarkdownTyping {
     /** Wraps a [ListFormat.autoFormat] edit so legacy shortcuts report through the same Result. */
     private fun legacy(edit: TextEdit, typedMarker: String): Result {
         val start = lineStart(edit.text, edit.selectionStart)
-        val line = classify(edit.text.substring(start, lineEnd(edit.text, edit.selectionStart)))
+        val line = classifyAt(
+            edit.text.split("\n"), edit.text.substring(0, start).count { it == '\n' }
+        )
         return Result(
             edit,
             if (line.lineKind == LineKind.DIVIDER) Action.DIVIDER else Action.CONVERT,

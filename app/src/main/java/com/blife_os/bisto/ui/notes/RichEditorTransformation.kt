@@ -62,6 +62,9 @@ class RichEditorTransformation(private val colours: EditorColours) : VisualTrans
                 SpanKind.UNDERLINE -> SpanStyle(textDecoration = TextDecoration.Underline)
                 SpanKind.STRIKE -> SpanStyle(textDecoration = TextDecoration.LineThrough)
                 SpanKind.CODE -> SpanStyle(fontFamily = FontFamily.Monospace, background = colours.code)
+                // The toggle marker glyph only holds the chevron's place in the text; the
+                // editor draws the real, tappable, rotating chevron over it (BlockPage).
+                SpanKind.TOGGLE_MARKER -> SpanStyle(color = Color.Transparent)
                 SpanKind.HIGHLIGHT -> SpanStyle(background = colours.highlight)
                 SpanKind.LINK -> SpanStyle(color = colours.accent, textDecoration = TextDecoration.Underline)
                 SpanKind.INK -> SpanStyle(

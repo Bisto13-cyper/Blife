@@ -15,8 +15,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,6 +66,8 @@ fun EditorToolbar(
     compact: Boolean = false,
     /** Glyph size from Toolbar settings; null keeps the density default. */
     iconSizeSp: Int? = null,
+    /** Bottom-toolbar surface colour (§6); null keeps the theme surface. */
+    containerColor: androidx.compose.ui.graphics.Color? = null,
     modifier: Modifier = Modifier
 ) {
     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
@@ -71,12 +75,22 @@ fun EditorToolbar(
         modifier = modifier
             .fillMaxWidth()
             .height(if (compact) 38.dp else 52.dp)
-            .background(MaterialTheme.colorScheme.surface)
+            .background(containerColor ?: MaterialTheme.colorScheme.surface)
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Start
     ) {
+        val contentColor = containerColor?.let {
+            androidx.compose.ui.graphics.Color(
+                com.blife_os.bisto.core.Contrast.readable(
+                    it.toArgb().toLong() and 0xFFFFFFFFL
+                )
+            )
+        } ?: MaterialTheme.colorScheme.onSurface
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalToolbarContentColor provides contentColor
+        ) {
         com.blife_os.bisto.core.EditorToolbarModel.editingOnly(actions).forEach { action ->
             when (action) {
                 com.blife_os.bisto.core.EditorAction.COLOUR ->
@@ -122,8 +136,12 @@ fun EditorToolbar(
                 com.blife_os.bisto.core.EditorAction.STYLE -> Unit
             }
         }
+        }
     }
 }
+
+private val LocalToolbarContentColor =
+    compositionLocalOf { androidx.compose.ui.graphics.Color.Unspecified }
 
 @Composable
 private fun ToolButton(
@@ -132,7 +150,7 @@ private fun ToolButton(
     description: String = label,
     active: Boolean = false,
     onClick: () -> Unit,
-    tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
+    tint: androidx.compose.ui.graphics.Color = LocalToolbarContentColor.current,
     weight: FontWeight = FontWeight.SemiBold,
     enabled: Boolean = true,
     decoration: androidx.compose.ui.text.style.TextDecoration? = null

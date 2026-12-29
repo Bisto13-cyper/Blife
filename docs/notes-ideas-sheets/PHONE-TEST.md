@@ -1,4 +1,4 @@
-# Blife 0.51.1 — phone test checklist
+# Blife 0.52.0 — phone test checklist
 
 For the owner, in order. The Notes/Ideas editor specification (Steps
 1–7, 0.49.0), Round 15 (0.50.0) and the Notes Settings specification
@@ -19,7 +19,7 @@ step number, and keep the backup from step 0.
    build migrates the database **v35 → v36** (page margin/image/
    alignment overrides, idea completion dates) on first open; older
    builds migrate through every step in between.
-3. Install the 0.51.1 debug APK over the old one (same
+3. Install the 0.52.0 debug APK over the old one (same
    `com.blife_os.bisto.debug` package; do not uninstall first, or the
    data goes with it).
 
@@ -29,7 +29,7 @@ step number, and keep the backup from step 0.
       real tasks/habits.
 - [ ] Notes, Ideas, Sheets, People, Projects, Roadmap all show your
       existing content with titles/covers intact.
-- [ ] Settings shows version 0.51.1.
+- [ ] Settings shows version 0.52.0.
 
 ## 2. Notes editor (Phase 1–2)
 
@@ -364,3 +364,35 @@ more than a description.
       where you left them; edits made before leaving are still there.
 - [ ] Repeat with image/table pages and rapid repeated page changes:
       no flicker, no stale page, no duplicated animation.
+
+
+## 10. Settings ownership, toolbars, lists, Back (0.52.0)
+
+- [ ] Page settings (gear inside a note/idea) no longer contain
+      To-do or Done. To-do settings open from the gear inside a
+      to-do list itself; Done is in Ideas general settings (gear on
+      the Ideas tab) and opens the same archive.
+- [ ] Notes/Ideas tab gear: general settings with scope label
+      (Notes/Ideas default); page/background/margin/text/external
+      colours, paper, alignment, text size apply to pages that
+      never overrode them; a page with its own override keeps it,
+      and "Use section default" in that page returns it to inheriting.
+- [ ] Top toolbar colour changes only the top bar (back/title/gear
+      stay readable); bottom toolbar colour changes only the bottom
+      editing bar surface, not the page behind it. Previews in
+      Toolbar settings match the real bars.
+- [ ] Colour picker spectrum + hue: press, hold and drag
+      continuously — value and preview follow the finger, no
+      repeated taps, no jump on grab. Custom colour entry exists
+      in page-background swatches and Roadmap appearance too.
+- [ ] Uppercase list A. B. C. … continues D. E. … Z. (not Roman);
+      lowercase a.–z. and Arabic أ. ب. ج. unchanged; Roman
+      I. II. III. still Roman.
+- [ ] Toggle `>` marker: tap the marker itself to expand/collapse
+      (rotates), nested levels indent progressively, collapsing a
+      parent hides all descendants, expanding restores them.
+- [ ] Back: dialog/popup closes first; inner screen returns to its
+      parent; on a non-main tab Back returns to the first/main tab;
+      on the main tab Back shows Stay/Exit — Stay (or Back on the
+      dialog) keeps the app open, Exit closes. Edge swipe behaves
+      the same. Keyboard-open Back only hides the keyboard.

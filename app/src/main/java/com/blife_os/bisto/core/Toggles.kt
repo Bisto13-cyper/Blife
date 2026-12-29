@@ -11,6 +11,20 @@ package com.blife_os.bisto.core
  *
  * `+` means open and `-` means closed, which is what makes the state persist: it is part of the
  * document, not a screen setting that a reload would forget.
+ *
+ * Toggles nest by quote depth, the way Markdown quotes do: a toggle inside another toggle's
+ * body carries one more `>` on every line it owns, header and body alike.
+ *
+ *     > [!toggle]+ Physics
+ *     > speed
+ *     > > [!toggle]- Mechanics
+ *     > > velocity
+ *     > waves
+ *
+ * A toggle owns the lines that follow it until a blank/non-quote line, a header at its own
+ * depth or shallower (a sibling, not a child), or a body line shallower than it (its parent's
+ * body resuming). Closing a toggle therefore hides every descendant, and reopening it restores
+ * the hierarchy exactly, because each nested toggle keeps its own `+`/`-` in the text.
  */
 object Toggles {
 
@@ -18,18 +32,48 @@ object Toggles {
     const val OPEN = "+"
     const val CLOSED = "-"
 
+    /** Deepest indent the editor draws; deeper nesting still works, it just stops marching right. */
+    const val MAX_INDENT_LEVEL = 6
+
+    /** Visible spaces per indent level: one level aligns a body under its toggle's title. */
+    const val INDENT_SPACES = 2
+
     data class Block(
         /** Line index of the toggle's header. */
         val startLine: Int,
         /** Last line that belongs to the toggle, header included. */
         val endLine: Int,
         val title: String,
-        val collapsed: Boolean
+        val collapsed: Boolean,
+        /** Quote depth of the header: 1 at the top, 2 nested in another toggle, and so on. */
+        val depth: Int = 1
+    )
+
+    /** A toggle header line, read with its nesting depth. */
+    data class Header(
+        val depth: Int,
+        val collapsed: Boolean,
+        val title: String,
+        /** Index in the line where the title's first character sits. */
+        val titleStart: Int
+    )
+
+    /**
+     * One line as the toggle tree sees it: whether it starts a toggle, how far it indents,
+     * and whether a collapsed ancestor hides it. [indentLevel] is uncapped; rendering caps
+     * it at [MAX_INDENT_LEVEL].
+     */
+    data class LineState(
+        val header: Header?,
+        val quoteDepth: Int,
+        val indentLevel: Int,
+        /** Hidden by a collapsed ancestor toggle (a toggle never hides its own header). */
+        val hidden: Boolean,
+        /** A body line owned by some toggle, as opposed to a plain quote or plain text. */
+        val inToggle: Boolean
     )
 
     private fun lines(text: String): List<String> = text.split("\n")
-
-    private fun isQuoteLine(line: String): Boolean = line.trimStart().startsWith(">")
 
     /** True when this line starts a toggle, and the title it carries. */
     fun header(line: String): Pair<Boolean, String>? = headerOf(line)
@@ -43,36 +87,145 @@ object Toggles {
         return collapsed to title
     }
 
-    /** Every toggle in the text, in order. */
+    /** How many quote markers lead this line: 0 for plain text, 2 for `> > nested`. */
+    fun quoteDepth(line: String): Int {
+        var index = 0
+        var depth = 0
+        while (true) {
+            while (index < line.length && line[index] == ' ') index++
+            if (index < line.length && line[index] == '>') {
+                depth++
+                index++
+            } else {
+                return depth
+            }
+        }
+    }
+
+    /**
+     * Index just past the quote markers (and one space after the last), where the line's
+     * words start; 0 when the line is not quoted at all.
+     */
+    fun quoteContentStart(line: String): Int {
+        var index = 0
+        var depth = 0
+        while (true) {
+            var probe = index
+            while (probe < line.length && line[probe] == ' ') probe++
+            if (probe < line.length && line[probe] == '>') {
+                depth++
+                index = probe + 1
+            } else {
+                break
+            }
+        }
+        if (depth == 0) return 0
+        if (index < line.length && line[index] == ' ') index++
+        return index
+    }
+
+    /** The toggle header this line is, at any nesting depth, or null. */
+    fun headerAt(line: String): Header? {
+        val depth = quoteDepth(line)
+        if (depth == 0) return null
+        var index = quoteContentStart(line)
+        if (!line.startsWith(MARKER, index)) return null
+        index += MARKER.length
+        val collapsed = index < line.length && line[index] == '-'
+        if (index < line.length && (line[index] == '+' || line[index] == '-')) index++
+        while (index < line.length && line[index] == ' ') index++
+        return Header(
+            depth = depth,
+            collapsed = collapsed,
+            title = line.substring(index).trimEnd(),
+            titleStart = index
+        )
+    }
+
+    /** True when [line] ends the toggle at [depth] instead of belonging to it. */
+    private fun endsToggle(line: String, depth: Int): Boolean {
+        val quote = quoteDepth(line)
+        if (quote == 0) return true
+        val header = headerAt(line)
+        // A header at the same depth is a sibling, a shallower one an uncle: both end this
+        // toggle. A body line shallower than the toggle is its parent's body resuming.
+        return if (header != null) header.depth <= depth else quote < depth
+    }
+
+    /**
+     * Every toggle in the text, parents before their children. A toggle's [Block.endLine]
+     * covers its whole subtree, so a parent's range contains its nested toggles' ranges.
+     */
     fun blocks(text: String): List<Block> {
         val all = lines(text)
         val found = mutableListOf<Block>()
-        var index = 0
-        while (index < all.size) {
-            val header = headerOf(all[index])
-            if (header == null) {
-                index++
-                continue
-            }
+        for (index in all.indices) {
+            val header = headerAt(all[index]) ?: continue
             var end = index
-            while (end + 1 < all.size && isQuoteLine(all[end + 1])) end++
-            found += Block(startLine = index, endLine = end, title = header.second, collapsed = header.first)
-            index = end + 1
+            while (end + 1 < all.size && !endsToggle(all[end + 1], header.depth)) end++
+            found += Block(
+                startLine = index,
+                endLine = end,
+                title = header.title,
+                collapsed = header.collapsed,
+                depth = header.depth
+            )
         }
         return found
     }
 
-    /** The toggle whose header or body the caret is in, if any. */
+    /** The deepest toggle whose header or body the caret is in, if any. */
     fun blockAt(text: String, offset: Int): Block? {
         val line = lineOfOffset(text, offset)
-        return blocks(text).firstOrNull { line in it.startLine..it.endLine }
+        return blocks(text)
+            .filter { line in it.startLine..it.endLine }
+            .maxByOrNull { it.depth }
+    }
+
+    /**
+     * The toggle tree read line by line, in line order. This is what rendering uses: a line
+     * is hidden exactly when a collapsed ancestor owns it, so closing a toggle hides all of
+     * its descendants while each descendant keeps its own open/closed state for reopening.
+     */
+    fun lineStates(text: String): List<LineState> {
+        val states = mutableListOf<LineState>()
+        // Toggles still open above the current line, outermost first.
+        val ancestors = mutableListOf<Header>()
+        for (line in lines(text)) {
+            val quote = quoteDepth(line)
+            val header = headerAt(line)
+            while (ancestors.isNotEmpty()) {
+                val top = ancestors.last()
+                val ended = when {
+                    quote == 0 -> true
+                    header != null -> header.depth <= top.depth
+                    else -> quote < top.depth
+                }
+                if (!ended) break
+                ancestors.removeAt(ancestors.size - 1)
+            }
+            val indentLevel = when {
+                header != null -> header.depth - 1
+                ancestors.isNotEmpty() -> quote
+                else -> 0
+            }
+            states += LineState(
+                header = header,
+                quoteDepth = quote,
+                indentLevel = indentLevel,
+                hidden = ancestors.any { it.collapsed },
+                inToggle = header == null && ancestors.isNotEmpty()
+            )
+            if (header != null) ancestors += header
+        }
+        return states
     }
 
     /** Opens or closes the toggle at [startLine] by rewriting its marker character. */
     fun setCollapsed(text: String, startLine: Int, collapsed: Boolean): TextEdit? {
         val all = lines(text).toMutableList()
         val line = all.getOrNull(startLine) ?: return null
-        if (headerOf(line) == null) return null
+        if (headerAt(line) == null) return null
         val markerIndex = line.indexOf(MARKER)
         val afterMarker = markerIndex + MARKER.length
         val stateChar = line.getOrNull(afterMarker)?.toString()

@@ -107,7 +107,15 @@ object FormatState {
                 val lineStart = text.lastIndexOf('\n', (from - 1).coerceAtLeast(0))
                     .let { if (it < 0 || from == 0) 0 else it + 1 }
                 val lineEnd = text.indexOf('\n', from).let { if (it < 0) text.length else it }
-                MarkdownTyping.classify(text.substring(lineStart, lineEnd)).style
+                val previousLine = if (lineStart == 0) null else {
+                    val prevEnd = lineStart - 1
+                    val prevStart = text.lastIndexOf('\n', (prevEnd - 1).coerceAtLeast(0))
+                        .let { if (it < 0 || prevEnd == 0) 0 else it + 1 }
+                    text.substring(prevStart, prevEnd)
+                }
+                MarkdownTyping.classify(
+                    text.substring(lineStart, lineEnd), previousLine
+                ).style
             }
         )
     }

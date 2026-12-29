@@ -10,7 +10,7 @@ package com.blife_os.bisto.core
  */
 enum class LineKind { HEADING1, HEADING2, HEADING3, BULLET, NUMBERED, CHECK_OPEN, CHECK_DONE, QUOTE, CODE, DIVIDER, TABLE, TEXT }
 
-enum class SpanKind { BOLD, ITALIC, UNDERLINE, STRIKE, CODE, HIGHLIGHT, LINK, INK }
+enum class SpanKind { BOLD, ITALIC, UNDERLINE, STRIKE, CODE, HIGHLIGHT, LINK, INK, TOGGLE_MARKER }
 
 /** One styled stretch, in the coordinates of the text as stored. */
 data class TextSpan(
@@ -36,7 +36,21 @@ data class RenderedText(
     val spans: List<TextSpan>,
     val lines: List<LineInfo>,
     val origToVisible: IntArray,
-    val visibleToOrig: IntArray
+    val visibleToOrig: IntArray,
+    /** Visible toggle markers, for the editor's tappable chevrons over the text. */
+    val toggleMarkers: List<ToggleMarker> = emptyList()
+)
+
+/** One toggle header's marker as drawn: where it sits in the visible text, and its state. */
+data class ToggleMarker(
+    /** Offset of the marker glyph in the visible text. */
+    val visibleOffset: Int,
+    /** Line index of the header in the stored text, for [Toggles.setCollapsed]. */
+    val startLine: Int,
+    val collapsed: Boolean,
+    /** Indent level of the header (0 at the top), uncapped. */
+    val level: Int,
+    val title: String
 )
 
 object RichText {
@@ -131,24 +145,12 @@ object RichText {
             visible.append(ch)
         }
 
-        // A closed toggle hides its body: those lines take no room on screen, but their offsets
-        // still map into the text so the caret can never land in the wrong place.
-        val collapsedBody = mutableSetOf<Int>()
-        run {
-            val allLines = source.split("\n")
-            var lineNumber = 0
-            for (line in allLines) {
-                val header = com.blife_os.bisto.core.Toggles.header(line)
-                if (header != null && header.first) {
-                    var next = lineNumber + 1
-                    while (next < allLines.size && allLines[next].trimStart().startsWith(">")) {
-                        collapsedBody += next
-                        next++
-                    }
-                }
-                lineNumber++
-            }
-        }
+        // The toggle tree, line by line: a closed toggle hides every descendant line (nested
+        // headers and their bodies included), and each line knows how far it indents. Hidden
+        // lines take no room on screen, but their offsets still map into the text so the
+        // caret can never land in the wrong place.
+        val toggleStates = Toggles.lineStates(source)
+        val toggleMarkers = mutableListOf<ToggleMarker>()
 
         var lineStart = 0
         var i = 0
@@ -158,7 +160,8 @@ object RichText {
             val lineEnd = if (newline < 0) source.length else newline
             val line = source.substring(lineStart, lineEnd)
             val lineVisibleStart = visible.length
-            if (lineNumber in collapsedBody) {
+            val toggleState = toggleStates.getOrNull(lineNumber)
+            if (toggleState?.hidden == true) {
                 // Hidden lines take no room, but every offset in them (the newline
                 // included) maps to the next visible position - never to 0, which
                 // threw the caret to the top of the block.
@@ -173,21 +176,36 @@ object RichText {
                 lineStart = nextStart
                 continue
             }
-            val toggle = com.blife_os.bisto.core.Toggles.header(line)
+            val toggle = toggleState?.header
             if (toggle != null) {
-                val (collapsed, title) = toggle
                 for (k in 0 until line.length) origToVisible[lineStart + k] = visible.length
-                put(if (collapsed) '\u25B8' else '\u25BE', lineStart)
+                // Nested toggles step right level by level, capped so deep nesting still
+                // leaves room for words. The indent is drawn, never stored.
+                val indent = minOf(toggleState.indentLevel, Toggles.MAX_INDENT_LEVEL) *
+                    Toggles.INDENT_SPACES
+                repeat(indent) { put(' ', lineStart) }
+                val markerAt = visible.length
+                put(if (toggle.collapsed) '\u25B8' else '\u25BE', lineStart)
+                // The glyph reserves the marker's place in the text; the editor draws its
+                // own larger, rotating chevron over it and makes that the tap target.
+                spans += TextSpan(markerAt, markerAt + 1, SpanKind.TOGGLE_MARKER)
+                toggleMarkers += ToggleMarker(
+                    visibleOffset = markerAt,
+                    startLine = lineNumber,
+                    collapsed = toggle.collapsed,
+                    level = toggleState.indentLevel,
+                    title = toggle.title
+                )
+                put(' ', lineStart)
                 put(' ', lineStart)
                 val titleStart = visible.length
                 // Title characters map to their real offsets in the header line, so
                 // tapping or editing the title lands in the title, not at offset 0
                 // of the line (which inserted typed text before the toggle marker).
-                val titleAt = if (title.isEmpty()) line.length else line.indexOf(title)
-                title.forEachIndexed { index, ch ->
-                    val from = if (titleAt >= 0) lineStart + titleAt + index else lineStart
+                toggle.title.forEachIndexed { index, ch ->
+                    val from = lineStart + toggle.titleStart + index
                     put(ch, from)
-                    if (titleAt >= 0) origToVisible[from] = visible.length - 1
+                    origToVisible[from] = visible.length - 1
                 }
                 lines += LineInfo(lineVisibleStart, visible.length, LineKind.TEXT)
                 spans += TextSpan(titleStart, visible.length, SpanKind.BOLD)
@@ -206,9 +224,23 @@ object RichText {
             }
             val prefix = prefixOf(line)
             var index = 0
+            var lineKind: LineKind? = null
 
-            // The marker at the front is hidden; a checkbox keeps its box as one visible glyph.
-            if (prefix != null && prefix.length > 0) {
+            if (toggleState?.inToggle == true) {
+                // A toggle's body: every quote marker comes off (nested bodies carry more
+                // than one) and the line steps in under its toggle's title, level by level,
+                // capped like the headers. The stored line is untouched.
+                val indent = minOf(toggleState.indentLevel, Toggles.MAX_INDENT_LEVEL) *
+                    Toggles.INDENT_SPACES
+                repeat(indent) { put(' ', lineStart) }
+                val contentStart = Toggles.quoteContentStart(line)
+                for (k in 0 until contentStart) {
+                    origToVisible[lineStart + k] = visible.length
+                }
+                index = contentStart
+                lineKind = LineKind.QUOTE
+            } else if (prefix != null && prefix.length > 0) {
+                // The marker at the front is hidden; a checkbox keeps its box as one visible glyph.
                 for (k in 0 until prefix.indent) {
                     put(' ', lineStart + k)
                     origToVisible[lineStart + k] = visible.length - 1
@@ -369,7 +401,7 @@ object RichText {
             if (highlightStart >= 0) spans += TextSpan(highlightStart, visible.length, SpanKind.HIGHLIGHT)
             if (underlineStart >= 0) spans += TextSpan(underlineStart, visible.length, SpanKind.UNDERLINE)
 
-            val kind = prefix?.kind ?: LineKind.TEXT
+            val kind = lineKind ?: prefix?.kind ?: LineKind.TEXT
             lines += LineInfo(lineVisibleStart, visible.length, kind)
 
             if (newline < 0) {
@@ -423,7 +455,8 @@ object RichText {
             spans = spans.filter { it.end > it.start },
             lines = lines,
             origToVisible = origToVisible,
-            visibleToOrig = visibleToOrig.toIntArray()
+            visibleToOrig = visibleToOrig.toIntArray(),
+            toggleMarkers = toggleMarkers
         )
     }
 

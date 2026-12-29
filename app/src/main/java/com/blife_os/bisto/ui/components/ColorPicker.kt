@@ -4,8 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +42,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -620,25 +620,34 @@ private fun SpectrumTab(selected: String, onChoose: (String) -> Unit) {
     val hueColor = blifeColorOrNull(
         BlifeColor.hexOf(BlifeColor.Hsv(hue, 1f, 1f))
     ) ?: Color.Blue
+    // Both controls below use ONE pointerInput with a constant key. Keying
+    // it on hue/selected (as before, with separate tap and drag detectors)
+    // restarted the detector on every colour change the drag itself
+    // produced, cancelling the in-flight gesture after its first event:
+    // the finger stayed down but no detector was listening for it any
+    // more, so the spectrum only ever answered taps. The gesture block
+    // now outlives recompositions and reads the live values through
+    // rememberUpdatedState instead of capturing stale ones.
+    val currentHue by rememberUpdatedState(hue)
+    val currentHsv by rememberUpdatedState(hsv)
+    val currentOnChoose by rememberUpdatedState(onChoose)
     Column(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .clip(RoundedCornerShape(12.dp))
-                .pointerInput(hue) {
-                    detectTapGestures { offset ->
-                        val s = (offset.x / size.width).coerceIn(0f, 1f)
-                        val v = 1f - (offset.y / size.height).coerceIn(0f, 1f)
-                        onChoose(BlifeColor.hexOf(BlifeColor.Hsv(hue, s, v)))
-                    }
-                }
-                .pointerInput(hue) {
-                    detectDragGestures { change, _ ->
-                        change.consume()
-                        val s = (change.position.x / size.width).coerceIn(0f, 1f)
-                        val v = 1f - (change.position.y / size.height).coerceIn(0f, 1f)
-                        onChoose(BlifeColor.hexOf(BlifeColor.Hsv(hue, s, v)))
+                .pointerInput(Unit) {
+                    // Position-based: the whole surface is the touch
+                    // target and the handle centres on the finger, so
+                    // press, hold and drag all apply the same mapping
+                    // with no grab offset and no jump.
+                    trackPositionDrag { position ->
+                        val s = (position.x / size.width).coerceIn(0f, 1f)
+                        val v = 1f - (position.y / size.height).coerceIn(0f, 1f)
+                        currentOnChoose(
+                            BlifeColor.hexOf(BlifeColor.Hsv(currentHue, s, v))
+                        )
                     }
                 }
         ) {
@@ -657,13 +666,13 @@ private fun SpectrumTab(selected: String, onChoose: (String) -> Unit) {
                 )
                 drawCircle(
                     color = Color.White,
-                    radius = 11.dp.toPx(),
+                    radius = 14.dp.toPx(),
                     center = indicator,
                     style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx())
                 )
                 drawCircle(
                     color = Color.Black.copy(alpha = 0.55f),
-                    radius = 11.dp.toPx(),
+                    radius = 14.dp.toPx(),
                     center = indicator,
                     style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
                 )
@@ -673,28 +682,22 @@ private fun SpectrumTab(selected: String, onChoose: (String) -> Unit) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(36.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .pointerInput(selected) {
-                    detectTapGestures { offset ->
-                        val nextHue = (offset.x / size.width).coerceIn(0f, 1f) * 360f
-                        hue = nextHue
-                        onChoose(
-                            BlifeColor.hexOf(
-                                BlifeColor.Hsv(nextHue, hsv.saturation, hsv.value)
-                            )
-                        )
-                    }
-                }
-                .pointerInput(selected) {
-                    detectDragGestures { change, _ ->
-                        change.consume()
+                // 48dp tall: the full strip is the touch target, easy to
+                // grab and hold while dragging along it.
+                .height(48.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .pointerInput(Unit) {
+                    trackPositionDrag { position ->
                         val nextHue =
-                            (change.position.x / size.width).coerceIn(0f, 1f) * 360f
+                            (position.x / size.width).coerceIn(0f, 1f) * 360f
                         hue = nextHue
-                        onChoose(
+                        currentOnChoose(
                             BlifeColor.hexOf(
-                                BlifeColor.Hsv(nextHue, hsv.saturation, hsv.value)
+                                BlifeColor.Hsv(
+                                    nextHue,
+                                    currentHsv.saturation,
+                                    currentHsv.value
+                                )
                             )
                         )
                     }
@@ -710,10 +713,49 @@ private fun SpectrumTab(selected: String, onChoose: (String) -> Unit) {
                 val x = (hue / 360f).coerceIn(0f, 1f) * size.width
                 drawCircle(
                     color = Color.White,
-                    radius = 12.dp.toPx(),
+                    radius = 14.dp.toPx(),
                     center = Offset(x, size.height / 2f),
                     style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx())
                 )
+                drawCircle(
+                    color = Color.Black.copy(alpha = 0.55f),
+                    radius = 14.dp.toPx(),
+                    center = Offset(x, size.height / 2f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Press-hold-drag tracking for the spectrum and hue strip: [apply] runs
+ * the moment the finger lands (no touch-slop dead zone, no waiting for
+ * release like a tap), then again on every move until that same finger
+ * lifts or is cancelled, consuming each change so nothing else in the
+ * dialog reacts to the drag. Only the first finger is tracked; a second
+ * finger neither moves the value nor takes over when the first lifts,
+ * so the handle never jumps. Positions may leave the bounds while
+ * dragging; callers clamp them.
+ */
+private suspend fun PointerInputScope.trackPositionDrag(apply: (Offset) -> Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val down = awaitPointerEvent().changes
+                .firstOrNull { it.pressed && !it.previousPressed }
+                ?: continue
+            down.consume()
+            apply(down.position)
+            while (true) {
+                val change = awaitPointerEvent().changes
+                    .firstOrNull { it.id == down.id }
+                    ?: break
+                // Apply the final position too, so a quick tap or a
+                // release between move events lands exactly where the
+                // finger is; on cancel this re-applies the last value.
+                apply(change.position)
+                change.consume()
+                if (!change.pressed) break
             }
         }
     }

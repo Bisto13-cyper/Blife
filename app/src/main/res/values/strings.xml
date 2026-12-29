@@ -1788,4 +1788,23 @@
     <string name="table_color_text">Table text</string>
     <string name="table_color_clear">Clear table colours</string>
     <string name="settings_text_size">Text size</string>
+    <string name="exit_title">Exit Blife?</string>
+    <string name="exit_body">Do you want to close the app?</string>
+    <string name="exit_stay">Stay</string>
+    <string name="exit_exit">Exit</string>
+    <string name="settings_top_toolbar_color">Top toolbar colour</string>
+    <string name="settings_top_toolbar_body">The bar with Back and the settings gear</string>
+    <string name="settings_bottom_toolbar_color">Bottom toolbar colour</string>
+    <string name="settings_bottom_toolbar_body">The editing tools bar at the bottom</string>
+    <string name="settings_section_appearance_note">Applies to all pages in this section. A page with its own override keeps it; use “Use section default” in that page to follow these again.</string>
+    <string name="settings_paper">Paper</string>
+    <string name="settings_alignment">Alignment</string>
+    <string name="settings_text_size_value">Text size · %1$d</string>
+    <string name="settings_scope_app_wide">App-wide</string>
+    <string name="settings_scope_notes_default">Notes default</string>
+    <string name="settings_scope_ideas_default">Ideas default</string>
+    <string name="settings_scope_todo_only">To-do only</string>
+    <string name="settings_use_section_default">Use section default</string>
+    <string name="notes_general_settings">Notes settings</string>
+    <string name="ideas_general_settings">Ideas settings</string>
 </resources>

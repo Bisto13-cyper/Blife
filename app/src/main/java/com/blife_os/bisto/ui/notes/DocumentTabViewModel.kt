@@ -662,6 +662,9 @@ abstract class DocumentTabViewModel(
     val notesExternalImage = prefs.notesExternalImage
     fun setNotesExternalImage(path: String?) = prefs.setNotesExternalImage(path)
 
+    val topToolbarColor = prefs.topToolbarColor
+    fun setTopToolbarColor(hex: String?) = prefs.setTopToolbarColor(hex)
+
     val toolbarColor = prefs.toolbarColor
     fun setToolbarColor(hex: String?) = prefs.setToolbarColor(hex)
 

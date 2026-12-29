@@ -117,3 +117,151 @@ class ToggleRenderingTest {
         assertTrue(mapped in 0..rendered.text.length)
     }
 }
+
+/**
+ * Nested toggles (spec §8): quote depth is the hierarchy, closing a toggle hides every
+ * descendant, and reopening restores each nested toggle's own state.
+ */
+class NestedTogglesTest {
+
+    private val nested = "> [!toggle]+ Physics\n" +
+        "> speed\n" +
+        "> > [!toggle]- Mechanics\n" +
+        "> > velocity\n" +
+        "> > > [!toggle]+ Deep\n" +
+        "> > > buried\n" +
+        "> waves\n" +
+        "\n" +
+        "> [!toggle]+ Maths\n" +
+        "> algebra"
+
+    @Test
+    fun nested_headers_read_their_depth_title_and_state() {
+        val blocks = Toggles.blocks(nested)
+        assertEquals(4, blocks.size)
+        assertEquals(1, blocks[0].depth)
+        assertEquals(2, blocks[1].depth)
+        assertEquals("Mechanics", blocks[1].title)
+        assertTrue(blocks[1].collapsed)
+        assertEquals(3, blocks[2].depth)
+        // The parent's range covers its whole subtree; the sibling starts after the blank.
+        assertEquals(6, blocks[0].endLine)
+        assertEquals(8, blocks[3].startLine)
+    }
+
+    @Test
+    fun adjacent_sibling_toggles_are_not_merged() {
+        val text = "> [!toggle]- A\n> a\n> [!toggle]+ B\n> b"
+        val blocks = Toggles.blocks(text)
+        assertEquals(2, blocks.size)
+        assertEquals(1, blocks[0].endLine)
+        assertEquals(3, blocks[1].endLine)
+    }
+
+    @Test
+    fun the_caret_finds_the_deepest_toggle_it_is_inside() {
+        val inDeep = nested.indexOf("buried")
+        assertEquals("Deep", Toggles.blockAt(nested, inDeep)?.title)
+        val inParentBody = nested.indexOf("waves")
+        assertEquals("Physics", Toggles.blockAt(nested, inParentBody)?.title)
+    }
+
+    @Test
+    fun closing_a_parent_hides_all_descendants_and_reopening_restores_them() {
+        val closed = Toggles.setCollapsed(nested, 0, true)!!.text
+        val renderedClosed = RichText.render(closed)
+        assertTrue(renderedClosed.text.contains("Physics"))
+        assertFalse(renderedClosed.text.contains("speed"))
+        assertFalse(renderedClosed.text.contains("Mechanics"))
+        assertFalse(renderedClosed.text.contains("velocity"))
+        assertFalse(renderedClosed.text.contains("Deep"))
+        assertFalse(renderedClosed.text.contains("waves"))
+        // The sibling toggle after the blank line is untouched.
+        assertTrue(renderedClosed.text.contains("Maths"))
+        assertTrue(renderedClosed.text.contains("algebra"))
+        // Only the parent's marker character changed; every other character survives.
+        assertEquals(nested.replaceFirst("[!toggle]+", "[!toggle]-"), closed)
+
+        val reopened = Toggles.setCollapsed(closed, 0, false)!!.text
+        assertEquals(nested, reopened)
+        val rendered = RichText.render(reopened)
+        assertTrue(rendered.text.contains("Mechanics"))
+        // Mechanics kept its own closed state through the parent's close/reopen.
+        assertFalse(rendered.text.contains("velocity"))
+        assertFalse(rendered.text.contains("Deep"))
+        assertTrue(rendered.text.contains("waves"))
+    }
+
+    @Test
+    fun a_nested_toggle_opens_and_closes_by_its_own_marker() {
+        // Mechanics is the depth-2 header on line 2, closed in the fixture.
+        val opened = Toggles.setCollapsed(nested, 2, false)!!.text
+        assertEquals(nested.replaceFirst("> > [!toggle]-", "> > [!toggle]+"), opened)
+        assertTrue(RichText.render(opened).text.contains("velocity"))
+        // And it closes again, byte for byte.
+        assertEquals(nested, Toggles.setCollapsed(opened, 2, true)!!.text)
+    }
+
+    @Test
+    fun indent_grows_level_by_level_and_is_capped() {
+        val states = Toggles.lineStates(nested)
+        assertEquals(0, states[0].indentLevel) // Physics header
+        assertEquals(1, states[1].indentLevel) // its body, under the title
+        assertEquals(1, states[2].indentLevel) // Mechanics header
+        assertEquals(2, states[3].indentLevel) // Mechanics body
+        assertEquals(2, states[4].indentLevel) // Deep header
+        assertEquals(1, states[6].indentLevel) // parent body resumes
+
+        val deep = (1..9).joinToString("\n") { depth ->
+            "> ".repeat(depth) + "[!toggle]+ L$depth"
+        }
+        val rendered = RichText.render(deep)
+        val markers = rendered.toggleMarkers
+        assertEquals(9, markers.size)
+        // Marker offsets step right, then stop at the cap instead of marching off-page.
+        val indents = markers.map { it.visibleOffset - rendered.text.lastIndexOf('\n', it.visibleOffset - 1) - 1 }
+        assertEquals(listOf(0, 2, 4, 6, 8, 10, 12, 12, 12), indents)
+    }
+
+    @Test
+    fun markers_carry_their_line_and_state_for_the_tap_target() {
+        val rendered = RichText.render(nested)
+        // Deep's marker is hidden with Mechanics closed, so only three markers draw.
+        assertEquals(listOf(0, 2, 8), rendered.toggleMarkers.map { it.startLine })
+        assertEquals(listOf(false, true, false), rendered.toggleMarkers.map { it.collapsed })
+        assertEquals(listOf(0, 1, 0), rendered.toggleMarkers.map { it.level })
+        for (marker in rendered.toggleMarkers) {
+            assertTrue(rendered.text[marker.visibleOffset] in "▸▾")
+        }
+        assertTrue(
+            rendered.spans.any { it.kind == SpanKind.TOGGLE_MARKER }
+        )
+    }
+
+    @Test
+    fun offset_maps_stay_monotonic_through_nesting_and_hiding() {
+        for (sample in listOf(nested, Toggles.setCollapsed(nested, 0, true)!!.text)) {
+            val rendered = RichText.render(sample)
+            assertEquals(sample.length + 1, rendered.origToVisible.size)
+            assertEquals(rendered.text.length + 1, rendered.visibleToOrig.size)
+            for (i in 1..sample.length) {
+                assertTrue(rendered.origToVisible[i] >= rendered.origToVisible[i - 1])
+                assertTrue(rendered.origToVisible[i] in 0..rendered.text.length)
+            }
+            for (i in 1 until rendered.visibleToOrig.size) {
+                assertTrue(rendered.visibleToOrig[i] >= rendered.visibleToOrig[i - 1])
+                assertTrue(rendered.visibleToOrig[i] in 0..sample.length)
+            }
+            assertEquals(rendered.text.length, rendered.origToVisible[sample.length])
+        }
+    }
+
+    @Test
+    fun nested_body_lines_lose_every_quote_marker_but_keep_formatting() {
+        val text = "> [!toggle]+ A\n> > [!toggle]+ B\n> > **bold** body"
+        val rendered = RichText.render(text)
+        assertFalse(rendered.text.contains(">"))
+        assertTrue(rendered.text.contains("bold body"))
+        assertTrue(rendered.spans.any { it.kind == SpanKind.BOLD })
+    }
+}

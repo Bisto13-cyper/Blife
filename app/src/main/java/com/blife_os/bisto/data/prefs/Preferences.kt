@@ -244,6 +244,18 @@ class Preferences(context: Context) {
         _notesExternalImage.value = path?.takeIf { it.isNotBlank() }
     }
 
+    /** Top toolbar (back + gear bar) background colour, separate from the bottom bar. */
+    private val _topToolbarColor = MutableStateFlow(
+        com.blife_os.bisto.core.BlifeColor.normalize(prefs.getString(KEY_TOP_TOOLBAR_COLOR, null))
+    )
+    val topToolbarColor: StateFlow<String?> = _topToolbarColor.asStateFlow()
+
+    fun setTopToolbarColor(hex: String?) {
+        val clean = com.blife_os.bisto.core.BlifeColor.normalize(hex)
+        prefs.edit().putString(KEY_TOP_TOOLBAR_COLOR, clean.orEmpty()).apply()
+        _topToolbarColor.value = clean
+    }
+
     /** Bottom editing-toolbar background colour, independent of every other colour. */
     private val _toolbarColor = MutableStateFlow(
         com.blife_os.bisto.core.BlifeColor.normalize(prefs.getString(KEY_TOOLBAR_COLOR, null))
@@ -749,6 +761,8 @@ class Preferences(context: Context) {
             com.blife_os.bisto.core.BlifeColor.normalize(prefs.getString(KEY_NOTES_EXTERNAL_COLOR, null))
         _notesExternalImage.value =
             prefs.getString(KEY_NOTES_EXTERNAL_IMAGE, null)?.takeIf { it.isNotBlank() }
+        _topToolbarColor.value =
+            com.blife_os.bisto.core.BlifeColor.normalize(prefs.getString(KEY_TOP_TOOLBAR_COLOR, null))
         _toolbarColor.value =
             com.blife_os.bisto.core.BlifeColor.normalize(prefs.getString(KEY_TOOLBAR_COLOR, null))
         _toolbarIconSize.value =
@@ -920,7 +934,7 @@ class Preferences(context: Context) {
             "notes_page_margin_dp", "notes_line_spacing", "notes_toolbar_compact",
             "notes_page_animations", "notes_page_moving", "notes_transition_style",
             "notes_transition_speed", "notes_external_color", "notes_external_image",
-            "notes_toolbar_color", "notes_toolbar_icon_size", "notes_confirm_delete",
+            "notes_toolbar_color", "notes_top_toolbar_color", "notes_toolbar_icon_size", "notes_confirm_delete",
             "notes_page_template", "notes_bar", "ideas_bar", "todo_defaults"
         )
         const val KEY_ONE_THING_ID = "one_thing_task_id"
@@ -983,6 +997,7 @@ class Preferences(context: Context) {
     private const val KEY_NOTES_EXTERNAL_COLOR = "notes_external_color"
     private const val KEY_NOTES_EXTERNAL_IMAGE = "notes_external_image"
     private const val KEY_TOOLBAR_COLOR = "notes_toolbar_color"
+        const val KEY_TOP_TOOLBAR_COLOR = "notes_top_toolbar_color"
     private const val KEY_TOOLBAR_ICON_SIZE = "notes_toolbar_icon_size"
     private const val KEY_CONFIRM_DELETE = "notes_confirm_delete"
     private const val KEY_PAGE_TEMPLATE = "notes_page_template"

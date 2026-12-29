@@ -1,7 +1,13 @@
 package com.blife_os.bisto.ui.notes
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Column
@@ -16,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -25,7 +32,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -69,11 +84,15 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blife_os.bisto.core.BlockTapBounds
 import com.blife_os.bisto.core.CaretMapping
 import com.blife_os.bisto.core.RichText
+import com.blife_os.bisto.core.ToggleMarker
+import com.blife_os.bisto.core.Toggles
 import com.blife_os.bisto.core.WordSelection
 import com.blife_os.bisto.core.BlockAlign
 import com.blife_os.bisto.core.BlockAlignCodec
@@ -85,6 +104,7 @@ import com.blife_os.bisto.data.entity.NoteBlockEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /**
  * A page drawn as the blocks it is made of — the only editor surface.
@@ -421,6 +441,58 @@ private fun BlockField(
         onTextChange(next.text + separator, next.selection)
     }
 
+    // Toggle markers in this block. The marker glyph in the text is transparent; a real
+    // 40dp button with a drawn, rotating chevron is laid over it below, so tapping the
+    // marker itself expands/collapses without moving the caret or stealing focus.
+    val toggleMarkers = remember(value.text) {
+        if (value.text.contains(Toggles.MARKER)) RichText.render(value.text).toggleMarkers
+        else emptyList()
+    }
+    var textLayout by remember(block.id) { mutableStateOf<TextLayoutResult?>(null) }
+    val latestMarkers by rememberUpdatedState(toggleMarkers)
+
+    fun flipToggle(marker: ToggleMarker) {
+        val edit = Toggles.setCollapsed(value.text, marker.startLine, !marker.collapsed)
+            ?: return
+        val selection = value.selection
+        // Collapsing over the caret would leave it typing into a hidden body: park it at
+        // the end of the title instead. Everywhere else the selection stays exactly put.
+        val rescued = if (!marker.collapsed) {
+            val toggle = Toggles.blocks(value.text)
+                .firstOrNull { it.startLine == marker.startLine }
+            val caretLine = Toggles.lineOfOffset(value.text, selection.min)
+            if (toggle != null && caretLine in (toggle.startLine + 1)..toggle.endLine) {
+                val header = Toggles.headerAt(value.text.split("\n")[toggle.startLine])
+                val at = Toggles.offsetOfLineStart(edit.text, toggle.startLine) +
+                    (header?.titleStart ?: 0) + (header?.title?.length ?: 0)
+                TextRange(at.coerceIn(0, edit.text.length))
+            } else {
+                null
+            }
+        } else {
+            null
+        }
+        // A header written without its +/- gains one character; keep the selection on the
+        // same words when that happens.
+        val delta = edit.text.length - value.text.length
+        val shift = if (delta != 0 &&
+            selection.min > Toggles.offsetOfLineStart(value.text, marker.startLine)
+        ) {
+            delta
+        } else {
+            0
+        }
+        emit(
+            TextFieldValue(
+                edit.text,
+                rescued ?: TextRange(
+                    (selection.min + shift).coerceIn(0, edit.text.length),
+                    (selection.max + shift).coerceIn(0, edit.text.length)
+                )
+            )
+        )
+    }
+
     // A divider block is exactly one content row: a rule across the content bounds,
     // with the transparent single-line field over it so focus, Enter and Backspace
     // keep working without the stored ─ characters wrapping or overflowing.
@@ -469,7 +541,15 @@ private fun BlockField(
                 if (isDouble) {
                     lastUpTime = 0L
                     val layout = layoutHolder[0]
-                    if (layout != null) {
+                    // Two quick taps on a toggle marker are expand-then-collapse, never a
+                    // word selection under the chevron.
+                    val onMarker = layout != null && latestMarkers.any { marker ->
+                        marker.visibleOffset < layout.layoutInput.text.length &&
+                            layout.getBoundingBox(marker.visibleOffset)
+                                .inflate(20.dp.toPx())
+                                .contains(tap.position)
+                    }
+                    if (layout != null && !onMarker) {
                         val visibleOffset = layout.getOffsetForPosition(tap.position)
                         val rendered = RichText.render(value.text)
                         val original = rendered.visibleToOrig[
@@ -490,7 +570,19 @@ private fun BlockField(
         }
     }
 
-    Box(Modifier.fillMaxWidth()) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .then(
+                // A toggle block grows/shrinks smoothly as it expands and collapses, so
+                // the blocks below glide instead of jumping. Other blocks never animate.
+                if (toggleMarkers.isNotEmpty()) {
+                    Modifier.animateContentSize(tween(durationMillis = 200))
+                } else {
+                    Modifier
+                }
+            )
+    ) {
         if (isDivider) {
             HorizontalDivider(
                 modifier = Modifier
@@ -504,7 +596,15 @@ private fun BlockField(
         value = value,
         readOnly = readOnly,
         maxLines = if (isDivider) 1 else Int.MAX_VALUE,
-        onTextLayout = { layoutHolder[0] = it },
+        onTextLayout = { result ->
+            layoutHolder[0] = result
+            val previous = textLayout
+            if (previous == null || previous.layoutInput.text != result.layoutInput.text ||
+                previous.size != result.size
+            ) {
+                textLayout = result
+            }
+        },
         onValueChange = { next ->
             val previous = value
             if (next.text == previous.text) {
@@ -557,7 +657,14 @@ private fun BlockField(
                     Modifier.heightIn(min = 40.dp)
                 }
             )
-            .padding(horizontal = 2.dp, vertical = if (isDivider) 0.dp else 4.dp)
+            // A toggle block keeps a gutter at the start edge so the 40dp marker target
+            // sits over the chevron instead of spilling off the page or over the title.
+            .padding(
+                start = if (toggleMarkers.isNotEmpty()) 24.dp else 2.dp,
+                end = 2.dp,
+                top = if (isDivider) 0.dp else 4.dp,
+                bottom = if (isDivider) 0.dp else 4.dp
+            )
             .then(doubleTap)
             .then(
                 if (bringIntoView != null) Modifier.bringIntoViewRequester(bringIntoView)
@@ -581,6 +688,113 @@ private fun BlockField(
                 }
             }
     )
+        // The tappable chevrons, centred on each marker glyph's real laid-out position.
+        // The field's content origin inside this box is the start gutter (24dp, on the
+        // right in RTL) plus the 4dp vertical padding.
+        val layout = textLayout
+        if (layout != null && toggleMarkers.isNotEmpty()) {
+            val density = LocalDensity.current
+            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+            val buttonPx = with(density) { 40.dp.toPx() }
+            val originX = with(density) { (if (rtl) 2.dp else 24.dp).toPx() }
+            val originY = with(density) { 4.dp.toPx() }
+            val totalWidthPx = layout.size.width + with(density) { 26.dp.toPx() }
+            toggleMarkers.forEach { marker ->
+                if (marker.visibleOffset < layout.layoutInput.text.length) {
+                    val glyph = layout.getBoundingBox(marker.visibleOffset)
+                    val centerX = originX + glyph.center.x
+                    val centerY = originY + glyph.center.y
+                    val left = (centerX - buttonPx / 2).coerceIn(
+                        0f,
+                        (totalWidthPx - buttonPx).coerceAtLeast(0f)
+                    )
+                    val top = (centerY - buttonPx / 2).coerceAtLeast(0f)
+                    key(marker.startLine) {
+                        ToggleMarkerButton(
+                            marker = marker,
+                            leftPx = left.roundToInt(),
+                            topPx = top.roundToInt(),
+                            chevronDxPx = (centerX - (left + buttonPx / 2)).roundToInt(),
+                            chevronDyPx = (centerY - (top + buttonPx / 2)).roundToInt(),
+                            textColor = textColor,
+                            readOnly = readOnly,
+                            onClick = { flipToggle(marker) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * One toggle's marker: a comfortable 40dp round target with a chevron drawn a little
+ * larger than the body text. The chevron points toward the writing direction when
+ * collapsed and rotates down when expanded, so the state reads at a glance. It never
+ * takes focus, so tapping it cannot dismiss the keyboard or move the caret.
+ */
+@Composable
+private fun ToggleMarkerButton(
+    marker: ToggleMarker,
+    leftPx: Int,
+    topPx: Int,
+    chevronDxPx: Int,
+    chevronDyPx: Int,
+    textColor: Color,
+    readOnly: Boolean,
+    onClick: () -> Unit
+) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val rotation by animateFloatAsState(
+        targetValue = when {
+            !marker.collapsed -> 90f
+            rtl -> 180f
+            else -> 0f
+        },
+        animationSpec = tween(durationMillis = 200),
+        label = "toggleChevron"
+    )
+    val label = stringResource(R.string.a11y_editor_toggle) +
+        if (marker.title.isNotBlank()) ", " + marker.title else ""
+    val actionLabel = stringResource(
+        if (marker.collapsed) R.string.crash_show else R.string.vault_hide
+    )
+    Box(
+        modifier = Modifier
+            .offset { IntOffset(leftPx, topPx) }
+            .size(40.dp)
+            .clip(CircleShape)
+            .focusProperties { canFocus = false }
+            .semantics { contentDescription = label }
+            .clickable(
+                enabled = !readOnly,
+                onClickLabel = actionLabel,
+                role = Role.Button,
+                onClick = onClick
+            ),
+        contentAlignment = androidx.compose.ui.Alignment.Center
+    ) {
+        Canvas(
+            modifier = Modifier
+                .offset { IntOffset(chevronDxPx, chevronDyPx) }
+                .size(20.dp)
+                .graphicsLayer { rotationZ = rotation }
+        ) {
+            val path = Path().apply {
+                moveTo(size.width * 0.38f, size.height * 0.22f)
+                lineTo(size.width * 0.64f, size.height * 0.50f)
+                lineTo(size.width * 0.38f, size.height * 0.78f)
+            }
+            drawPath(
+                path = path,
+                color = textColor,
+                style = Stroke(
+                    width = 2.2.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+            )
+        }
     }
 }
 

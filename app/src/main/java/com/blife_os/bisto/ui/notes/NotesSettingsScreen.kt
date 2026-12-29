@@ -64,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -98,11 +99,6 @@ import com.blife_os.bisto.core.PageSeparator
 import com.blife_os.bisto.core.PageTemplate
 import com.blife_os.bisto.core.PaperStyle
 import com.blife_os.bisto.core.TextInk
-import com.blife_os.bisto.core.TodoCompletedStyle
-import com.blife_os.bisto.core.TodoDefaults
-import com.blife_os.bisto.core.TodoMarker
-import com.blife_os.bisto.core.TodoReminderPreset
-import com.blife_os.bisto.core.TodoSort
 import com.blife_os.bisto.core.ToolbarIconSize
 import com.blife_os.bisto.core.TransitionSpeed
 import com.blife_os.bisto.core.TransitionStyle
@@ -146,6 +142,8 @@ class NotesSettingsExtras(
     val onPickExternalImage: () -> Unit,
     val onPickPageImage: () -> Unit,
     val onPickDefaultImage: () -> Unit,
+    val topToolbarColor: String?,
+    val onTopToolbarColor: (String?) -> Unit,
     val toolbarColor: String?,
     val onToolbarColor: (String?) -> Unit,
     val toolbarIconSize: ToolbarIconSize,
@@ -159,8 +157,6 @@ class NotesSettingsExtras(
     val savedLooks: List<Look>,
     val currentLook: Look,
     val onApplyLookToApp: (Look) -> Unit,
-    val todoDefaults: TodoDefaults,
-    val onTodoDefaults: (TodoDefaults) -> Unit,
     val onSetBar: (List<EditorAction>) -> Unit,
     val onResetBar: () -> Unit,
     val onSetPalette: (List<String>) -> Unit,
@@ -173,11 +169,6 @@ class NotesSettingsExtras(
     val onResetNotesSettings: () -> Unit,
     /** Real Notes totals: page count to text bytes. */
     val storageCounts: suspend () -> Pair<Int, Long>,
-    /**
-     * The Ideas category's content (Done archive entry), provided only in
-     * the Ideas context; null hides the category entirely.
-     */
-    val ideasContent: (@Composable () -> Unit)? = null
 )
 
 private enum class SettingsCategory(val titleRes: Int, val bodyRes: Int) {
@@ -186,8 +177,6 @@ private enum class SettingsCategory(val titleRes: Int, val bodyRes: Int) {
     LAYOUT(R.string.notes_cat_layout, R.string.notes_scope_wide),
     TOOLBAR(R.string.notes_cat_toolbar, R.string.notes_scope_wide),
     GENERAL(R.string.notes_cat_general, R.string.notes_scope_wide),
-    TODO(R.string.settings_cat_todo, R.string.settings_todo_defaults_note),
-    IDEAS(R.string.settings_cat_ideas, R.string.settings_ideas_done_body),
     IMPORT_EXPORT(R.string.notes_cat_import_export, R.string.notes_scope_document),
     STORAGE(R.string.notes_cat_storage, R.string.notes_scope_wide)
 }
@@ -283,11 +272,11 @@ fun NotesSettingsScreen(
         transitionSpeed = extras.transitionSpeed,
         externalColor = extras.externalColor,
         externalImage = extras.externalImage,
+        topToolbarColor = extras.topToolbarColor,
         toolbarColor = extras.toolbarColor,
         toolbarIconSize = extras.toolbarIconSize,
         confirmDelete = extras.confirmDelete,
-        pageTemplate = extras.pageTemplate,
-        todoDefaults = extras.todoDefaults
+        pageTemplate = extras.pageTemplate
     )
     val snapshot = remember { bundle }
     val dirty = bundle != snapshot
@@ -338,6 +327,9 @@ fun NotesSettingsScreen(
         if (extras.externalImage != s.externalImage) {
             extras.onExternalImage(s.externalImage)
         }
+        if (extras.topToolbarColor != s.topToolbarColor) {
+            extras.onTopToolbarColor(s.topToolbarColor)
+        }
         if (extras.toolbarColor != s.toolbarColor) {
             extras.onToolbarColor(s.toolbarColor)
         }
@@ -349,9 +341,6 @@ fun NotesSettingsScreen(
         }
         if (extras.pageTemplate != s.pageTemplate) {
             extras.onPageTemplate(s.pageTemplate)
-        }
-        if (extras.todoDefaults != s.todoDefaults) {
-            extras.onTodoDefaults(s.todoDefaults)
         }
     }
 
@@ -416,7 +405,6 @@ fun NotesSettingsScreen(
             SettingsOverview(
                 query = query,
                 onQueryChange = { query = it },
-                showIdeas = extras.ideasContent != null,
                 onOpen = { category = it }
             )
         } else {
@@ -476,8 +464,6 @@ fun NotesSettingsScreen(
                         onHistoryEnabled = onHistoryEnabled,
                         extras = extras
                     )
-                    SettingsCategory.TODO -> TodoCategory(extras = extras)
-                    SettingsCategory.IDEAS -> extras.ideasContent?.invoke()
                     SettingsCategory.IMPORT_EXPORT -> ImportExportCategory(
                         showMarkdown = showMarkdown,
                         onExportPageMarkdown = onExportPageMarkdown,
@@ -551,11 +537,11 @@ private data class SessionBundle(
     val transitionSpeed: TransitionSpeed,
     val externalColor: String?,
     val externalImage: String?,
+    val topToolbarColor: String?,
     val toolbarColor: String?,
     val toolbarIconSize: ToolbarIconSize,
     val confirmDelete: Boolean,
-    val pageTemplate: PageTemplate,
-    val todoDefaults: TodoDefaults
+    val pageTemplate: PageTemplate
 )
 
 /** Overview: categories only, with search filtering the category list. */
@@ -563,12 +549,9 @@ private data class SessionBundle(
 private fun SettingsOverview(
     query: String,
     onQueryChange: (String) -> Unit,
-    showIdeas: Boolean,
     onOpen: (SettingsCategory) -> Unit
 ) {
-    val categories = SettingsCategory.entries.filter {
-        it != SettingsCategory.IDEAS || showIdeas
-    }
+    val categories = SettingsCategory.entries
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1035,7 +1018,7 @@ private fun AppearanceCategory(
             AppearanceScope.PAGE -> {
                 if (overrides.any) {
                     SettingsActionRow(
-                        title = stringResource(R.string.notes_reset_page),
+                        title = stringResource(R.string.settings_use_section_default),
                         body = stringResource(R.string.notes_reset_page_body),
                         onClick = onResetPage
                     )
@@ -1354,6 +1337,7 @@ private fun ThemesSection(
         name = name,
         look = defaults.look,
         externalColor = extras.externalColor,
+        topToolbarColor = extras.topToolbarColor,
         toolbarColor = extras.toolbarColor,
         lineSpacing = lineSpacing
     )
@@ -1363,6 +1347,7 @@ private fun ThemesSection(
         // Page overrides and other sections are never touched.
         onDefaults { it.copy(look = theme.look) }
         extras.onExternalColor(theme.externalColor)
+        extras.onTopToolbarColor(theme.topToolbarColor)
         extras.onToolbarColor(theme.toolbarColor)
         onLineSpacing(NotesSettings.clampLineSpacing(theme.lineSpacing))
         onMessage(appliedMessage)
@@ -1885,8 +1870,24 @@ private fun ToolbarCategory(
         stringResource(R.string.notes_cat_toolbar),
         stringResource(R.string.notes_scope_wide)
     ) {
+        // Top and bottom bars: separate settings, separate targets (§5/§6).
+        // Each preview is a miniature of the exact bar it colours.
+        ToolbarPreview(top = true, hex = extras.topToolbarColor)
         SettingsColorRow(
-            title = stringResource(R.string.settings_toolbar_color),
+            title = stringResource(R.string.settings_top_toolbar_color),
+            body = stringResource(R.string.settings_top_toolbar_body),
+            value = extras.topToolbarColor,
+            valueLabel = extras.topToolbarColor
+                ?: stringResource(R.string.page_background_none),
+            allowClear = true,
+            clearLabel = stringResource(R.string.page_background_none),
+            onValueChange = extras.onTopToolbarColor
+        )
+        SettingsDivider()
+        ToolbarPreview(top = false, hex = extras.toolbarColor)
+        SettingsColorRow(
+            title = stringResource(R.string.settings_bottom_toolbar_color),
+            body = stringResource(R.string.settings_bottom_toolbar_body),
             value = extras.toolbarColor,
             valueLabel = extras.toolbarColor
                 ?: stringResource(R.string.page_background_none),
@@ -2195,156 +2196,6 @@ private fun GeneralCategory(
     }
 }
 
-/**
- * Todo Settings (spec §3): Todo's own defaults, independent of page
- * defaults. New lists snapshot these; existing lists are never rewritten.
- */
-@Composable
-private fun TodoCategory(extras: NotesSettingsExtras) {
-    val defaults = extras.todoDefaults
-    fun update(block: (TodoDefaults) -> TodoDefaults) =
-        extras.onTodoDefaults(block(defaults))
-
-    SettingsSection(
-        stringResource(R.string.settings_cat_todo),
-        stringResource(R.string.settings_todo_defaults_note)
-    ) {
-        SettingsLabelledContent(
-            title = stringResource(R.string.settings_todo_marker)
-        ) {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf(
-                    TodoMarker.CHECKBOX to R.string.settings_marker_checkbox,
-                    TodoMarker.SQUARE to R.string.settings_marker_square,
-                    TodoMarker.CIRCLE to R.string.settings_marker_circle,
-                    TodoMarker.DIAMOND to R.string.settings_marker_diamond
-                ).forEach { (marker, label) ->
-                    FilterChip(
-                        selected = defaults.marker == marker,
-                        onClick = { update { it.copy(marker = marker) } },
-                        label = { Text(stringResource(label)) }
-                    )
-                }
-            }
-        }
-        SettingsDivider()
-        SettingsColorRow(
-            title = stringResource(R.string.settings_todo_text_color),
-            value = defaults.textColor,
-            valueLabel = defaults.textColor
-                ?: stringResource(R.string.settings_value_auto),
-            allowClear = true,
-            clearLabel = stringResource(R.string.settings_value_auto),
-            onValueChange = { chosen -> update { it.copy(textColor = chosen) } }
-        )
-        SettingsDivider()
-        SettingsLabelledContent(
-            title = stringResource(R.string.settings_todo_completed)
-        ) {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf(
-                    TodoCompletedStyle.STRIKETHROUGH_DIM to
-                        R.string.settings_completed_strike_dim,
-                    TodoCompletedStyle.STRIKETHROUGH to
-                        R.string.settings_completed_strike,
-                    TodoCompletedStyle.DIM to R.string.settings_completed_dim,
-                    TodoCompletedStyle.PLAIN to R.string.settings_completed_plain
-                ).forEach { (style, label) ->
-                    FilterChip(
-                        selected = defaults.completedStyle == style,
-                        onClick = { update { it.copy(completedStyle = style) } },
-                        label = { Text(stringResource(label)) }
-                    )
-                }
-            }
-        }
-        SettingsDivider()
-        var spacingDraft by remember(defaults.taskSpacingDp) {
-            mutableFloatStateOf(defaults.taskSpacingDp.toFloat())
-        }
-        SettingsLabelledContent(
-            title = stringResource(R.string.settings_todo_spacing) +
-                " · " + spacingDraft.roundToInt()
-        ) {
-            Slider(
-                value = spacingDraft,
-                onValueChange = { spacingDraft = it },
-                onValueChangeFinished = {
-                    update { it.copy(taskSpacingDp = spacingDraft.roundToInt()) }
-                },
-                valueRange = TodoDefaults.MIN_SPACING_DP.toFloat()..
-                    TodoDefaults.MAX_SPACING_DP.toFloat(),
-                steps = TodoDefaults.MAX_SPACING_DP -
-                    TodoDefaults.MIN_SPACING_DP - 1
-            )
-        }
-        SettingsDivider()
-        SettingsLabelledContent(
-            title = stringResource(R.string.settings_todo_sort)
-        ) {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf(
-                    TodoSort.MANUAL to R.string.settings_sort_manual,
-                    TodoSort.COMPLETED_LAST to R.string.settings_sort_completed_last,
-                    TodoSort.COMPLETED_FIRST to
-                        R.string.settings_sort_completed_first
-                ).forEach { (sort, label) ->
-                    FilterChip(
-                        selected = defaults.sort == sort,
-                        onClick = { update { it.copy(sort = sort) } },
-                        label = { Text(stringResource(label)) }
-                    )
-                }
-            }
-        }
-    }
-
-    SettingsSection(
-        stringResource(R.string.settings_todo_reminders),
-        stringResource(R.string.settings_todo_defaults_note)
-    ) {
-        SettingsSwitchRow(
-            title = stringResource(R.string.settings_todo_reminders),
-            checked = defaults.remindersEnabled,
-            onCheckedChange = { on -> update { it.copy(remindersEnabled = on) } }
-        )
-        SettingsDivider()
-        SettingsLabelledContent(
-            title = stringResource(R.string.settings_todo_reminder_preset)
-        ) {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf(
-                    TodoReminderPreset.NONE to R.string.settings_preset_none,
-                    TodoReminderPreset.TODAY_EVENING to
-                        R.string.settings_preset_evening,
-                    TodoReminderPreset.TOMORROW_MORNING to
-                        R.string.settings_preset_tomorrow,
-                    TodoReminderPreset.NEXT_WEEK to R.string.settings_preset_week
-                ).forEach { (preset, label) ->
-                    FilterChip(
-                        selected = defaults.reminderPreset == preset,
-                        onClick = { update { it.copy(reminderPreset = preset) } },
-                        label = { Text(stringResource(label)) }
-                    )
-                }
-            }
-        }
-        SettingsNote(stringResource(R.string.settings_todo_notification_note))
-    }
-}
-
 /** Import / Export (spec §2.6): existing formats only, honest feedback. */
 @Composable
 private fun ImportExportCategory(
@@ -2578,4 +2429,38 @@ private fun settingsActionLabel(action: EditorAction): Int = when (action) {
     EditorAction.UNDO -> R.string.action_undo
     EditorAction.REDO -> R.string.action_redo
     EditorAction.STYLE -> R.string.action_style
+}
+
+/** Miniature of the exact bar a toolbar colour setting targets. */
+@Composable
+private fun ToolbarPreview(top: Boolean, hex: String?) {
+    val bar = blifeColorOrNull(hex) ?: MaterialTheme.colorScheme.surface
+    val fg = Color(
+        com.blife_os.bisto.core.Contrast.readable(
+            bar.toArgb().toLong() and 0xFFFFFFFFL
+        )
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(bar)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = if (top) "←  Title" else "B  I  U  •  1.",
+            color = fg,
+            style = MaterialTheme.typography.labelMedium
+        )
+        Text(
+            text = if (top) "3 / 8  ⚙" else "↩  ↪",
+            color = fg,
+            style = MaterialTheme.typography.labelMedium
+        )
+    }
+    Spacer(Modifier.size(4.dp))
 }

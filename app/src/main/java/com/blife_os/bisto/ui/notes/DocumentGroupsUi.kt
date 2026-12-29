@@ -704,7 +704,8 @@ fun DocumentListHeader(
     plusDescription: String,
     onSearchToggle: () -> Unit,
     onFilter: () -> Unit,
-    onPlus: () -> Unit
+    onPlus: () -> Unit,
+    onSettings: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
@@ -756,6 +757,15 @@ fun DocumentListHeader(
                         color = MaterialTheme.colorScheme.onPrimary
                     )
                 }
+            }
+        }
+        if (onSettings != null) {
+            IconButton(onClick = onSettings) {
+                Icon(
+                    Icons.Filled.Settings,
+                    contentDescription = stringResource(R.string.settings_action),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
         IconButton(

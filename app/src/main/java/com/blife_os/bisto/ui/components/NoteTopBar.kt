@@ -1,5 +1,6 @@
 package com.blife_os.bisto.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -27,7 +28,9 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -49,18 +52,27 @@ fun NoteTopBar(
     placeholder: String,
     onTitleChange: (String) -> Unit,
     onBack: () -> Unit,
+    /** Dedicated top-toolbar colour (spec §5); null keeps the theme surface. */
+    containerColor: Color? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
+    // Foreground that stays readable on the chosen bar colour.
+    val contentColor = containerColor?.let {
+        Color(com.blife_os.bisto.core.Contrast.readable(
+            it.toArgb().toLong() and 0xFFFFFFFFL
+        ))
+    } ?: MaterialTheme.colorScheme.onBackground
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .background(containerColor ?: MaterialTheme.colorScheme.surface)
             .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
             .height(44.dp)
             .padding(start = 4.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = contentColor)
         }
         // TextFieldValue, not a bare String: a String field resets caret/selection on every
         // keystroke round-trip, which is especially visible with RTL titles.
@@ -79,7 +91,7 @@ fun NoteTopBar(
             },
             singleLine = true,
             textStyle = TextStyle(
-                color = MaterialTheme.colorScheme.onBackground,
+                color = contentColor,
                 fontSize = MaterialTheme.typography.titleMedium.fontSize,
                 fontWeight = FontWeight.SemiBold
             ),
@@ -90,12 +102,14 @@ fun NoteTopBar(
                     Text(
                         text = placeholder,
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = contentColor.copy(alpha = 0.7f)
                     )
                 }
                 inner()
             }
         )
-        actions()
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides contentColor
+        ) { actions() }
     }
 }

@@ -173,7 +173,8 @@ class Round15EditorTest {
             toggle.visibleToOrig[titleAt]
         )
         val collapsed = RichText.render("top\n> [!toggle]- T\n> hidden\nafter")
-        assertEquals("top\n▸ T\nafter", collapsed.text)
+        // Two spaces after the marker: room for the tappable chevron over it (§8).
+        assertEquals("top\n▸  T\nafter", collapsed.text)
         // No offset in the hidden body maps back to 0.
         assertTrue(collapsed.origToVisible.all { it >= 0 })
         assertEquals(collapsed.text.length, collapsed.origToVisible.last())

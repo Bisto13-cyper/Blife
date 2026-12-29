@@ -106,15 +106,6 @@ fun IdeaEditorScreen(
                 onCoverIconChange = { cover, icon -> viewModel.setCoverIcon(ideaId, cover, icon) },
                 relatedRef = EntityRef(EntityKind.IDEA, current.stableId),
                 onOpenRelated = onOpenRelated,
-                ideasSettingsContent = {
-                    IdeasDoneSettingsContent(
-                        archivedCount = allIdeas.count {
-                            it.status ==
-                                com.blife_os.bisto.core.model.IdeaStatus.DONE
-                        },
-                        onOpenArchive = { archiveOpen = true }
-                    )
-                },
                 extraTopActions = {
                     TextButton(onClick = { details = true }) {
                         Text(stringResource(R.string.idea_details))

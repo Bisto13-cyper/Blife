@@ -131,8 +131,9 @@ object ListFormat {
 
     /**
      * Which ordered style a marker token (without its dot) belongs to, and its value.
-     * Upper-case Roman wins over upper-case alpha for tokens made only of Roman letters
-     * (I. V. X. stay Roman, as they always have); A. B. E. and friends are alpha.
+     * Read on its own, upper-case Roman wins over upper-case alpha for tokens made only of
+     * Roman letters (I. V. X. stay Roman, as they always have); A. B. E. and friends are
+     * alpha. A token inside a list is read with its context instead: see the overloads below.
      */
     fun orderedStyleOf(token: String): Pair<ListStyle, Int>? {
         token.toIntOrNull()?.let { return ListStyle.NUMBER to it }
@@ -143,6 +144,59 @@ object ListFormat {
         alphaValue(ListStyle.UPPER_ALPHA, token)?.let { return ListStyle.UPPER_ALPHA to it }
         alphaValue(ListStyle.ARABIC_ALPHA, token)?.let { return ListStyle.ARABIC_ALPHA to it }
         return null
+    }
+
+    /**
+     * The marker token (without its dot) at the start of [line], or null when the line does
+     * not start with an ordered marker. A bare marker ("C." with nothing after it) counts.
+     */
+    fun markerTokenOf(line: String): String? =
+        Regex(
+            "^\\s*(\\d{1,4}|[IVXLCDM]{1,12}|[a-z]{1,3}|[A-Z]{1,3}|[$ARABIC_ALPHABET]{1,3})" +
+                "[.)](?:\\s+.*)?$"
+        ).matchEntire(line)?.groupValues?.get(1)
+
+    /**
+     * [orderedStyleOf] read in the context of the contiguous list line above it.
+     *
+     * C, D, I, L, M, V and X are both Roman numerals and letters, so the line above decides:
+     * after B. the next item is C. the letter (3), not C the Roman hundred, and Return then
+     * carries on to D. instead of switching script to CI. A token is read as UPPER_ALPHA when
+     * the previous line is an upper-alpha item and the token is a single letter (the next
+     * letter, a skipped one, or a repeat left by an insertion), the expected next label, or
+     * that same label again; it is also alpha when it is exactly the alphabetic successor of
+     * the previous token (D after C, M after L, CI after CH), which is how a list whose
+     * previous line is itself ambiguous (C. read alone is Roman) still continues as letters.
+     * A genuine Roman run never meets either test - II is not the letter after I, V is not
+     * the letter after IV - so I. II. III. IV. V. stays Roman, as does a lone C. with no
+     * alpha list above it. Lower-case, Arabic and decimal tokens are never ambiguous and
+     * are read exactly as before.
+     */
+    fun orderedStyleOf(token: String, previousLine: String?): Pair<ListStyle, Int>? {
+        val previousToken = previousLine?.let { markerTokenOf(it) }
+        val previous = previousToken?.let { orderedStyleOf(it) }
+        return orderedStyleOf(token, previousToken, previous)
+    }
+
+    /**
+     * The context rule with the previous line already resolved by the caller, for walking a
+     * whole run top-down: [previous] is the style and value the line above was read as in
+     * its own context, [previousToken] its bare token.
+     */
+    internal fun orderedStyleOf(
+        token: String,
+        previousToken: String?,
+        previous: Pair<ListStyle, Int>?
+    ): Pair<ListStyle, Int>? {
+        val alpha = alphaValue(ListStyle.UPPER_ALPHA, token)
+        if (alpha != null) {
+            val followsAlpha = previous?.first == ListStyle.UPPER_ALPHA &&
+                (token.length == 1 || alpha == previous.second + 1 || alpha == previous.second)
+            val previousAlpha = previousToken?.let { alphaValue(ListStyle.UPPER_ALPHA, it) }
+            val isSuccessor = previousAlpha != null && alpha == previousAlpha + 1
+            if (followsAlpha || isSuccessor) return ListStyle.UPPER_ALPHA to alpha
+        }
+        return orderedStyleOf(token)
     }
 
     /** The bare label (no dot, no gap) of the [value]th item in [style]. */
@@ -282,10 +336,10 @@ object ListFormat {
         }
 
         val prefix = markerMatch.value
-        val trimmedPrefix = prefix.trim()
-        val ordered = if (trimmedPrefix.endsWith(".") || trimmedPrefix.endsWith(")")) {
-            orderedStyleOf(trimmedPrefix.dropLast(1))
-        } else null
+        // Read the finished item in the context of the run above it, so C. under A. B.
+        // counts on to D. instead of being read as the Roman hundred and giving CI.
+        val ordered = markersOf(text.substring(0, finishedEnd).split("\n")).lastOrNull()
+            ?.let { it.style to it.value }
         val indent = prefix.takeWhile { it == ' ' || it == '\t' }
         val nextPrefix = if (ordered != null) {
             indent + label(ordered.first, ordered.second + 1) + "." + GAP
@@ -298,19 +352,63 @@ object ListFormat {
         return renumber(newText, newCaret) ?: TextEdit(newText, newCaret, newCaret)
     }
 
-    private data class MarkerInfo(val style: ListStyle, val value: Int, val length: Int) {
-        val roman: Boolean get() = style == ListStyle.ROMAN
-    }
+    private data class MarkerInfo(
+        val style: ListStyle,
+        val value: Int,
+        val length: Int,
+        val token: String
+    )
 
-    private fun markerAt(line: String): MarkerInfo? {
+    private fun markerAt(
+        line: String,
+        previousToken: String? = null,
+        previous: Pair<ListStyle, Int>? = null
+    ): MarkerInfo? {
         val match = existingMarker.find(line) ?: return null
         val token = match.value.trim()
         if (token.isEmpty()) return null
         val last = token.last()
         if (last != '.' && last != ')') return null
         val core = token.dropLast(1)
-        val ordered = orderedStyleOf(core) ?: return null
-        return MarkerInfo(ordered.first, ordered.second, match.value.length)
+        val ordered = orderedStyleOf(core, previousToken, previous) ?: return null
+        return MarkerInfo(ordered.first, ordered.second, match.value.length, core)
+    }
+
+    private fun indentLength(line: String): Int =
+        line.takeWhile { it == ' ' || it == '\t' }.length
+
+    /**
+     * The index in [above] of the contiguous list line that gives a line at [indent] its
+     * context: the nearest ordered item at the same indent, skipping deeper-indented
+     * (nested) lines. A blank line, a shallower line, or a same-indent line that is not an
+     * ordered item breaks the run and leaves the line to be read on its own.
+     */
+    private fun contextIndexAbove(above: List<String>, indent: Int): Int? {
+        for (index in above.indices.reversed()) {
+            val line = above[index]
+            if (line.isBlank()) return null
+            val lineIndent = indentLength(line)
+            if (lineIndent > indent) continue
+            if (lineIndent < indent) return null
+            return if (markerAt(line) != null) index else null
+        }
+        return null
+    }
+
+    /**
+     * Every line's ordered marker, read top-down so each item is resolved in the context of
+     * the run above it (A. B. C. reads as letters all the way down, I. II. III. as Roman).
+     */
+    private fun markersOf(lines: List<String>): List<MarkerInfo?> {
+        val markers = mutableListOf<MarkerInfo?>()
+        for (index in lines.indices) {
+            val context = contextIndexAbove(lines.subList(0, index), indentLength(lines[index]))
+            val previous = context?.let { markers[it] }
+            markers += markerAt(
+                lines[index], previous?.token, previous?.let { it.style to it.value }
+            )
+        }
+        return markers
     }
 
     /**
@@ -331,23 +429,26 @@ object ListFormat {
         }
         // A caret sitting on a newline belongs to the line it just ended.
         val caretLine = starts.indices.lastOrNull { starts[it] <= caretAt } ?: 0
-        val marker = markerAt(text.substring(starts[caretLine], ends[caretLine])) ?: return null
+        // The whole text read top-down, so an A. B. C. D. run is one alpha run (C and D
+        // included) and an I. II. III. run is one Roman run, never a mix of the two.
+        val markers = markersOf(starts.indices.map { text.substring(starts[it], ends[it]) })
+        val marker = markers[caretLine] ?: return null
 
         var top = caretLine
         while (top > 0) {
-            val previous = markerAt(text.substring(starts[top - 1], ends[top - 1])) ?: break
+            val previous = markers[top - 1] ?: break
             if (previous.style != marker.style) break
             top -= 1
         }
         var bottom = caretLine
         while (bottom < starts.size - 1) {
-            val next = markerAt(text.substring(starts[bottom + 1], ends[bottom + 1])) ?: break
+            val next = markers[bottom + 1] ?: break
             if (next.style != marker.style) break
             bottom += 1
         }
         if (top == bottom) return null
 
-        val startNumber = markerAt(text.substring(starts[top], ends[top]))?.value ?: 1
+        val startNumber = markers[top]?.value ?: 1
         val builder = StringBuilder()
         var newCaret = caretAt
         for (line in starts.indices) {
@@ -358,7 +459,7 @@ object ListFormat {
                 builder.append(body)
                 continue
             }
-            val old = markerAt(body) ?: continue
+            val old = markers[line] ?: continue
             val number = startNumber + (line - top)
             val indent = body.takeWhile { it == ' ' || it == '\t' }
             val written = indent + label(old.style, number) + "." + GAP

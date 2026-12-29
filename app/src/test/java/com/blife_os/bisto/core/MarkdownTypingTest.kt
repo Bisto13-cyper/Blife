@@ -659,4 +659,142 @@ class MarkdownTypingTest {
         assertEquals("above\n\n\nbelow", edit.edit.text)
         assertEquals(7, edit.edit.selectionStart)
     }
+
+    // ---- alphabetic lists: C is a letter after B, not the Roman hundred ----
+
+    /** Presses Return at the end of the last item until the list has [items] items. */
+    private fun enterSequence(first: String, items: Int): String {
+        var text = first
+        repeat(items - 1) {
+            text = MarkdownTyping.enter(text, text.length)!!.edit.text + "x"
+        }
+        return text
+    }
+
+    @Test
+    fun an_upper_alpha_list_continues_past_c_instead_of_switching_script() {
+        // The reported bug: A. B. C. then Return produced CI.
+        assertEquals(
+            "A.  one\nB.  two\nC.  three\nD.  four\nE.  five",
+            type("A. one\ntwo\nthree\nfour\nfive").text
+        )
+        val abc = "A.  one\nB.  two\nC.  three"
+        val afterC = MarkdownTyping.enter(abc, abc.length)!!
+        assertEquals("A.  one\nB.  two\nC.  three\nD.  ", afterC.edit.text)
+        assertEquals(ListStyle.UPPER_ALPHA, afterC.style)
+        assertEquals(4, afterC.number)
+    }
+
+    @Test
+    fun return_walks_the_whole_upper_alphabet_then_doubles() {
+        val labels = ('A'..'Z').map { it.toString() } + "AA"
+        assertEquals(
+            labels.map { "$it.  x" },
+            enterSequence("A.  x", labels.size).split("\n")
+        )
+    }
+
+    @Test
+    fun return_walks_the_whole_lower_alphabet_then_doubles() {
+        val labels = ('a'..'z').map { it.toString() } + "aa"
+        assertEquals(
+            labels.map { "$it.  x" },
+            enterSequence("a.  x", labels.size).split("\n")
+        )
+    }
+
+    @Test
+    fun return_walks_the_whole_arabic_alphabet_then_doubles() {
+        val labels = ListFormat.ARABIC_ALPHABET.map { it.toString() } + "أأ"
+        assertEquals(
+            labels.map { "$it.  x" },
+            enterSequence("أ.  x", labels.size).split("\n")
+        )
+    }
+
+    @Test
+    fun return_walks_roman_one_to_ten_without_turning_into_letters() {
+        val labels = listOf("I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X")
+        assertEquals(
+            labels.map { "$it.  x" },
+            enterSequence("I.  x", labels.size).split("\n")
+        )
+        assertEquals("I.  one\nII.  two\nIII.  three", type("I. one\ntwo\nthree").text)
+    }
+
+    @Test
+    fun classify_reads_ambiguous_tokens_in_the_context_of_the_line_above() {
+        // Letters after letters, including the ones that are also Roman numerals.
+        assertEquals(ListStyle.UPPER_ALPHA, MarkdownTyping.classify("C.  x", "B.  y").style)
+        assertEquals(3, MarkdownTyping.classify("C.  x", "B.  y").number)
+        assertEquals(ListStyle.UPPER_ALPHA, MarkdownTyping.classify("D.  x", "C.  y").style)
+        assertEquals(4, MarkdownTyping.classify("D.  x", "C.  y").number)
+        assertEquals(9, MarkdownTyping.classify("I.  x", "H.  y").number)
+        assertEquals(12, MarkdownTyping.classify("L.  x", "K.  y").number)
+        assertEquals(13, MarkdownTyping.classify("M.  x", "L.  y").number)
+        assertEquals(22, MarkdownTyping.classify("V.  x", "U.  y").number)
+        assertEquals(24, MarkdownTyping.classify("X.  x", "W.  y").number)
+        // A genuine Roman run, and a lone ambiguous token, stay Roman.
+        assertEquals(ListStyle.ROMAN, MarkdownTyping.classify("II.  x", "I.  y").style)
+        assertEquals(2, MarkdownTyping.classify("II.  x", "I.  y").number)
+        assertEquals(ListStyle.ROMAN, MarkdownTyping.classify("V.  x", "IV.  y").style)
+        assertEquals(5, MarkdownTyping.classify("V.  x", "IV.  y").number)
+        assertEquals(ListStyle.ROMAN, MarkdownTyping.classify("X.  x", "IX.  y").style)
+        assertEquals(ListStyle.ROMAN, MarkdownTyping.classify("C.  x").style)
+        assertEquals(100, MarkdownTyping.classify("C.  x").number)
+        // A nested line does not take the outer list's context, or give it one.
+        assertEquals(ListStyle.ROMAN, MarkdownTyping.classify("  I.  x", "B.  y").style)
+    }
+
+    @Test
+    fun typing_an_ambiguous_marker_converts_in_context() {
+        val afterB = "A.  one\nB.  two\nC."
+        val letter = MarkdownTyping.typed(afterB, afterB.length, ' ')!!
+        assertEquals("A.  one\nB.  two\nC.  ", letter.edit.text)
+        assertEquals(ListStyle.UPPER_ALPHA, letter.style)
+        assertEquals(3, letter.number)
+        // The whole run above counts, not just the line directly over the caret.
+        val afterC = "A.  one\nB.  two\nC.  three\nD."
+        val next = MarkdownTyping.typed(afterC, afterC.length, ' ')!!
+        assertEquals(ListStyle.UPPER_ALPHA, next.style)
+        assertEquals(4, next.number)
+        // Roman typing is unchanged: under I., and on its own.
+        val afterI = "I.  one\nII."
+        val roman = MarkdownTyping.typed(afterI, afterI.length, ' ')!!
+        assertEquals("I.  one\nII.  ", roman.edit.text)
+        assertEquals(ListStyle.ROMAN, roman.style)
+        assertEquals(2, roman.number)
+        assertEquals(ListStyle.ROMAN, MarkdownTyping.typed("C.", 2, ' ')!!.style)
+        assertEquals(100, MarkdownTyping.typed("C.", 2, ' ')!!.number)
+        assertEquals(ListStyle.ROMAN, MarkdownTyping.typed("IV.", 3, ' ')!!.style)
+    }
+
+    @Test
+    fun splitting_an_upper_alpha_item_renumbers_the_letters_after_it() {
+        val text = "A.  one\nB.  two\nC.  three\nD.  four"
+        val splitB = MarkdownTyping.enter(text, "A.  one\nB.  two".length)!!
+        assertEquals("A.  one\nB.  two\nC.  \nD.  three\nE.  four", splitB.edit.text)
+        val splitC = MarkdownTyping.enter(text, "A.  one\nB.  two\nC.  three".length)!!
+        assertEquals("A.  one\nB.  two\nC.  three\nD.  \nE.  four", splitC.edit.text)
+    }
+
+    @Test
+    fun a_nested_roman_list_under_letters_keeps_its_own_reading() {
+        val nested = "A.  one\nB.  two\n  I.  first\n  II.  second"
+        val edit = MarkdownTyping.enter(nested, nested.length)!!
+        assertEquals("$nested\n  III.  ", edit.edit.text)
+        assertEquals(ListStyle.ROMAN, edit.style)
+        // And the outer letter list resumes as letters below the nested run.
+        val outer = "A.  one\nB.  two\n  a.  nested\nC.  three"
+        val resumed = MarkdownTyping.enter(outer, outer.length)!!
+        assertEquals("$outer\nD.  ", resumed.edit.text)
+        assertEquals(ListStyle.UPPER_ALPHA, resumed.style)
+    }
+
+    @Test
+    fun backspace_at_a_letter_items_start_reverts_it() {
+        val text = "A.  one\nB.  two\nC.  three"
+        val start = MarkdownTyping.contentStart(text, text.length)!!
+        assertEquals("A.  one\nB.  two\nthree", MarkdownTyping.backspace(text, start)!!.edit.text)
+    }
 }

@@ -186,7 +186,6 @@ fun DocumentEditorScreen(
     relatedRef: EntityRef? = null,
     onOpenRelated: ((EntityRef) -> Unit)? = null,
     /** Ideas-only settings category content (Done archive); null in Notes. */
-    ideasSettingsContent: (@Composable () -> Unit)? = null
 ) {
     val pageStyle by viewModel.pageStyle.collectAsStateWithLifecycle()
     val bar by viewModel.bar.collectAsStateWithLifecycle()
@@ -207,6 +206,7 @@ fun DocumentEditorScreen(
     val transitionSpeed by viewModel.transitionSpeed.collectAsStateWithLifecycle()
     val externalColor by viewModel.notesExternalColor.collectAsStateWithLifecycle()
     val externalImage by viewModel.notesExternalImage.collectAsStateWithLifecycle()
+    val topToolbarColor by viewModel.topToolbarColor.collectAsStateWithLifecycle()
     val toolbarColor by viewModel.toolbarColor.collectAsStateWithLifecycle()
     val toolbarIconSize by viewModel.toolbarIconSize.collectAsStateWithLifecycle()
     val confirmDelete by viewModel.confirmDelete.collectAsStateWithLifecycle()
@@ -1232,7 +1232,8 @@ fun DocumentEditorScreen(
                 title = title,
                 placeholder = stringResource(placeholderRes),
                 onTitleChange = onTitleChange,
-                onBack = { leave() }
+                onBack = { leave() },
+                containerColor = blifeColorOrNull(topToolbarColor)
             ) {
                 extraTopActions()
                 PageSelector(
@@ -1251,7 +1252,7 @@ fun DocumentEditorScreen(
                     Icon(
                         Icons.Filled.Settings,
                         contentDescription = stringResource(R.string.settings_action),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = androidx.compose.material3.LocalContentColor.current
                     )
                 }
                 // Overflow = document actions that are not settings.
@@ -1260,7 +1261,7 @@ fun DocumentEditorScreen(
                         Icon(
                             Icons.Filled.MoreVert,
                             contentDescription = stringResource(R.string.notes_overflow),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = androidx.compose.material3.LocalContentColor.current
                         )
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -1563,6 +1564,7 @@ fun DocumentEditorScreen(
                     }
                 }
                 EditorToolbar(
+                    containerColor = blifeColorOrNull(toolbarColor),
                     canUndo = history?.canUndo == true,
                     canRedo = history?.canRedo == true,
                     onUndo = { undo() },
@@ -2285,6 +2287,8 @@ fun DocumentEditorScreen(
                     pendingBgImage = "default"
                     bgImagePicker.launch("image/*")
                 },
+                topToolbarColor = topToolbarColor,
+                onTopToolbarColor = { viewModel.setTopToolbarColor(it) },
                 toolbarColor = toolbarColor,
                 onToolbarColor = { viewModel.setToolbarColor(it) },
                 toolbarIconSize = toolbarIconSize,
@@ -2298,8 +2302,6 @@ fun DocumentEditorScreen(
                 savedLooks = savedLooks,
                 currentLook = currentLook,
                 onApplyLookToApp = { viewModel.setLook(it) },
-                todoDefaults = todoDefaults,
-                onTodoDefaults = { viewModel.setTodoDefaults(it) },
                 onSetBar = { viewModel.setBar(it) },
                 onResetBar = {
                     viewModel.setBar(
@@ -2335,7 +2337,6 @@ fun DocumentEditorScreen(
                 },
                 onResetNotesSettings = { viewModel.resetNotesSettings() },
                 storageCounts = { viewModel.notesStorageCounts() },
-                ideasContent = ideasSettingsContent
             ),
             onClose = { settingsOpen = false }
         )
@@ -2725,7 +2726,7 @@ private fun PageSelector(current: Int, total: Int, onClick: () -> Unit) {
         Text(
             text = "$current / $total",
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface
+            color = androidx.compose.material3.LocalContentColor.current
         )
         Text(
             text = " \u25BE",

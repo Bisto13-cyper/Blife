@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -408,6 +409,7 @@ fun TodoIdeaScreen(
     val todoDefaults by viewModel.todoDefaults.collectAsStateWithLifecycle()
     val config = todoLists[idea.stableId] ?: todoDefaults
     var confirmingApplyDefaults by remember { mutableStateOf(false) }
+    var todoSettingsOpen by remember { mutableStateOf(false) }
 
     val rows = remember(pages, config.sort) {
         val all = pages.flatMap { (pageId, text) ->
@@ -482,6 +484,14 @@ fun TodoIdeaScreen(
                 }
                 TextButton(onClick = { confirmingApplyDefaults = true }) {
                     Text(stringResource(R.string.settings_todo_apply_existing))
+                }
+                // To-do settings belong to To-do itself (§1.1): opened here,
+                // from the To-do interface, not from a page's settings.
+                IconButton(onClick = { todoSettingsOpen = true }) {
+                    Icon(
+                        Icons.Filled.Settings,
+                        contentDescription = stringResource(R.string.settings_cat_todo)
+                    )
                 }
             }
             if (otherContent) {
@@ -633,6 +643,44 @@ fun TodoIdeaScreen(
         )
     }
 
+    if (todoSettingsOpen) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { todoSettingsOpen = false },
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .windowInsetsPadding(
+                        WindowInsets.statusBars.union(WindowInsets.displayCutout)
+                    )
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp)
+                    .padding(bottom = 32.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { todoSettingsOpen = false }) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.a11y_close)
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.settings_cat_todo),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                TodoSettingsContent(
+                    defaults = todoDefaults,
+                    onDefaults = { viewModel.setTodoDefaults(it) }
+                )
+            }
+        }
+    }
     if (confirmingApplyDefaults) {
         AlertDialog(
             onDismissRequest = { confirmingApplyDefaults = false },

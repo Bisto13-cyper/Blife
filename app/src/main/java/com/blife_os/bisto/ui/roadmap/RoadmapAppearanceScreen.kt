@@ -193,6 +193,7 @@ fun RoadmapAppearanceScreen(
 
 @Composable
 private fun ColorRow(selected: Long?, onPick: (Long?) -> Unit) {
+    var picking by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     Column {
         Row(
             modifier = Modifier
@@ -215,6 +216,28 @@ private fun ColorRow(selected: Long?, onPick: (Long?) -> Unit) {
                         .clickable { onPick(value) }
                 )
             }
+        }
+        // Shared picker (§3): swatches are shortcuts, not the only choice.
+        TextButton(onClick = { picking = true }) {
+            Text(stringResource(R.string.color_custom))
+        }
+        if (picking) {
+            com.blife_os.bisto.ui.components.BlifeColorPickerDialog(
+                title = stringResource(R.string.color_custom),
+                initial = selected?.let {
+                    com.blife_os.bisto.core.BlifeColor.hex(it)
+                },
+                allowClear = true,
+                onDismiss = { picking = false },
+                onDone = { chosen ->
+                    picking = false
+                    onPick(
+                        chosen?.let {
+                            com.blife_os.bisto.core.BlifeColor.argb(it)
+                        }
+                    )
+                }
+            )
         }
         TextButton(onClick = { onPick(null) }) {
             Text(

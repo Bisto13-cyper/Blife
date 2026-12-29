@@ -17,6 +17,7 @@ data class NotesTheme(
     val name: String,
     val look: PageLook = PageLook(),
     val externalColor: String? = null,
+    val topToolbarColor: String? = null,
     val toolbarColor: String? = null,
     val lineSpacing: Float = NotesSettings.DEFAULT_LINE_SPACING
 )
@@ -98,6 +99,7 @@ object NotesThemes {
         "backgroundImage" to MiniJson.str(theme.look.backgroundImage),
         "alignment" to MiniJson.str(theme.look.alignment),
         "externalColor" to MiniJson.str(theme.externalColor),
+        "topToolbarColor" to MiniJson.str(theme.topToolbarColor),
         "toolbarColor" to MiniJson.str(theme.toolbarColor),
         "lineSpacing" to MiniJson.num(theme.lineSpacing)
     )
@@ -178,6 +180,7 @@ object NotesThemes {
                     ?: BlockAlign.START.name
             ),
             externalColor = BlifeColor.normalize(str("externalColor")),
+            topToolbarColor = BlifeColor.normalize(str("topToolbarColor")),
             toolbarColor = BlifeColor.normalize(str("toolbarColor")),
             lineSpacing = NotesSettings.clampLineSpacing(
                 (num("lineSpacing") ?: NotesSettings.DEFAULT_LINE_SPACING.toDouble()).toFloat()

@@ -109,6 +109,7 @@ fun IdeasTabScreen(
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var filterOpen by remember { mutableStateOf(false) }
     var plusOpen by remember { mutableStateOf(false) }
+    var sectionSettingsOpen by remember { mutableStateOf(false) }
     var ideaKindOpen by remember { mutableStateOf(false) }
     var captureOpen by remember { mutableStateOf(false) }
     var captureText by remember { mutableStateOf("") }
@@ -213,6 +214,9 @@ fun IdeasTabScreen(
     val pageStyle by viewModel.pageStyle.collectAsStateWithLifecycle()
     val bar by viewModel.bar.collectAsStateWithLifecycle()
     val defaults by viewModel.pageDefaults.collectAsStateWithLifecycle()
+    val topToolbarColor by viewModel.topToolbarColor.collectAsStateWithLifecycle()
+    val toolbarColor by viewModel.toolbarColor.collectAsStateWithLifecycle()
+    val externalColor by viewModel.notesExternalColor.collectAsStateWithLifecycle()
     val swipeEnabled by viewModel.swipeEnabled.collectAsStateWithLifecycle()
     val ground = MaterialTheme.colorScheme.background.toArgb().toLong() and 0xFFFFFFFFL
 
@@ -292,7 +296,8 @@ fun IdeasTabScreen(
                         }
                     },
                     onFilter = { filterOpen = true },
-                    onPlus = { plusOpen = true }
+                    onPlus = { plusOpen = true },
+                    onSettings = { sectionSettingsOpen = true }
                 )
                 Text(
                     text = stringResource(R.string.ideas_subtitle),
@@ -894,6 +899,31 @@ fun IdeasTabScreen(
                     Text(stringResource(R.string.common_cancel))
                 }
             }
+        )
+    }
+
+if (sectionSettingsOpen) {
+        com.blife_os.bisto.ui.notes.SectionSettingsDialog(
+            title = stringResource(R.string.ideas_general_settings),
+            scopeLabel = stringResource(R.string.settings_scope_ideas_default),
+            defaults = defaults,
+            onDefaults = { block -> viewModel.updatePageDefaults(block) },
+            topToolbarColor = topToolbarColor,
+            onTopToolbarColor = { viewModel.setTopToolbarColor(it) },
+            toolbarColor = toolbarColor,
+            onToolbarColor = { viewModel.setToolbarColor(it) },
+            externalColor = externalColor,
+            onExternalColor = { viewModel.setNotesExternalColor(it) },
+            doneContent = {
+                IdeasDoneSettingsContent(
+                    archivedCount = archivedCount,
+                    onOpenArchive = {
+                        sectionSettingsOpen = false
+                        archiveOpen = true
+                    }
+                )
+            },
+            onClose = { sectionSettingsOpen = false }
         )
     }
 

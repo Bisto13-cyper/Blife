@@ -1,5 +1,9 @@
 package com.blife_os.bisto.ui.home
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -19,8 +23,10 @@ import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.IconButton
@@ -46,6 +52,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalContext
 import com.blife_os.bisto.BlifeApplication
 import com.blife_os.bisto.R
+import com.blife_os.bisto.core.HomeBackAction
+import com.blife_os.bisto.core.homeBackAction
 import com.blife_os.bisto.data.prefs.Preferences
 import com.blife_os.bisto.ui.components.UriImage
 import com.blife_os.bisto.ui.ideas.IdeasTabScreen
@@ -83,7 +91,45 @@ fun HomeScreen(
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var sideOpen by rememberSaveable { mutableStateOf(false) }
+    var confirmingExit by rememberSaveable { mutableStateOf(false) }
     val tabs = HomeTab.entries
+    val activity = LocalContext.current.findActivity()
+
+    // Back at the outermost level, one step at a time (§9). This screen is
+    // only composed while home is the top route, so inner routes still pop
+    // through the NavHost, and dialogs, popups and the keyboard consume
+    // Back before it ever reaches here. The exit dialog itself dismisses
+    // on Back, which means Stay; a single Back never closes the app.
+    BackHandler {
+        when (homeBackAction(sideOpen = sideOpen, tabIndex = tab)) {
+            HomeBackAction.CLOSE_SIDE_BAR -> sideOpen = false
+            HomeBackAction.GO_TO_MAIN_TAB -> tab = 0
+            HomeBackAction.CONFIRM_EXIT -> confirmingExit = true
+        }
+    }
+
+    if (confirmingExit) {
+        AlertDialog(
+            onDismissRequest = { confirmingExit = false },
+            title = { Text(stringResource(R.string.exit_title)) },
+            text = { Text(stringResource(R.string.exit_body)) },
+            confirmButton = {
+                TextButton(onClick = { confirmingExit = false }) {
+                    Text(stringResource(R.string.exit_stay))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        confirmingExit = false
+                        activity?.finish()
+                    }
+                ) {
+                    Text(stringResource(R.string.exit_exit))
+                }
+            }
+        )
+    }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -247,4 +293,14 @@ private fun ProfileStrip(onMenu: () -> Unit, onProfile: () -> Unit) {
             )
         }
     }
+}
+
+/** The hosting activity, unwrapping any themed/locale context wrappers. */
+private fun Context.findActivity(): Activity? {
+    var context: Context = this
+    while (context is ContextWrapper) {
+        if (context is Activity) return context
+        context = context.baseContext
+    }
+    return context as? Activity
 }

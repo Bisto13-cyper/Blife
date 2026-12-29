@@ -249,6 +249,7 @@ internal fun FontChips(selected: String?, onPick: (String) -> Unit) {
 /** Page background swatches; the first is "no colour of its own". */
 @Composable
 internal fun BackgroundSwatches(selected: String?, onPick: (String?) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
     val palette = listOf(
         null, "#FFF8E1", "#F1F8E9", "#E3F2FD", "#FCE4EC",
         "#EDE7F6", "#EFEBE9", "#263238", "#121212"
@@ -285,6 +286,24 @@ internal fun BackgroundSwatches(selected: String?, onPick: (String?) -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+    // Same shared picker as everywhere else (§3): swatches are shortcuts,
+    // never the only way to choose a colour.
+    TextButton(onClick = { picking = true }) {
+        Text(stringResource(R.string.color_custom))
+    }
+    if (picking) {
+        com.blife_os.bisto.ui.components.BlifeColorPickerDialog(
+            title = stringResource(R.string.page_background),
+            initial = selected,
+            allowClear = true,
+            clearLabel = stringResource(R.string.page_background_none),
+            onDismiss = { picking = false },
+            onDone = { chosen ->
+                picking = false
+                onPick(chosen)
+            }
+        )
     }
 }
 

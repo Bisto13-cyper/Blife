@@ -1762,4 +1762,23 @@
     <string name="table_color_text">نص الجدول</string>
     <string name="table_color_clear">مسح ألوان الجدول</string>
     <string name="settings_text_size">حجم النص</string>
+    <string name="exit_title">الخروج من Blife؟</string>
+    <string name="exit_body">هل تريد إغلاق التطبيق؟</string>
+    <string name="exit_stay">البقاء</string>
+    <string name="exit_exit">خروج</string>
+    <string name="settings_top_toolbar_color">لون الشريط العلوي</string>
+    <string name="settings_top_toolbar_body">الشريط الذي فيه الرجوع وترس الإعدادات</string>
+    <string name="settings_bottom_toolbar_color">لون الشريط السفلي</string>
+    <string name="settings_bottom_toolbar_body">شريط أدوات التحرير في الأسفل</string>
+    <string name="settings_section_appearance_note">ينطبق على كل الصفحات في هذا القسم. الصفحة التي لها تخصيص خاص تحتفظ به؛ استخدم «استخدام افتراضي القسم» فيها لتتبع هذه الإعدادات مجددًا.</string>
+    <string name="settings_paper">الورق</string>
+    <string name="settings_alignment">المحاذاة</string>
+    <string name="settings_text_size_value">حجم النص · %1$d</string>
+    <string name="settings_scope_app_wide">على مستوى التطبيق</string>
+    <string name="settings_scope_notes_default">افتراضي الملاحظات</string>
+    <string name="settings_scope_ideas_default">افتراضي الأفكار</string>
+    <string name="settings_scope_todo_only">المهام فقط</string>
+    <string name="settings_use_section_default">استخدام افتراضي القسم</string>
+    <string name="notes_general_settings">إعدادات الملاحظات</string>
+    <string name="ideas_general_settings">إعدادات الأفكار</string>
 </resources>

@@ -79,6 +79,7 @@ fun NotesTabScreen(
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var filterOpen by remember { mutableStateOf(false) }
     var plusOpen by remember { mutableStateOf(false) }
+    var sectionSettingsOpen by remember { mutableStateOf(false) }
     var pinnedOnly by rememberSaveable { mutableStateOf(false) }
     var filterTag by rememberSaveable { mutableStateOf("") }
     var sortName by rememberSaveable { mutableStateOf(NoteSort.HAND.name) }
@@ -190,6 +191,9 @@ fun NotesTabScreen(
     val pageStyle by viewModel.pageStyle.collectAsStateWithLifecycle()
     val bar by viewModel.bar.collectAsStateWithLifecycle()
     val defaults by viewModel.pageDefaults.collectAsStateWithLifecycle()
+    val topToolbarColor by viewModel.topToolbarColor.collectAsStateWithLifecycle()
+    val toolbarColor by viewModel.toolbarColor.collectAsStateWithLifecycle()
+    val externalColor by viewModel.notesExternalColor.collectAsStateWithLifecycle()
     val swipeEnabled by viewModel.swipeEnabled.collectAsStateWithLifecycle()
     val ground = MaterialTheme.colorScheme.background.toArgb().toLong() and 0xFFFFFFFFL
 
@@ -260,7 +264,8 @@ fun NotesTabScreen(
                         }
                     },
                     onFilter = { filterOpen = true },
-                    onPlus = { plusOpen = true }
+                    onPlus = { plusOpen = true },
+                    onSettings = { sectionSettingsOpen = true }
                 )
                 Text(
                     text = stringResource(R.string.notes_tab_subtitle),
@@ -610,6 +615,22 @@ fun NotesTabScreen(
                     Text(stringResource(R.string.common_cancel))
                 }
             }
+        )
+    }
+
+if (sectionSettingsOpen) {
+        SectionSettingsDialog(
+            title = stringResource(R.string.notes_general_settings),
+            scopeLabel = stringResource(R.string.settings_scope_notes_default),
+            defaults = defaults,
+            onDefaults = { block -> viewModel.updatePageDefaults(block) },
+            topToolbarColor = topToolbarColor,
+            onTopToolbarColor = { viewModel.setTopToolbarColor(it) },
+            toolbarColor = toolbarColor,
+            onToolbarColor = { viewModel.setToolbarColor(it) },
+            externalColor = externalColor,
+            onExternalColor = { viewModel.setNotesExternalColor(it) },
+            onClose = { sectionSettingsOpen = false }
         )
     }
 
