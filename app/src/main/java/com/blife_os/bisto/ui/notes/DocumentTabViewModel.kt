@@ -748,6 +748,30 @@ abstract class DocumentTabViewModel(
     fun setTodoDefaults(defaults: com.blife_os.bisto.core.TodoDefaults) =
         prefs.setTodoDefaults(defaults)
 
+    val editorAssist = prefs.editorAssistFor(section)
+    fun setEditorAssist(settings: com.blife_os.bisto.core.EditorAssistSettings) =
+        prefs.setEditorAssistFor(section, settings)
+
+    val interactions = prefs.interactionsFor(section)
+    fun setInteractions(settings: com.blife_os.bisto.core.InteractionSettings) =
+        prefs.setInteractionsFor(section, settings)
+
+    val readingMood = prefs.readingMoodFor(section)
+    fun setReadingMood(settings: com.blife_os.bisto.core.ReadingMoodSettings) =
+        prefs.setReadingMoodFor(section, settings)
+
+    // Smart Colors / Tables defaults, exposed so the Notes-settings
+    // session snapshot can restore them on Cancel exactly like every
+    // other setting edited there (the section itself writes via prefs).
+    val smartColors = prefs.smartColors
+    fun setSmartColors(settings: com.blife_os.bisto.core.SmartColorSettings) =
+        prefs.setSmartColors(settings)
+
+    val tableDefaultStyle = prefs.tableDefaultStyle
+    fun setTableDefaultStyle(
+        colors: com.blife_os.bisto.core.Tables.TableColors
+    ) = prefs.setTableDefaultStyle(colors)
+
     fun notesSettingsSnapshot(): Map<String, Any?> = prefs.notesSettingsSnapshot()
     fun restoreNotesSettings(values: Map<String, Any?>) =
         prefs.restoreNotesSettings(values)

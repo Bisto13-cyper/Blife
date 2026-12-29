@@ -139,7 +139,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 private data class FeatureCopy(val feature: Feature, val title: Int, val body: Int)
 
 /** Where the settings are, one page at a time instead of everything stacked on one screen. */
-private enum class SettingsRoute { HUB, APPEARANCE, THEMES, PEOPLE, FEATURES, HISTORY, SHORTCUTS, CRASH }
+private enum class SettingsRoute { HUB, APPEARANCE, THEMES, PEOPLE, FEATURES, HISTORY, SHORTCUTS, CRASH, COLORS }
 
 /**
  * Settings is a list of sections, and each section opens on its own page. Nothing here is a pile
@@ -164,7 +164,8 @@ fun SettingsScreen(
             onFeatures = { route = SettingsRoute.FEATURES },
             onHistory = { route = SettingsRoute.HISTORY },
             onShortcuts = { route = SettingsRoute.SHORTCUTS },
-            onCrash = { route = SettingsRoute.CRASH }
+            onCrash = { route = SettingsRoute.CRASH },
+            onColors = { route = SettingsRoute.COLORS }
         )
         // Looks is its own full screen now, opened from settings: the saved looks first, then the
         // editor for the one he is working on.
@@ -190,6 +191,13 @@ fun SettingsScreen(
         }
         SettingsRoute.SHORTCUTS -> ShortcutsScreen(onBack = backToHub)
         SettingsRoute.CRASH -> CrashScreen(onBack = backToHub)
+        SettingsRoute.COLORS -> SectionScreen(
+            title = R.string.smart_colors_title,
+            body = R.string.smart_colors_body,
+            onBack = backToHub
+        ) {
+            SmartColorsSection()
+        }
     }
 }
 
@@ -202,7 +210,8 @@ private fun SettingsHub(
     onFeatures: () -> Unit,
     onHistory: () -> Unit,
     onShortcuts: () -> Unit,
-    onCrash: () -> Unit
+    onCrash: () -> Unit,
+    onColors: () -> Unit
 ) {
     Scaffold(
         topBar = {
@@ -262,6 +271,12 @@ private fun SettingsHub(
                         title = stringResource(R.string.settings_hub_shortcuts_title),
                         body = stringResource(R.string.settings_hub_shortcuts_body),
                         onClick = onShortcuts
+                    )
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = stringResource(R.string.smart_colors_title),
+                        body = stringResource(R.string.smart_colors_body),
+                        onClick = onColors
                     )
                     SettingsDivider()
                     SettingsNavRow(

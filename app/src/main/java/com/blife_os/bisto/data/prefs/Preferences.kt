@@ -537,6 +537,89 @@ class Preferences(context: Context) {
         _colorSaved.value = saved
     }
 
+    // Phase 3 Smart Colors: palettes + switches + table styles. Palettes and
+    // saved table styles are user content (like saved colours/themes): they
+    // ride the whole-store backup (exportAll is generic) and the scoped
+    // Notes-settings reset never touches them. The switches, default palette
+    // and default table style are settings, so their keys are in
+    // NOTES_SETTINGS_KEYS and reset/restore with the other settings.
+    private val _colorPalettes = MutableStateFlow(
+        com.blife_os.bisto.core.Palettes.decode(prefs.getString(KEY_COLOR_PALETTES, null))
+    )
+    val colorPalettes: StateFlow<List<com.blife_os.bisto.core.Palettes.Palette>> =
+        _colorPalettes.asStateFlow()
+
+    fun setColorPalettes(palettes: List<com.blife_os.bisto.core.Palettes.Palette>) {
+        val clean = palettes.map { it.sanitised() }
+            .take(com.blife_os.bisto.core.Palettes.MAX_PALETTES)
+        prefs.edit()
+            .putString(KEY_COLOR_PALETTES, com.blife_os.bisto.core.Palettes.encode(clean))
+            .apply()
+        _colorPalettes.value = clean
+    }
+
+    private fun readSmartColors() = com.blife_os.bisto.core.SmartColorSettings(
+        suggestionsEnabled = prefs.getBoolean(KEY_SMART_SUGGESTIONS, true),
+        contrastWarningsEnabled = prefs.getBoolean(KEY_SMART_CONTRAST_WARNINGS, true),
+        defaultPaletteId = prefs.getString(KEY_SMART_DEFAULT_PALETTE, null)
+            ?.takeIf { it.isNotBlank() }
+    )
+
+    private val _smartColors = MutableStateFlow(readSmartColors())
+    val smartColors: StateFlow<com.blife_os.bisto.core.SmartColorSettings> =
+        _smartColors.asStateFlow()
+
+    fun setSmartColors(next: com.blife_os.bisto.core.SmartColorSettings) {
+        prefs.edit()
+            .putBoolean(KEY_SMART_SUGGESTIONS, next.suggestionsEnabled)
+            .putBoolean(KEY_SMART_CONTRAST_WARNINGS, next.contrastWarningsEnabled)
+            .putString(KEY_SMART_DEFAULT_PALETTE, next.defaultPaletteId.orEmpty())
+            .apply()
+        _smartColors.value = next
+    }
+
+    private val _tableDefaultStyle = MutableStateFlow(
+        com.blife_os.bisto.core.Tables.decodeTableStyle(
+            prefs.getString(KEY_TABLE_DEFAULT_STYLE, null)
+        )
+    )
+    /** Style applied to a table that has no colours of its own yet. */
+    val tableDefaultStyle: StateFlow<com.blife_os.bisto.core.Tables.TableColors> =
+        _tableDefaultStyle.asStateFlow()
+
+    fun setTableDefaultStyle(colors: com.blife_os.bisto.core.Tables.TableColors) {
+        val clean = colors.sanitised()
+        prefs.edit()
+            .putString(
+                KEY_TABLE_DEFAULT_STYLE,
+                com.blife_os.bisto.core.Tables.encodeTableStyle(clean)
+            )
+            .apply()
+        _tableDefaultStyle.value = clean
+    }
+
+    private val _savedTableStyles = MutableStateFlow(
+        com.blife_os.bisto.core.Tables.decodeTableStyles(
+            prefs.getString(KEY_TABLE_SAVED_STYLES, null)
+        )
+    )
+    val savedTableStyles:
+        StateFlow<List<com.blife_os.bisto.core.Tables.SavedTableStyle>> =
+        _savedTableStyles.asStateFlow()
+
+    fun setSavedTableStyles(
+        styles: List<com.blife_os.bisto.core.Tables.SavedTableStyle>
+    ) {
+        val clean = styles.take(com.blife_os.bisto.core.Tables.MAX_SAVED_TABLE_STYLES)
+        prefs.edit()
+            .putString(
+                KEY_TABLE_SAVED_STYLES,
+                com.blife_os.bisto.core.Tables.encodeTableStyles(clean)
+            )
+            .apply()
+        _savedTableStyles.value = clean
+    }
+
     /** Saved Notes section themes; global themes are the app Looks, kept apart. */
     private val _notesThemes = MutableStateFlow(
         com.blife_os.bisto.core.NotesThemes.decodeSaved(prefs.getString(KEY_NOTES_THEMES, null))
@@ -654,7 +737,7 @@ class Preferences(context: Context) {
         editor.apply()
         // An old settings backup knows only the shared (now Notes) keys:
         // fold them into Ideas too, as the split migration would have.
-        // "Old" means none of the 25 Ideas section keys is present (an old
+        // "Old" means none of the Ideas section keys is present (an old
         // file may still carry ideas_bar, which is not a section key) and
         // the file predates the version marker new exports write — a new
         // backup whose Ideas side was all-default must not fold.
@@ -833,6 +916,169 @@ class Preferences(context: Context) {
         return com.blife_os.bisto.core.PageDefaults.Document(
             look = look, nav = nav, separator = separator
         )
+    }
+
+    // Slash commands / @-mentions (Advanced Editor Upgrade Phase 2): one
+    // encoded setting per section, like every other section store, so
+    // Notes and Ideas can differ and neither leaks into the other.
+    private val _notesEditorAssist = MutableStateFlow(
+        com.blife_os.bisto.core.EditorAssistSettings.decode(
+            prefs.getString(KEY_NOTES_EDITOR_ASSIST, null)
+        )
+    )
+    val notesEditorAssist: StateFlow<com.blife_os.bisto.core.EditorAssistSettings> =
+        _notesEditorAssist.asStateFlow()
+
+    fun setNotesEditorAssist(settings: com.blife_os.bisto.core.EditorAssistSettings) {
+        prefs.edit().putString(KEY_NOTES_EDITOR_ASSIST, settings.encode()).apply()
+        _notesEditorAssist.value = settings
+    }
+
+    private val _ideasEditorAssist = MutableStateFlow(
+        com.blife_os.bisto.core.EditorAssistSettings.decode(
+            prefs.getString(KEY_IDEAS_EDITOR_ASSIST, null)
+        )
+    )
+    val ideasEditorAssist: StateFlow<com.blife_os.bisto.core.EditorAssistSettings> =
+        _ideasEditorAssist.asStateFlow()
+
+    fun setIdeasEditorAssist(settings: com.blife_os.bisto.core.EditorAssistSettings) {
+        prefs.edit().putString(KEY_IDEAS_EDITOR_ASSIST, settings.encode()).apply()
+        _ideasEditorAssist.value = settings
+    }
+
+    fun editorAssistFor(
+        section: com.blife_os.bisto.core.DocumentSection
+    ): StateFlow<com.blife_os.bisto.core.EditorAssistSettings> =
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            ideasEditorAssist
+        } else {
+            notesEditorAssist
+        }
+
+    fun setEditorAssistFor(
+        section: com.blife_os.bisto.core.DocumentSection,
+        settings: com.blife_os.bisto.core.EditorAssistSettings
+    ) {
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            setIdeasEditorAssist(settings)
+        } else {
+            setNotesEditorAssist(settings)
+        }
+    }
+
+    // Contextual object editing (Phase 4): one encoded Interactions
+    // setting per section, like EditorAssist above. Both keys are in
+    // NOTES_SETTINGS_KEYS, so settings backup/restore and the scoped
+    // reset carry them; whole-store backup is generic over every key.
+    private val _notesInteractions = MutableStateFlow(
+        com.blife_os.bisto.core.InteractionSettings.decode(
+            prefs.getString(KEY_NOTES_INTERACTIONS, null)
+        )
+    )
+    val notesInteractions: StateFlow<com.blife_os.bisto.core.InteractionSettings> =
+        _notesInteractions.asStateFlow()
+
+    fun setNotesInteractions(
+        settings: com.blife_os.bisto.core.InteractionSettings
+    ) {
+        prefs.edit().putString(KEY_NOTES_INTERACTIONS, settings.encode()).apply()
+        _notesInteractions.value = settings
+    }
+
+    private val _ideasInteractions = MutableStateFlow(
+        com.blife_os.bisto.core.InteractionSettings.decode(
+            prefs.getString(KEY_IDEAS_INTERACTIONS, null)
+        )
+    )
+    val ideasInteractions: StateFlow<com.blife_os.bisto.core.InteractionSettings> =
+        _ideasInteractions.asStateFlow()
+
+    fun setIdeasInteractions(
+        settings: com.blife_os.bisto.core.InteractionSettings
+    ) {
+        prefs.edit().putString(KEY_IDEAS_INTERACTIONS, settings.encode()).apply()
+        _ideasInteractions.value = settings
+    }
+
+    fun interactionsFor(
+        section: com.blife_os.bisto.core.DocumentSection
+    ): StateFlow<com.blife_os.bisto.core.InteractionSettings> =
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            ideasInteractions
+        } else {
+            notesInteractions
+        }
+
+    fun setInteractionsFor(
+        section: com.blife_os.bisto.core.DocumentSection,
+        settings: com.blife_os.bisto.core.InteractionSettings
+    ) {
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            setIdeasInteractions(settings)
+        } else {
+            setNotesInteractions(settings)
+        }
+    }
+
+    // Reading Mood (Phase 5): one encoded setting per section, like
+    // EditorAssist/Interactions above. Both keys are in
+    // NOTES_SETTINGS_KEYS, so settings backup/restore and the scoped
+    // reset carry them; whole-store backup is generic over every key.
+    // Temporary highlights themselves are session state and are never
+    // stored here or anywhere else.
+    private val _notesReadingMood = MutableStateFlow(
+        com.blife_os.bisto.core.ReadingMoodSettings.decode(
+            prefs.getString(KEY_NOTES_READING_MOOD, null)
+        )
+    )
+    val notesReadingMood:
+        StateFlow<com.blife_os.bisto.core.ReadingMoodSettings> =
+        _notesReadingMood.asStateFlow()
+
+    fun setNotesReadingMood(
+        settings: com.blife_os.bisto.core.ReadingMoodSettings
+    ) {
+        prefs.edit().putString(KEY_NOTES_READING_MOOD, settings.encode())
+            .apply()
+        _notesReadingMood.value = settings
+    }
+
+    private val _ideasReadingMood = MutableStateFlow(
+        com.blife_os.bisto.core.ReadingMoodSettings.decode(
+            prefs.getString(KEY_IDEAS_READING_MOOD, null)
+        )
+    )
+    val ideasReadingMood:
+        StateFlow<com.blife_os.bisto.core.ReadingMoodSettings> =
+        _ideasReadingMood.asStateFlow()
+
+    fun setIdeasReadingMood(
+        settings: com.blife_os.bisto.core.ReadingMoodSettings
+    ) {
+        prefs.edit().putString(KEY_IDEAS_READING_MOOD, settings.encode())
+            .apply()
+        _ideasReadingMood.value = settings
+    }
+
+    fun readingMoodFor(
+        section: com.blife_os.bisto.core.DocumentSection
+    ): StateFlow<com.blife_os.bisto.core.ReadingMoodSettings> =
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            ideasReadingMood
+        } else {
+            notesReadingMood
+        }
+
+    fun setReadingMoodFor(
+        section: com.blife_os.bisto.core.DocumentSection,
+        settings: com.blife_os.bisto.core.ReadingMoodSettings
+    ) {
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            setIdeasReadingMood(settings)
+        } else {
+            setNotesReadingMood(settings)
+        }
     }
 
     // ---------- section accessors ----------
@@ -1452,6 +1698,15 @@ class Preferences(context: Context) {
             com.blife_os.bisto.core.BlifeColor.decodeRecent(prefs.getString(KEY_COLOR_RECENT, null))
         _colorSaved.value =
             com.blife_os.bisto.core.BlifeColor.decodeSaved(prefs.getString(KEY_COLOR_SAVED, null))
+        _colorPalettes.value =
+            com.blife_os.bisto.core.Palettes.decode(prefs.getString(KEY_COLOR_PALETTES, null))
+        _smartColors.value = readSmartColors()
+        _tableDefaultStyle.value = com.blife_os.bisto.core.Tables.decodeTableStyle(
+            prefs.getString(KEY_TABLE_DEFAULT_STYLE, null)
+        )
+        _savedTableStyles.value = com.blife_os.bisto.core.Tables.decodeTableStyles(
+            prefs.getString(KEY_TABLE_SAVED_STYLES, null)
+        )
         _notesThemes.value =
             com.blife_os.bisto.core.NotesThemes.decodeSaved(prefs.getString(KEY_NOTES_THEMES, null))
         _todoDefaults.value =
@@ -1517,6 +1772,30 @@ class Preferences(context: Context) {
         _ideasPageTemplate.value =
             com.blife_os.bisto.core.PageTemplate.fromKey(
                 prefs.getString(KEY_IDEAS_PAGE_TEMPLATE, null)
+            )
+        _notesEditorAssist.value =
+            com.blife_os.bisto.core.EditorAssistSettings.decode(
+                prefs.getString(KEY_NOTES_EDITOR_ASSIST, null)
+            )
+        _ideasEditorAssist.value =
+            com.blife_os.bisto.core.EditorAssistSettings.decode(
+                prefs.getString(KEY_IDEAS_EDITOR_ASSIST, null)
+            )
+        _notesInteractions.value =
+            com.blife_os.bisto.core.InteractionSettings.decode(
+                prefs.getString(KEY_NOTES_INTERACTIONS, null)
+            )
+        _ideasInteractions.value =
+            com.blife_os.bisto.core.InteractionSettings.decode(
+                prefs.getString(KEY_IDEAS_INTERACTIONS, null)
+            )
+        _notesReadingMood.value =
+            com.blife_os.bisto.core.ReadingMoodSettings.decode(
+                prefs.getString(KEY_NOTES_READING_MOOD, null)
+            )
+        _ideasReadingMood.value =
+            com.blife_os.bisto.core.ReadingMoodSettings.decode(
+                prefs.getString(KEY_IDEAS_READING_MOOD, null)
             )
     }
 
@@ -1691,6 +1970,9 @@ class Preferences(context: Context) {
             "notes_transition_speed", "notes_external_color", "notes_external_image",
             "notes_toolbar_color", "notes_top_toolbar_color", "notes_toolbar_icon_size", "notes_confirm_delete",
             "notes_page_template", "notes_bar", "ideas_bar", "todo_defaults",
+            "notes_editor_assist", "ideas_editor_assist",
+            "notes_interactions", "ideas_interactions",
+            "notes_reading_mood", "ideas_reading_mood",
             "ideas_page_default_paper", "ideas_page_default_background",
             "ideas_page_default_ink", "ideas_page_default_size",
             "ideas_page_default_font", "ideas_page_default_margin_color",
@@ -1702,7 +1984,9 @@ class Preferences(context: Context) {
             "ideas_transition_speed", "ideas_external_color",
             "ideas_external_image", "ideas_toolbar_color",
             "ideas_top_toolbar_color", "ideas_toolbar_icon_size",
-            "ideas_confirm_delete", "ideas_page_template"
+            "ideas_confirm_delete", "ideas_page_template",
+            "smart_color_suggestions", "smart_color_contrast_warnings",
+            "smart_color_default_palette", "table_default_style"
         )
 
         /** Formerly shared key -> its Ideas counterpart, for the split. */
@@ -1731,7 +2015,10 @@ class Preferences(context: Context) {
             "notes_top_toolbar_color" to "ideas_top_toolbar_color",
             "notes_toolbar_icon_size" to "ideas_toolbar_icon_size",
             "notes_confirm_delete" to "ideas_confirm_delete",
-            "notes_page_template" to "ideas_page_template"
+            "notes_page_template" to "ideas_page_template",
+            "notes_editor_assist" to "ideas_editor_assist",
+            "notes_interactions" to "ideas_interactions",
+            "notes_reading_mood" to "ideas_reading_mood"
         )
         const val KEY_ONE_THING_ID = "one_thing_task_id"
         const val KEY_ONE_THING_DAY = "one_thing_day"
@@ -1799,6 +2086,12 @@ class Preferences(context: Context) {
     private const val KEY_PAGE_TEMPLATE = "notes_page_template"
     private const val KEY_COLOR_RECENT = "color_recent"
     private const val KEY_COLOR_SAVED = "color_saved"
+    private const val KEY_COLOR_PALETTES = "color_palettes"
+    private const val KEY_SMART_SUGGESTIONS = "smart_color_suggestions"
+    private const val KEY_SMART_CONTRAST_WARNINGS = "smart_color_contrast_warnings"
+    private const val KEY_SMART_DEFAULT_PALETTE = "smart_color_default_palette"
+    private const val KEY_TABLE_DEFAULT_STYLE = "table_default_style"
+    private const val KEY_TABLE_SAVED_STYLES = "table_saved_styles"
     private const val KEY_NOTES_THEMES = "notes_themes_saved"
     private const val KEY_TODO_DEFAULTS = "todo_defaults"
     private const val KEY_TODO_LISTS = "todo_list_configs"
@@ -1832,5 +2125,11 @@ class Preferences(context: Context) {
     private const val KEY_IDEAS_TOOLBAR_ICON_SIZE = "ideas_toolbar_icon_size"
     private const val KEY_IDEAS_CONFIRM_DELETE = "ideas_confirm_delete"
     private const val KEY_IDEAS_PAGE_TEMPLATE = "ideas_page_template"
+    private const val KEY_NOTES_EDITOR_ASSIST = "notes_editor_assist"
+    private const val KEY_IDEAS_EDITOR_ASSIST = "ideas_editor_assist"
+    private const val KEY_NOTES_INTERACTIONS = "notes_interactions"
+    private const val KEY_IDEAS_INTERACTIONS = "ideas_interactions"
+    private const val KEY_NOTES_READING_MOOD = "notes_reading_mood"
+    private const val KEY_IDEAS_READING_MOOD = "ideas_reading_mood"
     }
 }

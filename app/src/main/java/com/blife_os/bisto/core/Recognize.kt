@@ -57,7 +57,7 @@ object Recognize {
     }
 
     fun kindOf(token: String): SegmentKind {
-        val clean = token.trim().trimEnd('.', ',', ';', ')', '\u060C')
+        val clean = token.trim().trimEnd('.', ',', ';', ')', '\u060C', '\u061B', '\u061F', '!', '?', '"', '\'')
         if (clean.isEmpty()) return SegmentKind.TEXT
         if (isLink(clean)) return SegmentKind.LINK
         if (isEmail(clean)) return SegmentKind.EMAIL
@@ -186,11 +186,15 @@ private val dateLike = Regex("\\d{4}[\\s\\-]\\d{1,2}[\\s\\-]\\d{1,2}|\\d{1,2}[\\
 /** Sentence punctuation after a URL is the sentence's, not the address's. */
 private fun trimUrlTail(raw: String): String {
     var end = raw.length
-    while (end > 0 && raw[end - 1] in ".,;:!?'\"") end--
+    // Latin and Arabic sentence punctuation alike: ، ؛ ؟ and closing
+    // quotes/brackets after an address belong to the sentence around it,
+    // which matters in mixed Arabic/URL writing with no space before them.
+    val tail = ".,;:!?'\"\u060C\u061B\u061F\u00BB\u203A\u300D\u300F"
+    while (end > 0 && raw[end - 1] in tail) end--
     // A closing bracket belongs to the URL only when it balances an opening one.
     while (end > 0 && raw[end - 1] == ')' &&
         raw.substring(0, end).count { it == ')' } > raw.substring(0, end).count { it == '(' }
     ) end--
-    while (end > 0 && raw[end - 1] in ".,;:!?'\"") end--
+    while (end > 0 && raw[end - 1] in tail) end--
     return raw.substring(0, end)
 }

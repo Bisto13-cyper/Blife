@@ -3,6 +3,7 @@ package com.blife_os.bisto.ui.notes
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
@@ -25,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -70,8 +73,11 @@ import kotlin.math.roundToInt
  * live in the block's data field beside an image's width.
  *
  * Tapping a cell focuses that cell and typing goes into it; the keyboard's
- * Next key walks the cells. The controls under the grid act on the focused
- * cell's row/column. Dragging a header cell's right edge resizes that column.
+ * Next key walks the cells. There is no persistent editing toolbar: a
+ * long-press (or the TalkBack custom action, or the menu button shown
+ * when long-press editing is off) selects the table and only then do
+ * the controls under the grid appear, acting on the focused cell's
+ * row/column. Dragging a header cell's right edge resizes that column.
  * While a finger is on the grid, [onTouchActive] tells the canvas not to turn
  * the page, so scrolling a wide table or resizing a column cannot flip pages.
  */
@@ -88,7 +94,18 @@ fun TableBlock(
     onTextChange: (String) -> Unit,
     onDataChange: (String) -> Unit,
     onFocused: () -> Unit = {},
-    onTouchActive: (Boolean) -> Unit = {}
+    onTouchActive: (Boolean) -> Unit = {},
+    /** Contextual editing (Phase 4): this table is the selected object. */
+    selected: Boolean = false,
+    longPressEnabled: Boolean = true,
+    onSelectRequest: () -> Unit = {},
+    /** Long-press selection, gated by the Interactions setting upstream. */
+    onLongPressSelect: () -> Unit = onSelectRequest,
+    onDelete: () -> Unit = {},
+    onMoveUp: () -> Unit = {},
+    onMoveDown: () -> Unit = {},
+    /** Cell focus/typing started, for dismiss-on-edit. */
+    onEditStart: () -> Unit = {}
 ) {
     val table = remember(text) { Tables.tables(text).firstOrNull() }
     if (table == null) {
@@ -109,19 +126,30 @@ fun TableBlock(
     val widths = dragWidths ?: Tables.parseWidths(data, columns)
     val focusManager = LocalFocusManager.current
     val cellRequesters = remember { mutableMapOf<Pair<Int, Int>, FocusRequester>() }
-    // Table colours (spec §6), stored in the block's data beside the
-    // widths. Each target is independent; unset keeps the theme's.
-    val tableColors = remember(data) { Tables.parseColors(data) }
-    val outline = com.blife_os.bisto.ui.components.blifeColorOrNull(tableColors.border)
-        ?: MaterialTheme.colorScheme.outline
-    val headerGround = com.blife_os.bisto.ui.components
-        .blifeColorOrNull(tableColors.header)
+    // Table colours (spec §6 + Phase 3), stored in the block's data beside
+    // the widths. Each target is independent; unset keeps the theme's. A
+    // table with no colours of its own paints with the Settings default
+    // style; the first colour edit copies that style into the block, so
+    // the table then owns its look and later default changes leave it be.
+    val context = LocalContext.current
+    val prefs = remember(context) {
+        (context.applicationContext as com.blife_os.bisto.BlifeApplication).preferences
+    }
+    val defaultStyle by prefs.tableDefaultStyle.collectAsState()
+    val ownColors = remember(data) { Tables.parseColors(data) }
+    val tableColors = if (ownColors.any) ownColors else defaultStyle
+    fun colorOf(hex: String?) =
+        com.blife_os.bisto.ui.components.blifeColorOrNull(hex)
+    val outline = colorOf(tableColors.border) ?: MaterialTheme.colorScheme.outline
+    val headerGround = colorOf(tableColors.header)
         ?: MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-    val bodyGround = com.blife_os.bisto.ui.components
-        .blifeColorOrNull(tableColors.background)
-    val cellTextColor = com.blife_os.bisto.ui.components
-        .blifeColorOrNull(tableColors.text) ?: textColor
-    val focusedGround = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+    val tableGround = colorOf(tableColors.background)
+    val cellGround = colorOf(tableColors.cellBackground) ?: tableGround
+    val alternateGround = colorOf(tableColors.alternateRow)
+    val cellTextColor = colorOf(tableColors.text) ?: textColor
+    val headerTextColor = colorOf(tableColors.headerText) ?: cellTextColor
+    val focusedGround = colorOf(tableColors.selectedCell)
+        ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
 
     // Lines around the table inside the same block (rare, hand-written): kept in
     // storage by every edit and shown, never silently swallowed by the grid.
@@ -129,10 +157,39 @@ fun TableBlock(
     val before = allLines.take(table.startLine).joinToString("\n").trim()
     val after = allLines.drop(table.endLine + 1).joinToString("\n").trim()
 
+    Box(Modifier.fillMaxWidth()) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
+            .then(
+                if (selected && !readOnly) {
+                    Modifier.border(
+                        2.dp, objectSelectionColor(), RoundedCornerShape(8.dp)
+                    ).padding(2.dp)
+                } else {
+                    Modifier
+                }
+            )
+            .objectLongPress(enabled = !readOnly && longPressEnabled) {
+                focusManager.clearFocus()
+                onLongPressSelect()
+            }
+            .then(
+                if (readOnly) {
+                    Modifier
+                } else {
+                    Modifier.objectEditAction(
+                        label = objectEditLabel(isTable = true),
+                        selectedLabel = if (selected) {
+                            stringResource(R.string.object_table_selected)
+                        } else {
+                            null
+                        },
+                        onSelect = onSelectRequest
+                    )
+                }
+            )
             .then(
                 if (readOnly) {
                     Modifier
@@ -163,7 +220,15 @@ fun TableBlock(
                 .horizontalScroll(rememberScrollState())
         ) {
             Column(
-                modifier = Modifier.border(1.dp, outline)
+                modifier = Modifier
+                    .border(1.dp, outline)
+                    .then(
+                        if (tableGround != null) {
+                            Modifier.background(tableGround)
+                        } else {
+                            Modifier
+                        }
+                    )
             ) {
                 for (row in 0 until rowCount) {
                     Row {
@@ -183,7 +248,10 @@ fun TableBlock(
                                         when {
                                             isFocusedCell -> focusedGround
                                             row == 0 -> headerGround
-                                            else -> bodyGround ?: Color.Transparent
+                                            // Alternate rows: every second body row.
+                                            row % 2 == 0 && alternateGround != null ->
+                                                alternateGround
+                                            else -> cellGround ?: Color.Transparent
                                         }
                                     )
                             ) {
@@ -193,7 +261,7 @@ fun TableBlock(
                                     column = column,
                                     align = align,
                                     header = row == 0,
-                                    textColor = cellTextColor,
+                                    textColor = if (row == 0) headerTextColor else cellTextColor,
                                     fontSp = fontSp,
                                     lettering = lettering,
                                     readOnly = readOnly,
@@ -204,8 +272,10 @@ fun TableBlock(
                                         focusedRow = row
                                         focusedColumn = column
                                         onFocused()
+                                        onEditStart()
                                     },
                                     onValueChange = { typed ->
+                                        onEditStart()
                                         Tables.setCell(text, table, row, column, typed)
                                             ?.let { onTextChange(it.text) }
                                     },
@@ -260,7 +330,7 @@ fun TableBlock(
                 modifier = Modifier.padding(top = 4.dp)
             )
         }
-        if (!readOnly) {
+        if (!readOnly && selected) {
             val align = table.alignment(focusedColumn)
             Row(
                 modifier = Modifier
@@ -331,37 +401,69 @@ fun TableBlock(
                         onDataChange(Tables.encodeColors(data, next))
                     }
                 )
+                TextButton(onClick = onMoveUp) {
+                    Text(stringResource(R.string.a11y_move_up))
+                }
+                TextButton(onClick = onMoveDown) {
+                    Text(stringResource(R.string.a11y_move_down))
+                }
+                TextButton(onClick = onDelete) {
+                    Text(
+                        stringResource(R.string.common_delete),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
+            com.blife_os.bisto.ui.settings.TableContrastNote(colors = tableColors)
         }
+    }
+    if (!readOnly && !longPressEnabled && !selected) {
+        ObjectMenuButton(
+            label = objectEditLabel(isTable = true),
+            onClick = onSelectRequest,
+            modifier = Modifier.align(Alignment.TopEnd)
+        )
+    }
     }
 }
 
 /**
- * Table colour (spec §6) as a floated list: tapping the control opens a
- * [androidx.compose.material3.DropdownMenu] anchored to it, floating above the
- * editor — never a full page and never an inline expansion that pushes the
- * table around. The first list names the target (background, header row,
- * borders, text) with its current colour as a swatch; choosing one opens a
- * second floated list, still anchored to the same control, where a preset
- * swatch applies to that target at once and only that target changes.
- * "Custom colour" is the one route into the shared Color Picker dialog, and
- * clearing a target (or all of them) is in the list too. Content, dimensions
- * and editing state are untouched throughout.
+ * Table colour (spec §6 + Phase 3) as a floated list: tapping the control
+ * opens a [androidx.compose.material3.DropdownMenu] anchored to it, floating
+ * above the editor — never a full page and never an inline expansion that
+ * pushes the table around. The list offers style presets and saved styles
+ * (apply whole, editable after), the eight colour targets (table/header/
+ * cell backgrounds, header/cell text, border, alternate row, selected
+ * cell) each opening a floated swatch list, plus save-style, use-as-default
+ * and reset. "Custom colour" is the one route into the shared Color Picker
+ * dialog, with the pair's contrast context. Content, dimensions and
+ * editing state are untouched throughout; every change writes only the
+ * block's data field.
  */
 @Composable
 private fun TableColorControls(
     colors: Tables.TableColors,
     onColors: (Tables.TableColors) -> Unit
 ) {
+    val context = LocalContext.current
+    val prefs = remember(context) {
+        (context.applicationContext as com.blife_os.bisto.BlifeApplication).preferences
+    }
+    val savedStyles by prefs.savedTableStyles.collectAsState()
     var menu by remember { mutableStateOf(false) }
     // The target whose floated swatch list is open, if any.
     var listing by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf<String?>(null) }
+    var namingStyle by remember { mutableStateOf(false) }
 
     fun currentOf(target: String): String? = when (target) {
         "header" -> colors.header
+        "headerText" -> colors.headerText
+        "cellBackground" -> colors.cellBackground
         "border" -> colors.border
         "text" -> colors.text
+        "alternateRow" -> colors.alternateRow
+        "selectedCell" -> colors.selectedCell
         else -> colors.background
     }
 
@@ -369,8 +471,12 @@ private fun TableColorControls(
         onColors(
             when (target) {
                 "header" -> colors.copy(header = chosen)
+                "headerText" -> colors.copy(headerText = chosen)
+                "cellBackground" -> colors.copy(cellBackground = chosen)
                 "border" -> colors.copy(border = chosen)
                 "text" -> colors.copy(text = chosen)
+                "alternateRow" -> colors.copy(alternateRow = chosen)
+                "selectedCell" -> colors.copy(selectedCell = chosen)
                 else -> colors.copy(background = chosen)
             }
         )
@@ -379,8 +485,12 @@ private fun TableColorControls(
     val targets = listOf(
         "background" to R.string.table_color_background,
         "header" to R.string.table_color_header,
+        "headerText" to R.string.table_color_header_text,
+        "cellBackground" to R.string.table_color_cell_background,
+        "text" to R.string.table_color_cell_text,
         "border" to R.string.table_color_border,
-        "text" to R.string.table_color_text
+        "alternateRow" to R.string.table_color_alternate_row,
+        "selectedCell" to R.string.table_color_selected_cell
     )
     Box {
         TextButton(onClick = { menu = true }) {
@@ -390,6 +500,55 @@ private fun TableColorControls(
             expanded = menu,
             onDismissRequest = { menu = false }
         ) {
+            androidx.compose.material3.DropdownMenuItem(
+                text = {
+                    Text(
+                        stringResource(R.string.table_style_presets),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                },
+                enabled = false,
+                onClick = {}
+            )
+            Tables.TableStylePreset.entries.forEach { preset ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = {
+                        Text(
+                            stringResource(
+                                com.blife_os.bisto.ui.settings
+                                    .tablePresetLabel(preset)
+                            )
+                        )
+                    },
+                    leadingIcon = { TableColorSwatch(preset.colors.header) },
+                    onClick = {
+                        menu = false
+                        onColors(preset.colors)
+                    }
+                )
+            }
+            if (savedStyles.isNotEmpty()) {
+                androidx.compose.material3.DropdownMenuItem(
+                    text = {
+                        Text(
+                            stringResource(R.string.table_style_saved),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    },
+                    enabled = false,
+                    onClick = {}
+                )
+                savedStyles.forEach { style ->
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(style.name) },
+                        leadingIcon = { TableColorSwatch(style.colors.header) },
+                        onClick = {
+                            menu = false
+                            onColors(style.colors)
+                        }
+                    )
+                }
+            }
             targets.forEach { (target, label) ->
                 androidx.compose.material3.DropdownMenuItem(
                     text = { Text(stringResource(label)) },
@@ -402,9 +561,27 @@ private fun TableColorControls(
             }
             if (colors.any) {
                 androidx.compose.material3.DropdownMenuItem(
-                    text = { Text(stringResource(R.string.table_color_clear)) },
+                    text = { Text(stringResource(R.string.table_style_save)) },
                     onClick = {
                         menu = false
+                        namingStyle = true
+                    }
+                )
+                androidx.compose.material3.DropdownMenuItem(
+                    text = {
+                        Text(stringResource(R.string.table_style_apply_default))
+                    },
+                    onClick = {
+                        menu = false
+                        prefs.setTableDefaultStyle(colors)
+                    }
+                )
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(stringResource(R.string.table_style_reset)) },
+                    onClick = {
+                        menu = false
+                        // Clears this table's own colours; the Settings
+                        // default style (or theme) takes over again.
                         onColors(Tables.TableColors())
                     }
                 )
@@ -433,7 +610,11 @@ private fun TableColorControls(
                 )
                 // Pale shades for grounds, saturated for borders/text, from the
                 // shared picker's own swatch grid so presets and custom agree.
-                val shade = if (listed == "border" || listed == "text") 5 else 1
+                val grounds = setOf(
+                    "background", "header", "cellBackground",
+                    "alternateRow", "selectedCell"
+                )
+                val shade = if (listed in grounds) 1 else 5
                 val presets = BlifeColor.swatchRows().drop(1)
                     .mapNotNull { row -> row.getOrNull(shade) }
                 presets.chunked(6).forEach { row ->
@@ -489,28 +670,71 @@ private fun TableColorControls(
         }
     }
     picking?.let { target ->
-        val (titleRes, current) = when (target) {
-            "header" -> R.string.table_color_header to colors.header
-            "border" -> R.string.table_color_border to colors.border
-            "text" -> R.string.table_color_text to colors.text
-            else -> R.string.table_color_background to colors.background
+        val label = targets.first { it.first == target }.second
+        // Pair-aware contrast: text targets check against their ground,
+        // ground targets against their ink (ratio is symmetric).
+        val (ground, contrastContext) = when (target) {
+            "headerText" -> colors.header to
+                com.blife_os.bisto.core.Contrast.Context.HEADER_TEXT_ON_HEADER
+            "header" -> colors.headerInk to
+                com.blife_os.bisto.core.Contrast.Context.HEADER_TEXT_ON_HEADER
+            "text" -> colors.cellGround to
+                com.blife_os.bisto.core.Contrast.Context.TABLE_TEXT_ON_CELL
+            "cellBackground", "alternateRow", "background" -> colors.text to
+                com.blife_os.bisto.core.Contrast.Context.TABLE_TEXT_ON_CELL
+            "border" -> colors.background to
+                com.blife_os.bisto.core.Contrast.Context.BORDER_ON_BACKGROUND
+            "selectedCell" -> colors.cellGround to
+                com.blife_os.bisto.core.Contrast.Context.SELECTION_ON_BACKGROUND
+            else -> null to com.blife_os.bisto.core.Contrast.Context.TEXT_ON_BACKGROUND
         }
         com.blife_os.bisto.ui.components.BlifeColorPickerDialog(
-            title = stringResource(titleRes),
-            initial = current,
+            title = stringResource(label),
+            initial = currentOf(target),
             allowClear = true,
-            contrastGround = if (target == "text") {
-                colors.background ?: colors.header
-            } else {
-                null
-            },
+            contrastGround = ground,
+            contrastContext = contrastContext,
             sampleColors = listOfNotNull(
-                colors.background, colors.header, colors.border, colors.text
+                colors.background, colors.header, colors.border, colors.text,
+                colors.headerText, colors.cellBackground, colors.alternateRow,
+                colors.selectedCell
             ),
             onDismiss = { picking = null },
             onDone = { chosen ->
                 picking = null
                 apply(target, chosen)
+            }
+        )
+    }
+    if (namingStyle) {
+        var name by remember { mutableStateOf("") }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { namingStyle = false },
+            title = { Text(stringResource(R.string.table_style_save)) },
+            text = {
+                androidx.compose.material3.OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.table_style_name_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    prefs.setSavedTableStyles(
+                        Tables.withSavedTableStyle(
+                            savedStyles,
+                            Tables.SavedTableStyle(name, colors)
+                        )
+                    )
+                    namingStyle = false
+                }) { Text(stringResource(R.string.common_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { namingStyle = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
             }
         )
     }

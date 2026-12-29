@@ -1,4 +1,4 @@
-# Blife 0.52.0 — phone test checklist
+# Blife 0.54.0 — phone test checklist
 
 For the owner, in order. The Notes/Ideas editor specification (Steps
 1–7, 0.49.0), Round 15 (0.50.0) and the Notes Settings specification
@@ -430,3 +430,97 @@ Backup first, install over 0.52.0 (no schema change).
 - [ ] Divider inside a multi-line block is one continuous rule;
       selecting it and Backspace/Delete removes the whole divider
       in one action, surrounding text preserved, no blank line.
+
+## 12. Advanced Editor Upgrade — Reading Mood + integration (0.54.0)
+
+Backup first, install over 0.53.1 (no schema change, still v36;
+debug 0.54.0/vc61). Covers Phases 1–5 acceptance on device: slash
+commands and @-mentions (§11 settings), Smart Colors and table
+colours, contextual object editing, and Reading Mood. Settings groups
+to confirm in the editor gear, in order: Commands & mentions (Slash
+commands + Mentions groups), Interactions, Reading Mood, Smart
+Colors & Tables (Smart Colors, Saved palettes, Tables, Saved table
+styles groups). The last two are new in the gear; Smart Colors &
+Tables is the same section as app Settings → Smart Colors.
+
+### Reading Mood
+
+- [ ] A "Reading" pill sits in the top bar next to the page
+      selector. Tapping it hides ALL editing UI: title field, page
+      selector, gear, overflow, tags, bottom formatting toolbar and
+      panels, slash/mention menus, save indicator, page buttons.
+      Only "Back to editing" (top bar) remains, plus the page
+      content exactly as laid out (paper, colours, images, tables,
+      dividers, toggle chevrons, @kind chips).
+- [ ] Reading is genuinely read-only: tapping text shows no
+      keyboard and places no caret; long-press selects text (copy
+      works) but never opens table/image tools; tapping a toggle
+      chevron, divider, mention chip, attachment or missing-image
+      placeholder does nothing; no object menu buttons anywhere.
+- [ ] Scrolling works through the whole page. Page-turn swipe does
+      NOT turn or create a page while reading (exit first).
+- [ ] Select text while reading: Highlight / Remove highlight appear
+      in the top bar with the default colour dot. Highlight paints
+      the selection in that colour, underlined — visibly different
+      from the document's own ==highlight==. Remove highlight on an
+      overlapping selection removes only the overlapped part.
+- [ ] Temporary highlights are session-only: exit and re-enter
+      reading — they are gone. They never appear in the document,
+      in undo history (undo after reading undoes the last real
+      edit), in export, or after an app restart.
+- [ ] Known limit to confirm, not a bug: temporary highlighting
+      works on text blocks. Table cell text can be read but not
+      temp-highlighted; a highlight over a mention chip paints the
+      chip's visible words.
+- [ ] Exit restores the editor exactly: same page, same scroll
+      position, same caret/selection as before entering, formatting
+      toolbar back, keyboard stays down until you tap to write.
+      Android Back while reading also returns to editing (it does
+      not leave the document).
+- [ ] Settings → gear → Reading Mood: turn Reading Mood off — the
+      Reading pill disappears from the top bar. Turn temporary
+      highlighting off — no Highlight actions while reading.
+      Default highlight colour opens the shared colour picker;
+      a new colour applies to the next highlight. Cancel in
+      settings restores all three; Done keeps them. Notes and
+      Ideas keep separate Reading Mood settings.
+- [ ] Ideas editor: same Reading pill, same behaviour, its own
+      settings.
+
+### Integration regression pass (Phases 1–4)
+
+- [ ] Old document (written before 0.54.0, no @-mentions, plain
+      pipe table): opens unchanged, table renders with default
+      colours, reading it changes nothing.
+- [ ] Slash menu: `/` at a word start opens it, typing filters,
+      picking runs the command and restores the caret; `/` inside
+      a URL/email/table cell does not open it. Back closes it.
+- [ ] Mentions: `@` offers sections then items; inserted reference
+      shows the @kind chip plus its card; tapping the card previews
+      and Open Original works; deleting part of a token deletes it
+      whole. A reference to a deleted item shows unavailable.
+- [ ] Smart Colors: picker suggestions/contrast warnings follow
+      their switches; palettes create/edit/import/export; default
+      palette applies. Table colours: default style, saved styles,
+      per-table colours all still apply to the right target only.
+- [ ] Contextual editing: long-press a table/image shows only its
+      toolbar; normal tap never opens it; tap outside / scroll /
+      typing dismiss per Interactions settings; with long-press
+      off, the menu button still opens the same tools.
+- [ ] Settings session: change one value in each group (Commands,
+      Mentions, Interactions, Reading Mood, Smart Colors switches,
+      default table style), Cancel — all restored. Palettes and
+      saved table styles are content: they change immediately and
+      Cancel does not undo them (the category says so).
+- [ ] Backup: whole-app backup/restore keeps palettes, saved table
+      styles, smart-colour switches, default palette/table style,
+      command/mention, interaction and Reading Mood settings, and
+      documents with their @-references. Notes-settings
+      backup/restore and scoped reset carry the settings (incl.
+      Reading Mood) but never delete palettes or saved table
+      styles. Temporary highlights are in no backup, by design.
+- [ ] Offline: aeroplane mode — everything above still works; the
+      app asks for no network permission.
+- [ ] Arabic UI: Reading pill, Back to editing, Highlight actions
+      and the Reading Mood / Smart Colors & Tables settings all
+      read correctly in Arabic and RTL; English likewise.

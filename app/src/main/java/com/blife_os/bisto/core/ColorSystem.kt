@@ -254,6 +254,142 @@ object BlifeColor {
         }.take(SAVED_LIMIT)
     }
 
+
+    // ---------- HSL + adjustments (Phase 3 Smart Color Engine) ----------
+
+    /** Hue 0..360, saturation 0..1, lightness 0..1 (CSS HSL). */
+    data class Hsl(val hue: Float, val saturation: Float, val lightness: Float)
+
+    /** HSL of a colour, or null when malformed — never a guessed colour. */
+    fun hslOf(text: String?): Hsl? {
+        val (r, g, b) = rgb(text) ?: return null
+        val rf = r / 255f; val gf = g / 255f; val bf = b / 255f
+        val maxC = max(rf, max(gf, bf)); val minC = min(rf, min(gf, bf))
+        val delta = maxC - minC
+        val lightness = (maxC + minC) / 2f
+        val saturation = when {
+            delta == 0f -> 0f
+            lightness > 0.5f -> delta / (2f - maxC - minC)
+            else -> delta / (maxC + minC)
+        }
+        val hue = when {
+            delta == 0f -> 0f
+            maxC == rf -> 60f * (((gf - bf) / delta) % 6f)
+            maxC == gf -> 60f * (((bf - rf) / delta) + 2f)
+            else -> 60f * (((rf - gf) / delta) + 4f)
+        }
+        return Hsl((hue + 360f) % 360f, saturation.coerceIn(0f, 1f), lightness)
+    }
+
+    /** `#RRGGBB` for HSL; hue wraps, saturation/lightness clamp. NaN-safe. */
+    fun hexOf(hsl: Hsl): String {
+        fun clean(v: Float, fallback: Float) = if (v.isNaN()) fallback else v
+        val h = ((clean(hsl.hue, 0f) % 360f) + 360f) % 360f
+        val s = clean(hsl.saturation, 0f).coerceIn(0f, 1f)
+        val l = clean(hsl.lightness, 0f).coerceIn(0f, 1f)
+        val c = (1f - abs(2f * l - 1f)) * s
+        val x = c * (1f - abs((h / 60f) % 2f - 1f))
+        val m = l - c / 2f
+        val (rf, gf, bf) = when {
+            h < 60f -> Triple(c, x, 0f)
+            h < 120f -> Triple(x, c, 0f)
+            h < 180f -> Triple(0f, c, x)
+            h < 240f -> Triple(0f, x, c)
+            h < 300f -> Triple(x, 0f, c)
+            else -> Triple(c, 0f, x)
+        }
+        return hexOf(
+            ((rf + m) * 255f).roundToInt(),
+            ((gf + m) * 255f).roundToInt(),
+            ((bf + m) * 255f).roundToInt()
+        )
+    }
+
+    /** Lightness moved by [amount] (-1..1, clamped); null when malformed. */
+    fun adjustLightness(text: String?, amount: Float): String? {
+        val hsl = hslOf(text) ?: return null
+        val step = if (amount.isNaN()) 0f else amount.coerceIn(-1f, 1f)
+        return hexOf(hsl.copy(lightness = (hsl.lightness + step).coerceIn(0f, 1f)))
+    }
+
+    fun lighten(text: String?, amount: Float = 0.1f): String? =
+        adjustLightness(text, abs(amount))
+
+    fun darken(text: String?, amount: Float = 0.1f): String? =
+        adjustLightness(text, -abs(amount))
+
+    /** Saturation moved by [amount] (-1..1, clamped); null when malformed. */
+    fun adjustSaturation(text: String?, amount: Float): String? {
+        val hsl = hslOf(text) ?: return null
+        val step = if (amount.isNaN()) 0f else amount.coerceIn(-1f, 1f)
+        return hexOf(hsl.copy(saturation = (hsl.saturation + step).coerceIn(0f, 1f)))
+    }
+
+    /** Hue rotated by [degrees] (wraps); null when malformed. */
+    fun rotateHue(text: String?, degrees: Float): String? {
+        val hsl = hslOf(text) ?: return null
+        if (degrees.isNaN()) return normalize(text)
+        return hexOf(hsl.copy(hue = hsl.hue + degrees))
+    }
+
+    /**
+     * [steps] tints toward white, lightest last, excluding the base itself.
+     * Deterministic; empty for a malformed colour or non-positive steps.
+     */
+    fun tints(text: String?, steps: Int = 4): List<String> {
+        val hsl = hslOf(text) ?: return emptyList()
+        if (steps <= 0) return emptyList()
+        val n = steps.coerceAtMost(16)
+        return (1..n).map { i ->
+            hexOf(hsl.copy(lightness = hsl.lightness + (1f - hsl.lightness) * i / (n + 1f)))
+        }
+    }
+
+    /** [steps] shades toward black, darkest last, excluding the base itself. */
+    fun shades(text: String?, steps: Int = 4): List<String> {
+        val hsl = hslOf(text) ?: return emptyList()
+        if (steps <= 0) return emptyList()
+        val n = steps.coerceAtMost(16)
+        return (1..n).map { i ->
+            hexOf(hsl.copy(lightness = hsl.lightness * (1f - i / (n + 1f))))
+        }
+    }
+
+    // ---------- harmony (deterministic, hue-wheel rules) ----------
+
+    enum class Harmony { COMPLEMENTARY, ANALOGOUS, TRIADIC, TETRADIC, MONOCHROMATIC, SHADES_TINTS }
+
+    /**
+     * A harmony palette from one base colour, base first. Pure hue/lightness
+     * arithmetic — same input, same output, on every device. Malformed input
+     * yields an empty list rather than an invented palette.
+     *  - complementary: base, +180, and a lighter/darker step of each (4)
+     *  - analogous: -30, base, +30, +60 (4)
+     *  - triadic: base, +120, +240 (3)
+     *  - tetradic: base, +60, +180, +240 (rectangle, 4)
+     *  - monochromatic: same hue/saturation, lightness 0.25/0.45/base/0.7/0.88
+     *  - shades/tints: darkest shade … base … lightest tint (5)
+     */
+    fun harmony(text: String?, kind: Harmony): List<String> {
+        val base = normalize(text) ?: return emptyList()
+        val hsl = hslOf(base) ?: return emptyList()
+        fun at(degrees: Float, lightness: Float = hsl.lightness, saturation: Float = hsl.saturation) =
+            hexOf(Hsl(hsl.hue + degrees, saturation, lightness.coerceIn(0.05f, 0.95f)))
+        return when (kind) {
+            Harmony.COMPLEMENTARY -> listOf(
+                base, at(180f),
+                at(0f, hsl.lightness + 0.22f), at(180f, hsl.lightness - 0.22f)
+            )
+            Harmony.ANALOGOUS -> listOf(at(-30f), base, at(30f), at(60f))
+            Harmony.TRIADIC -> listOf(base, at(120f), at(240f))
+            Harmony.TETRADIC -> listOf(base, at(60f), at(180f), at(240f))
+            Harmony.MONOCHROMATIC -> listOf(0.25f, 0.45f, hsl.lightness, 0.7f, 0.88f)
+                .map { hexOf(hsl.copy(lightness = it)) }.distinct()
+            Harmony.SHADES_TINTS ->
+                shades(base, 2).reversed() + base + tints(base, 2)
+        }.mapNotNull { normalize(it) }.distinct()
+    }
+
     // ---------- contrast hint ----------
 
     /**

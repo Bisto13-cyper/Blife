@@ -1,5 +1,6 @@
 package com.blife_os.bisto.ui.notes
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -44,8 +45,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -109,7 +116,16 @@ import com.blife_os.bisto.core.EditorAction
 import com.blife_os.bisto.core.EditorToolbarModel
 import com.blife_os.bisto.core.FormatState
 import com.blife_os.bisto.core.Delimiters
+import com.blife_os.bisto.core.EditorCommandContext
+import com.blife_os.bisto.core.EditorCommandDef
+import com.blife_os.bisto.core.EditorCommands
+import com.blife_os.bisto.core.EditorTriggerKind
+import com.blife_os.bisto.core.EditorTriggers
+import com.blife_os.bisto.core.EntityKind
 import com.blife_os.bisto.core.EntityRef
+import com.blife_os.bisto.core.MentionCandidate
+import com.blife_os.bisto.core.MentionPreview
+import com.blife_os.bisto.core.Mentions
 import com.blife_os.bisto.core.ListFormat
 import com.blife_os.bisto.core.ListStyle
 import com.blife_os.bisto.core.NoteInk
@@ -216,6 +232,12 @@ fun DocumentEditorScreen(
     val savedLooks by viewModel.savedLooks.collectAsStateWithLifecycle()
     val currentLook by viewModel.currentLook.collectAsStateWithLifecycle()
     val todoDefaults by viewModel.todoDefaults.collectAsStateWithLifecycle()
+    val editorAssist by viewModel.editorAssist.collectAsStateWithLifecycle()
+    val interactions by viewModel.interactions.collectAsStateWithLifecycle()
+    val readingSettings by viewModel.readingMood.collectAsStateWithLifecycle()
+    val smartColors by viewModel.smartColors.collectAsStateWithLifecycle()
+    val tableDefaultStyle by viewModel.tableDefaultStyle
+        .collectAsStateWithLifecycle()
 
     val page = pages.getOrNull(pageIndex)
     val blocksPageId by viewModel.blocksPageId.collectAsStateWithLifecycle()
@@ -235,6 +257,20 @@ fun DocumentEditorScreen(
     // The gear's full-screen settings page, drawn over the still-composed editor so
     // closing it returns to the exact page/caret/scroll (see NotesSettingsScreen).
     var settingsOpen by remember { mutableStateOf(false) }
+    // Reading Mood (Phase 5): session state only. The document, its
+    // formatting and the editor's caret/selection/scroll are snapshotted
+    // on entry and restored untouched on exit; temporary highlights live
+    // here and nowhere else, and are cleared when reading ends.
+    var readingMood by remember { mutableStateOf(false) }
+    var tempHighlights by remember {
+        mutableStateOf<List<com.blife_os.bisto.core.TempHighlight>>(emptyList())
+    }
+    var readingSelection by remember {
+        mutableStateOf<Pair<String, TextRange>?>(null)
+    }
+    var savedFocusBlockId by remember { mutableStateOf<String?>(null) }
+    var savedSelection by remember { mutableStateOf(TextRange.Zero) }
+    var savedScroll by remember { mutableIntStateOf(0) }
     var overview by remember { mutableStateOf(false) }
     var tableSheet by remember { mutableStateOf(false) }
     // Which expandable toolbar panel is open above the bottom bar: heading, alignment or
@@ -281,6 +317,23 @@ fun DocumentEditorScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val toggleTitle = stringResource(R.string.toggle_default_title)
+
+    // Slash commands / @-mentions (Phase 2): menu state only. The trigger
+    // itself is derived below from the focused block's real text and caret,
+    // so typing, deleting and caret moves open/filter/close the menu with
+    // no shadow copy of the text to drift.
+    var dismissedTrigger by remember { mutableStateOf<String?>(null) }
+    var mentionKind by remember { mutableStateOf<EntityKind?>(null) }
+    var mentionCandidates by remember { mutableStateOf<List<MentionCandidate>>(emptyList()) }
+    var commandHelpOpen by remember { mutableStateOf(false) }
+    var mentionPreviewRef by remember { mutableStateOf<EntityRef?>(null) }
+    var mentionPreview by remember { mutableStateOf<MentionPreview?>(null) }
+    var mentionLabels by remember { mutableStateOf<Map<String, String?>>(emptyMap()) }
+    val mentionResolver = remember(context) {
+        com.blife_os.bisto.data.relation.MentionRepository(
+            com.blife_os.bisto.data.BlifeDatabase.get(context)
+        )
+    }
 
     fun leave() {
         // Capture-on-close (Phase 8) also flushes pending autosave.
@@ -888,11 +941,64 @@ fun DocumentEditorScreen(
         }
     }
 
+    // History snapshots are page text: undoing an object delete brings
+    // back its content and position, but the block is recreated with
+    // empty data (table colours/widths, image size/alignment). Remember
+    // deleted objects' data here and put it back on the recreated block
+    // (core DeletedObjectData decides the match), so delete + undo is
+    // whole. Data-only style changes themselves are not history edits
+    // in this model and stay non-undoable, as before.
+    val deletedObjectData = remember {
+        mutableListOf<com.blife_os.bisto.core.DeletedObjectData.Remembered>()
+    }
+
+    fun rememberDeletedObject(index: Int) {
+        val block = blocks.getOrNull(index) ?: return
+        if (block.data.isBlank()) return
+        deletedObjectData += com.blife_os.bisto.core.DeletedObjectData.Remembered(
+            kind = block.kind,
+            content = block.content,
+            data = block.data,
+            index = index
+        )
+    }
+
+    /** Objects a history rewrite is about to remove: remember their data. */
+    fun rememberObjectsLeaving(nextText: String) {
+        blocks.forEachIndexed { index, block ->
+            if (block.data.isNotBlank() && block.content !in nextText) {
+                rememberDeletedObject(index)
+            }
+        }
+    }
+
+    fun restoreDeletedObjectData(
+        pageId: Long,
+        made: List<com.blife_os.bisto.data.entity.NoteBlockEntity>
+    ) {
+        if (deletedObjectData.isEmpty()) return
+        val candidates = made.map {
+            com.blife_os.bisto.core.DeletedObjectData.Candidate(
+                id = it.id, kind = it.kind, content = it.content, data = it.data
+            )
+        }
+        val restored = mutableListOf<Int>()
+        deletedObjectData.forEachIndexed { stashIndex, remembered ->
+            val match = com.blife_os.bisto.core.DeletedObjectData
+                .match(remembered, candidates) ?: return@forEachIndexed
+            viewModel.setBlockData(pageId, match.id, remembered.data)
+            restored += stashIndex
+        }
+        restored.sortedDescending().forEach { deletedObjectData.removeAt(it) }
+    }
+
     fun undo() {
         if (!blocksReady) return
         val open = page ?: return
         val back = history?.undo(pageValue()) ?: return
+        rememberObjectsLeaving(back.text)
         viewModel.rewriteBlocks(open.id, back.text) { made ->
+            restoreDeletedObjectData(open.id, made)
             restoreCaret(made, back.selection.start) { id, sel ->
                 focusBlockId = id
                 selection = sel
@@ -905,7 +1011,9 @@ fun DocumentEditorScreen(
         if (!blocksReady) return
         val open = page ?: return
         val forward = history?.redo(pageValue()) ?: return
+        rememberObjectsLeaving(forward.text)
         viewModel.rewriteBlocks(open.id, forward.text) { made ->
+            restoreDeletedObjectData(open.id, made)
             restoreCaret(made, forward.selection.start) { id, sel ->
                 focusBlockId = id
                 selection = sel
@@ -935,7 +1043,9 @@ fun DocumentEditorScreen(
     // The link under the caret, when there is one: tapping a link lands the caret in it and
     // this is what offers to open or edit it, without hijacking the tap itself.
     val caretBlock = blocks.firstOrNull { it.id == focusBlockId }
-    val caretLink: String? = if (caretBlock != null && selection.min == selection.max) {
+    val caretLink: String? = if (!readingMood && caretBlock != null &&
+        selection.min == selection.max
+    ) {
         RichText.linkAt(shownOf(caretBlock), selection.min)
     } else {
         null
@@ -954,6 +1064,247 @@ fun DocumentEditorScreen(
         ?: BlockAlign.entries.firstOrNull { it.name == look.alignment }
         ?: BlockAlign.START
 
+    // ---------- slash commands & @-mentions ----------
+    val triggerBlock = focusedBlockNow
+    val triggerText = triggerBlock?.let { shownOf(it) }.orEmpty()
+    // Slash/mention menus can never open while reading: no typing
+    // reaches a field, and the trigger itself is not even derived.
+    val rawTrigger = if (!readingMood && blocksReady && triggerBlock != null &&
+        selection.min == selection.max
+    ) {
+        EditorTriggers.detect(
+            triggerText, selection.min, triggerBlock.kind,
+            slashEnabled = editorAssist.slashEnabled,
+            mentionsEnabled = editorAssist.mentionsEnabled
+        )
+    } else {
+        null
+    }
+    val triggerKey = rawTrigger?.let { "${triggerBlock?.id}:${it.kind}:${it.start}" }
+    val activeTrigger = rawTrigger?.takeIf { triggerKey != dismissedTrigger }
+    LaunchedEffect(triggerKey) {
+        if (rawTrigger?.kind != EditorTriggerKind.MENTION) mentionKind = null
+    }
+    LaunchedEffect(mentionKind, activeTrigger?.query, activeTrigger?.kind) {
+        val kind = mentionKind
+        val trigger = activeTrigger
+        if (kind != null && trigger?.kind == EditorTriggerKind.MENTION) {
+            mentionCandidates = runCatching {
+                mentionResolver.search(kind, trigger.query)
+            }.getOrDefault(emptyList())
+        }
+    }
+    // Mention card titles for this page, resolved once per reference; a
+    // null value is a known-unavailable target, not "still loading".
+    val pageMentionRefs = remember(blocks) {
+        blocks.flatMap { block -> Mentions.findAll(block.content).map { it.ref } }
+            .distinct()
+    }
+    LaunchedEffect(pageMentionRefs) {
+        val missing = pageMentionRefs.filter { it.toString() !in mentionLabels }
+        if (missing.isNotEmpty()) {
+            val resolved = missing.associate { ref ->
+                ref.toString() to runCatching { mentionResolver.resolve(ref) }
+                    .getOrNull()?.takeIf { !it.unavailable }?.title
+            }
+            mentionLabels = mentionLabels + resolved
+        }
+    }
+    LaunchedEffect(mentionPreviewRef) {
+        val ref = mentionPreviewRef ?: return@LaunchedEffect
+        mentionPreview = runCatching { mentionResolver.resolve(ref) }
+            .getOrDefault(MentionPreview.unavailable(ref))
+    }
+    // Back closes an open menu before it leaves the page.
+    BackHandler(enabled = activeTrigger != null) {
+        dismissedTrigger = triggerKey
+    }
+
+    fun commandFailed() {
+        message = context.getString(R.string.editor_command_failed)
+    }
+
+    /** One block edit from a command/mention: history first, caret restored. */
+    fun writeBlockEdit(block: NoteBlockEntity, edit: TextEdit) {
+        val open = page ?: return
+        history?.record(pageValue(), force = true)
+        viewModel.setBlockContent(open.id, block.id, edit.text + separatorOf(block))
+        focusBlockId = block.id
+        selection = TextRange(
+            edit.selectionStart.coerceIn(0, edit.text.length),
+            edit.selectionEnd.coerceIn(0, edit.text.length)
+        )
+        focusSelection = selection
+        rememberCaret()
+    }
+
+    /**
+     * Executes one slash command through the editor's existing actions:
+     * the `/query` is removed first, then the same transform/panel/picker
+     * the toolbar uses runs at the caret the query stood at.
+     */
+    fun executeCommand(def: EditorCommandDef) {
+        val trigger = activeTrigger
+        val block = triggerBlock
+        val open = page
+        if (trigger == null || block == null || open == null || !blocksReady) {
+            commandFailed()
+            return
+        }
+        val cleaned = EditorTriggers.remove(triggerText, trigger)
+        fun local(transform: (String, Int, Int) -> TextEdit) {
+            writeBlockEdit(
+                block,
+                transform(cleaned.text, cleaned.selectionStart, cleaned.selectionEnd)
+            )
+        }
+        fun globalCleaned(): Pair<String, Int> {
+            val blockOffset = blocks.takeWhile { it.id != block.id }
+                .sumOf { it.content.length }
+            val text = pageText.substring(0, blockOffset) + cleaned.text +
+                separatorOf(block) +
+                pageText.substring(blockOffset + block.content.length)
+            return text to blockOffset + cleaned.selectionStart
+        }
+        when (def.id) {
+            "bold" -> local(wrapOrPair("**"))
+            "italic" -> local(wrapOrPair("*"))
+            "underline" -> local { text, start, end ->
+                RichText.wrapUnderline(text, start, end) ?: TextEdit(
+                    text.substring(0, start) + "<u></u>" + text.substring(end),
+                    start + 3, start + 3
+                )
+            }
+            "strike" -> local(wrapOrPair("~~"))
+            "highlight" -> local(wrapOrPair("=="))
+            "heading1" -> local { t, s, e -> RichText.setHeading(t, s, e, 1) }
+            "heading2" -> local { t, s, e -> RichText.setHeading(t, s, e, 2) }
+            "heading3" -> local { t, s, e -> RichText.setHeading(t, s, e, 3) }
+            "text" -> local { t, s, e -> RichText.setHeading(t, s, e, 0) }
+            "bullet" -> local { t, s, e -> ListFormat.apply(t, s, e, ListStyle.DOT) }
+            "todo" -> local { t, s, _ -> RichText.toggleCheck(t, s) }
+            "quote" -> local { t, s, e -> RichText.togglePrefix(t, s, e, "> ") }
+            "color" -> {
+                writeBlockEdit(block, cleaned)
+                toolbarPanel = EditorAction.COLOUR
+            }
+            "number" -> {
+                writeBlockEdit(block, cleaned)
+                toolbarPanel = EditorAction.NUMBER
+            }
+            "align" -> {
+                writeBlockEdit(block, cleaned)
+                toolbarPanel = EditorAction.ALIGN
+            }
+            "help" -> {
+                writeBlockEdit(block, cleaned)
+                commandHelpOpen = true
+            }
+            "mention" -> {
+                if (!editorAssist.mentionsEnabled) {
+                    commandFailed()
+                } else {
+                    writeBlockEdit(
+                        block, EditorTriggers.replace(triggerText, trigger, "@")
+                    )
+                }
+            }
+            "table" -> {
+                writeBlockEdit(block, cleaned)
+                tableSheet = true
+            }
+            "image" -> {
+                writeBlockEdit(block, cleaned)
+                // Blocks and selection already hold the cleaned text, so the
+                // global caret is exactly where the query stood.
+                pendingImage = open.id to globalCaret(blocks, focusBlockId, selection)
+                imagePicker.launch("image/*")
+            }
+            "divider" -> {
+                val (text, caret) = globalCleaned()
+                val divider = "\n" + "─".repeat(26) + "\n"
+                applyWhole(
+                    TextEdit(
+                        text.substring(0, caret) + divider + text.substring(caret),
+                        caret + divider.length, caret + divider.length
+                    )
+                )
+            }
+            "toggle" -> {
+                val (text, caret) = globalCleaned()
+                val existing = com.blife_os.bisto.core.Toggles.blockAt(text, caret)
+                if (existing != null) {
+                    com.blife_os.bisto.core.Toggles
+                        .setCollapsed(text, existing.startLine, !existing.collapsed)
+                        ?.let { applyWhole(it) } ?: commandFailed()
+                } else {
+                    applyWhole(
+                        com.blife_os.bisto.core.Toggles.insert(text, caret, toggleTitle)
+                    )
+                }
+            }
+            "block" -> {
+                val (text, caret) = globalCleaned()
+                applyWhole(com.blife_os.bisto.core.Blocks.insertAt(text, caret))
+            }
+            // Undo/redo act on the recorded history, which includes the
+            // typed query: undoing removes it with the edit it belongs to.
+            "undo" -> undo()
+            "redo" -> redo()
+            else -> commandFailed()
+        }
+    }
+
+    fun insertMention(candidate: MentionCandidate) {
+        val trigger = activeTrigger
+        val block = triggerBlock
+        if (trigger == null || block == null || !blocksReady) {
+            commandFailed()
+            return
+        }
+        writeBlockEdit(
+            block,
+            EditorTriggers.replace(
+                triggerText, trigger, Mentions.token(candidate.ref) + " "
+            )
+        )
+        mentionKind = null
+    }
+
+    fun onMentionCardTap(ref: EntityRef) {
+        val knownUnavailable = ref.toString() in mentionLabels &&
+            mentionLabels[ref.toString()] == null
+        when {
+            editorAssist.mentionPreview || onOpenRelated == null -> {
+                mentionPreview = null
+                mentionPreviewRef = ref
+            }
+            knownUnavailable -> message = context.getString(
+                R.string.editor_mention_unavailable
+            )
+            else -> onOpenRelated.invoke(ref)
+        }
+    }
+
+    val slashCommands = if (activeTrigger?.kind == EditorTriggerKind.SLASH) {
+        EditorCommands.search(
+            activeTrigger.query,
+            editorAssist.visibleCommands().filter { def ->
+                EditorCommands.isAvailable(
+                    def,
+                    EditorCommandContext(
+                        blockKind = triggerBlock?.kind,
+                        hasSelection = selection.min != selection.max,
+                        canUndo = history?.canUndo == true,
+                        canRedo = history?.canRedo == true
+                    )
+                )
+            }
+        )
+    } else {
+        emptyList()
+    }
+
     var transitionRunning by remember { mutableStateOf(false) }
     val scroll = remember(blocksPageId) {
         ScrollState(viewModel.scrollByPage[blocksPageId] ?: 0)
@@ -962,6 +1313,76 @@ fun DocumentEditorScreen(
         if (blocksPageId == 0L) return@LaunchedEffect
         snapshotFlow { scroll.value }.collect { viewModel.scrollByPage[blocksPageId] = it }
     }
+
+    // ---------- Reading Mood (Phase 5) ----------
+    //
+    // Entry snapshots the editor exactly as it is — focused block,
+    // selection, scroll — flushes autosave, closes every editing
+    // surface and drops focus/keyboard. The canvas itself never leaves
+    // composition, so content, layout and formatting are the page's own;
+    // BlockPage just renders it read-only. Exit clears the session's
+    // temporary highlights and puts the snapshot back: same scroll,
+    // same selection, document model untouched throughout.
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    fun enterReading() {
+        if (!readingSettings.enabled || readingMood || !loaded) return
+        rememberCaret()
+        viewModel.flushNow()
+        savedFocusBlockId = focusBlockId
+        savedSelection = selection
+        savedScroll = scroll.value
+        // Every editing surface closes: panels, menus, sheets, dialogs.
+        toolbarPanel = null
+        menu = false
+        overview = false
+        tableSheet = false
+        settingsOpen = false
+        exportDialog = false
+        relatedDialog = false
+        historySheet = false
+        commandHelpOpen = false
+        mentionKind = null
+        mentionPreviewRef = null
+        linkEditing = null
+        customInkPicking = false
+        confirmingDelete = false
+        dismissedTrigger = triggerKey
+        // A stale requested selection must not re-apply inside reading;
+        // exit writes the saved one back, which is what restores it.
+        focusSelection = null
+        tempHighlights = com.blife_os.bisto.core.TempHighlights.clear()
+        readingSelection = null
+        focusManager.clearFocus()
+        keyboardController?.hide()
+        readingMood = true
+    }
+
+    fun exitReading() {
+        if (!readingMood) return
+        readingMood = false
+        tempHighlights = com.blife_os.bisto.core.TempHighlights.clear()
+        readingSelection = null
+        focusBlockId = savedFocusBlockId
+        selection = savedSelection
+        focusSelection = savedSelection
+        focusManager.clearFocus()
+        keyboardController?.hide()
+        // The bars returning shrink the viewport; put the scroll back
+        // where the writer left it once the canvas has its old size
+        // (scrolling before the relayout would clamp to reading's
+        // smaller maximum and land short).
+        scope.launch {
+            repeat(2) {
+                androidx.compose.runtime.withFrameNanos { }
+            }
+            scroll.scrollTo(savedScroll)
+        }
+    }
+
+    // Back while reading returns to editing, never leaves the document.
+    BackHandler(enabled = readingMood) { exitReading() }
 
     // Block geometry in canvas-content coordinates, reported by BlockPage as it lays out.
     var blockBounds by remember(blocksPageId) {
@@ -975,7 +1396,9 @@ fun DocumentEditorScreen(
      */
     fun onCanvasTap(offset: Offset) {
         val open = displayedPage ?: return
-        if (!loaded || transitionRunning) return
+        // Reading: a tap selects text natively or does nothing; it
+        // never places a caret for writing and never inserts a block.
+        if (!loaded || transitionRunning || readingMood) return
         val bounds = blocks.map { blockBounds[it.id] ?: return }
         when (val hit = TapInsertionResolver.resolve(offset.y + scroll.value, bounds)) {
             TapInsertion.None -> Unit
@@ -1106,7 +1529,10 @@ fun DocumentEditorScreen(
     // still resolve so blank space can place the caret.
     val canvasGestures = rememberPageCanvasGestures(
         vertical = defaults.nav == PageNav.VERTICAL,
-        swipeEnabled = swipeEnabled &&
+        // No page-turn swipe while reading either: past the last page
+        // that swipe creates a page, and reading must not modify
+        // anything. Scrolling the page itself still works.
+        swipeEnabled = swipeEnabled && !readingMood &&
             pageMovingMode == PageMovingMode.SWIPE &&
             selection.min == selection.max &&
             blocksReady && !dragSettling && !tableTouchActive,
@@ -1244,7 +1670,50 @@ fun DocumentEditorScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            NoteTopBar(
+            if (readingMood) {
+                // Reading Mood: the whole editing top bar (title field,
+                // page selector, gear, overflow) is gone. The only
+                // controls are the obvious way back to editing and, while
+                // text is selected, the temporary-highlight actions.
+                val sel = readingSelection
+                val selBlock = sel?.let { (id, _) ->
+                    blocks.firstOrNull { it.id == id }
+                }
+                val canHighlight = readingSettings.tempHighlightEnabled &&
+                    sel != null && selBlock != null &&
+                    sel.second.min != sel.second.max
+                ReadingTopBar(
+                    containerColor = blifeColorOrNull(topToolbarColor),
+                    highlightColor = readingSettings.defaultHighlightColor,
+                    showHighlightActions = canHighlight,
+                    selectionHighlighted = canHighlight && sel != null &&
+                        com.blife_os.bisto.core.TempHighlights.overlapsAny(
+                            tempHighlights, sel.first,
+                            sel.second.min, sel.second.max
+                        ),
+                    onApplyHighlight = {
+                        if (sel != null && selBlock != null) {
+                            tempHighlights =
+                                com.blife_os.bisto.core.TempHighlights.add(
+                                    tempHighlights, sel.first,
+                                    sel.second.min, sel.second.max,
+                                    readingSettings.defaultHighlightColor,
+                                    shownOf(selBlock).length
+                                )
+                        }
+                    },
+                    onRemoveHighlight = {
+                        if (sel != null) {
+                            tempHighlights =
+                                com.blife_os.bisto.core.TempHighlights.remove(
+                                    tempHighlights, sel.first,
+                                    sel.second.min, sel.second.max
+                                )
+                        }
+                    },
+                    onExit = { exitReading() }
+                )
+            } else NoteTopBar(
                 title = title,
                 placeholder = stringResource(placeholderRes),
                 onTitleChange = onTitleChange,
@@ -1252,6 +1721,32 @@ fun DocumentEditorScreen(
                 containerColor = blifeColorOrNull(topToolbarColor)
             ) {
                 extraTopActions()
+                // Reading Mood entry, in the upper editor area. A
+                // labelled pill like the page selector beside it: no
+                // icon guessing, and hidden entirely when the writer
+                // turned Reading Mood off in settings.
+                if (readingSettings.enabled) {
+                    val enterLabel = stringResource(R.string.reading_enter)
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .border(
+                                1.dp,
+                                MaterialTheme.colorScheme.outline,
+                                RoundedCornerShape(999.dp)
+                            )
+                            .clickable { enterReading() }
+                            .semantics { contentDescription = enterLabel }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.reading_enter_short),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                    Spacer(Modifier.size(4.dp))
+                }
                 PageSelector(
                     current = (pageIndex + 1).coerceIn(1, pages.size.coerceAtLeast(1)),
                     total = pages.size.coerceAtLeast(1),
@@ -1388,7 +1883,9 @@ fun DocumentEditorScreen(
             }
         },
         bottomBar = {
-            if (loaded) {
+            // Reading Mood hides the whole bottom region: formatting
+            // toolbar, panels, slash/mention menus and the link row.
+            if (loaded && !readingMood) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1401,6 +1898,25 @@ fun DocumentEditorScreen(
                         )
                         .padding(horizontal = 18.dp)
                 ) {
+                // Slash / mention menus, anchored above the toolbar: the
+                // keyboard stays up and typing filters through the query
+                // already in the block.
+                if (activeTrigger?.kind == EditorTriggerKind.SLASH) {
+                    SlashCommandMenu(
+                        commands = slashCommands,
+                        onPick = { executeCommand(it) }
+                    )
+                }
+                if (activeTrigger?.kind == EditorTriggerKind.MENTION) {
+                    MentionMenu(
+                        kind = mentionKind,
+                        kinds = Mentions.mentionableKinds,
+                        candidates = mentionCandidates,
+                        onPickKind = { mentionKind = it },
+                        onBackToSections = { mentionKind = null },
+                        onPick = { insertMention(it) }
+                    )
+                }
                 AnimatedVisibility(visible = caretLink != null) {
                     val target = caretLink.orEmpty()
                     Row(
@@ -1604,7 +2120,6 @@ fun DocumentEditorScreen(
                         }
                     },
                     onStrike = { applyFocused(wrapOrPair("~~")) },
-                    onLink = { applyFocused { t, s, e -> RichText.insertLink(t, s, e) } },
                     onDivider = {
                         val caret = globalCaret(blocks, focusBlockId, selection)
                         val block = "\n" + "─".repeat(26) + "\n"
@@ -1659,7 +2174,8 @@ fun DocumentEditorScreen(
             if (!loaded) {
                 Box(Modifier.fillMaxSize())
             } else {
-                Box(Modifier.padding(horizontal = pageMarginDp.dp)) {
+                // Tags are editing UI; reading shows content only.
+                if (!readingMood) Box(Modifier.padding(horizontal = pageMarginDp.dp)) {
                 TagRow(
                     tags = tags,
                     onAdd = { tag -> onTagsChange(com.blife_os.bisto.core.Tags.add(tags, tag)) },
@@ -1918,6 +2434,11 @@ fun DocumentEditorScreen(
                                     .firstOrNull { it.name == canvasLook.alignment }
                                     ?: BlockAlign.START,
                                 onTextChange = { id, text, sel ->
+                                    // Defence in depth: BlockPage cannot
+                                    // emit edits while reading, and if it
+                                    // ever did they would stop here —
+                                    // no history, no autosave, no change.
+                                    if (readingMood) return@BlockPage
                                     val open = displayedPage ?: return@BlockPage
                                     displayedHistory?.record(pageValue())
                                     focusBlockId = id
@@ -1933,6 +2454,7 @@ fun DocumentEditorScreen(
                                     rememberCaret()
                                 },
                                 onSelectionChange = { id, sel ->
+                                    if (readingMood) return@BlockPage
                                     focusBlockId = id
                                     selection = sel
                                     if (focusSelection != null && focusSelection != sel) {
@@ -2022,6 +2544,32 @@ fun DocumentEditorScreen(
                                     relinkPicker.launch("image/*")
                                 },
                                 onMessage = { res -> message = context.getString(res) },
+                                mentionLabels = mentionLabels,
+                                // No mention cards while reading (the
+                                // inline @kind chip stays as content).
+                                onMentionTap = if (readingMood) {
+                                    null
+                                } else {
+                                    { ref -> onMentionCardTap(ref) }
+                                },
+                                onEscape = {
+                                    when {
+                                        readingMood -> {
+                                            exitReading()
+                                            true
+                                        }
+                                        activeTrigger != null -> {
+                                            dismissedTrigger = triggerKey
+                                            true
+                                        }
+                                        else -> false
+                                    }
+                                },
+                                reading = readingMood,
+                                tempHighlights = tempHighlights,
+                                onReadingSelection = { id, sel ->
+                                    readingSelection = id to sel
+                                },
                                 onTableDataChange = { index, data ->
                                     val open = displayedPage ?: return@BlockPage
                                     blocks.getOrNull(index)?.let { block ->
@@ -2029,6 +2577,18 @@ fun DocumentEditorScreen(
                                     }
                                 },
                                 onTableTouch = { active -> tableTouchActive = active },
+                                interactions = interactions,
+                                pageScrolling = scroll.isScrollInProgress,
+                                onObjectRemove = { index ->
+                                    val open = displayedPage ?: return@BlockPage
+                                    displayedHistory?.record(
+                                        pageValue(), force = true
+                                    )
+                                    rememberDeletedObject(index)
+                                    blocks.getOrNull(index)?.let {
+                                        viewModel.deleteBlock(open.id, it.id)
+                                    }
+                                },
                                 onImageMove = { index, up ->
                                     val open = displayedPage ?: return@BlockPage
                                     val to = if (up) index - 1 else index + 1
@@ -2040,6 +2600,7 @@ fun DocumentEditorScreen(
                                 onImageRemove = { index ->
                                     val open = displayedPage ?: return@BlockPage
                                     displayedHistory?.record(pageValue(), force = true)
+                                    rememberDeletedObject(index)
                                     blocks.getOrNull(index)?.let { viewModel.deleteBlock(open.id, it.id) }
                                 }
                             )
@@ -2106,7 +2667,10 @@ fun DocumentEditorScreen(
                     }
                     }
                     // Overlay, not layout: saving state never moves the page.
-                    if (saveState != SaveState.SAVED || (page != null && page.id in heldBack)) {
+                    if (!readingMood &&
+                        (saveState != SaveState.SAVED ||
+                            (page != null && page.id in heldBack))
+                    ) {
                         Box(Modifier.align(Alignment.TopEnd)) {
                             SaveStateRow(
                                 state = saveState,
@@ -2117,7 +2681,9 @@ fun DocumentEditorScreen(
                     }
                     // Buttons page-moving mode: explicit previous/next,
                     // shown instead of swipe (never both at once).
-                    if (pageMovingMode == PageMovingMode.BUTTONS) {
+                    if (!readingMood &&
+                        pageMovingMode == PageMovingMode.BUTTONS
+                    ) {
                         Row(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
@@ -2357,6 +2923,16 @@ fun DocumentEditorScreen(
                     )
                 },
                 onResetNotesSettings = { viewModel.resetNotesSettings() },
+                editorAssist = editorAssist,
+                onEditorAssist = { viewModel.setEditorAssist(it) },
+                interactions = interactions,
+                onInteractions = { viewModel.setInteractions(it) },
+                readingMood = readingSettings,
+                onReadingMood = { viewModel.setReadingMood(it) },
+                smartColors = smartColors,
+                onSmartColors = { viewModel.setSmartColors(it) },
+                tableDefaultStyle = tableDefaultStyle,
+                onTableDefaultStyle = { viewModel.setTableDefaultStyle(it) },
                 storageCounts = { viewModel.notesStorageCounts() },
             ),
             onClose = { settingsOpen = false }
@@ -2599,6 +3175,37 @@ fun DocumentEditorScreen(
         )
     }
 
+    if (commandHelpOpen) {
+        ModalBottomSheet(
+            onDismissRequest = { commandHelpOpen = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ) {
+            CommandHelpContent()
+        }
+    }
+
+    mentionPreviewRef?.let { ref ->
+        ModalBottomSheet(
+            onDismissRequest = { mentionPreviewRef = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ) {
+            MentionPreviewContent(
+                preview = mentionPreview,
+                heightFraction = editorAssist.mentionPreviewFraction,
+                onOpenOriginal = if (mentionPreview?.unavailable == false &&
+                    onOpenRelated != null
+                ) {
+                    {
+                        mentionPreviewRef = null
+                        onOpenRelated.invoke(ref)
+                    }
+                } else {
+                    null
+                }
+            )
+        }
+    }
+
     linkEditing?.let { edit ->
         var label by remember(edit) { mutableStateOf(edit.label) }
         var url by remember(edit) { mutableStateOf(edit.target) }
@@ -2723,6 +3330,91 @@ fun DocumentEditorScreen(
                 }
             }
         )
+    }
+}
+
+/**
+ * Reading Mood's only chrome: one bar the same height as the editing
+ * top bar (so the page does not jump), holding the obvious way back to
+ * editing and — only while the reader has text selected and temporary
+ * highlighting is on — apply/remove for the session highlight. No title
+ * field, no page selector, no gear, no overflow.
+ */
+@Composable
+private fun ReadingTopBar(
+    containerColor: Color?,
+    highlightColor: String,
+    showHighlightActions: Boolean,
+    selectionHighlighted: Boolean,
+    onApplyHighlight: () -> Unit,
+    onRemoveHighlight: () -> Unit,
+    onExit: () -> Unit
+) {
+    val contentColor = containerColor?.let {
+        Color(
+            Contrast.readable(it.toArgb().toLong() and 0xFFFFFFFFL)
+        )
+    } ?: MaterialTheme.colorScheme.onBackground
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                containerColor ?: MaterialTheme.colorScheme.surface
+            )
+            .windowInsetsPadding(
+                WindowInsets.statusBars.union(WindowInsets.displayCutout)
+            )
+            .height(44.dp)
+            .padding(start = 4.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TextButton(onClick = onExit) {
+            Icon(
+                Icons.Filled.Edit,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.size(6.dp))
+            Text(
+                text = stringResource(R.string.reading_exit),
+                color = contentColor,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        if (showHighlightActions) {
+            Box(
+                modifier = Modifier
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(
+                        blifeColorOrNull(highlightColor)
+                            ?: MaterialTheme.colorScheme.surfaceVariant
+                    )
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant,
+                        CircleShape
+                    )
+            )
+            TextButton(onClick = onApplyHighlight) {
+                Text(
+                    text = stringResource(R.string.reading_highlight_apply),
+                    color = contentColor
+                )
+            }
+            if (selectionHighlighted) {
+                TextButton(onClick = onRemoveHighlight) {
+                    Text(
+                        text = stringResource(
+                            R.string.reading_highlight_remove
+                        ),
+                        color = contentColor
+                    )
+                }
+            }
+        }
     }
 }
 

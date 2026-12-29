@@ -46,7 +46,7 @@ object EditorToolbarModel {
     val notesDefault: List<EditorAction> = listOf(
         EditorAction.COLOUR, EditorAction.HEADING, EditorAction.BULLET, EditorAction.NUMBER,
         EditorAction.CHECK, EditorAction.QUOTE, EditorAction.ALIGN, EditorAction.HIGHLIGHT,
-        EditorAction.BOLD, EditorAction.ITALIC, EditorAction.UNDERLINE, EditorAction.STRIKE, EditorAction.LINK, EditorAction.DIVIDER,
+        EditorAction.BOLD, EditorAction.ITALIC, EditorAction.UNDERLINE, EditorAction.STRIKE, EditorAction.DIVIDER,
         EditorAction.TABLE, EditorAction.TOGGLE, EditorAction.BLOCK, EditorAction.IMAGE,
         EditorAction.UNDO, EditorAction.REDO
     )
@@ -57,12 +57,16 @@ object EditorToolbarModel {
      * Page navigation and the settings gear are top-bar controls now, never bottom-toolbar
      * buttons, and there is no code-block tool: Notes/Ideas are writing surfaces, not a code
      * editor (inline code already in a note still renders, and typing a backtick still pairs
-     * it — nothing new is offered). Their keys stay in the enum (and in any stored selection
-     * / backup) so old data still decodes; [editingOnly] is what the bottom strip draws.
+     * it — nothing new is offered). The manual link tool is gone the same way (Advanced
+     * Editor Upgrade): bare URLs, emails and phone numbers are recognised as they are
+     * typed and stay tappable, and existing markdown links still render, open and edit —
+     * only the button that inserted `[](https://)` furniture was removed. Their keys stay
+     * in the enum (and in any stored selection / backup) so old data still decodes;
+     * [editingOnly] is what the bottom strip draws.
      */
     val notInBottomToolbar: List<EditorAction> = listOf(
         EditorAction.PREV, EditorAction.NEXT, EditorAction.ADD, EditorAction.STYLE,
-        EditorAction.CODE
+        EditorAction.CODE, EditorAction.LINK
     )
 
     /**

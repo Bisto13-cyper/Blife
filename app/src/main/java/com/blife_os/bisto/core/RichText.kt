@@ -10,7 +10,7 @@ package com.blife_os.bisto.core
  */
 enum class LineKind { HEADING1, HEADING2, HEADING3, BULLET, NUMBERED, CHECK_OPEN, CHECK_DONE, QUOTE, CODE, DIVIDER, TABLE, TEXT }
 
-enum class SpanKind { BOLD, ITALIC, UNDERLINE, STRIKE, CODE, HIGHLIGHT, LINK, INK, TOGGLE_MARKER }
+enum class SpanKind { BOLD, ITALIC, UNDERLINE, STRIKE, CODE, HIGHLIGHT, LINK, INK, TOGGLE_MARKER, MENTION }
 
 /** One styled stretch, in the coordinates of the text as stored. */
 data class TextSpan(
@@ -21,7 +21,9 @@ data class TextSpan(
     /** Exact colour of an INK span from the Color Picker (`[[#RRGGBB]]`); null for palette ink. */
     val inkHex: String? = null,
     /** Where a [SpanKind.LINK] span points; null for every other kind. */
-    val linkTarget: String? = null
+    val linkTarget: String? = null,
+    /** What a [SpanKind.MENTION] span references; null for every other kind. */
+    val mentionRef: EntityRef? = null
 )
 
 /** One line as the editor sees it, in visible coordinates. */
@@ -332,6 +334,26 @@ object RichText {
             while (index < line.length) {
                 val at = lineStart + index
                 when {
+                    Mentions.parseAt(line, index) != null -> {
+                        // A mention token collapses to a compact @kind chip in
+                        // the visible text (the tappable card with the real
+                        // title sits under the block; the stored token is
+                        // never rewritten by rendering). Caret mapping treats
+                        // the token as one object, like a divider line.
+                        val token = Mentions.parseAt(line, index)!!
+                        val chip = "@" + token.ref.kind.wire
+                        val chipStart = visible.length
+                        chip.forEach { ch -> put(ch, at) }
+                        spans += TextSpan(
+                            chipStart, visible.length, SpanKind.MENTION,
+                            mentionRef = token.ref
+                        )
+                        for (k in 0 until token.end - token.start) {
+                            origToVisible[at + k] =
+                                if (k == 0) chipStart else visible.length
+                        }
+                        index = token.end
+                    }
                     line.startsWith("[[/]]", index) -> {
                         if ((ink != null || inkHex != null) && inkStart >= 0) {
                             spans += TextSpan(
@@ -489,7 +511,8 @@ object RichText {
             }
             if (inCodeLine) continue
             val claimed = spans.any { span ->
-                (span.kind == SpanKind.LINK || span.kind == SpanKind.CODE) &&
+                (span.kind == SpanKind.LINK || span.kind == SpanKind.CODE ||
+                    span.kind == SpanKind.MENTION) &&
                     found.start < span.end && span.start < found.end
             }
             if (!claimed) {

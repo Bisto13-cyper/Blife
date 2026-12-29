@@ -5,7 +5,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -39,7 +43,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -155,17 +161,114 @@ fun BlockPage(
      * again instead of being eaten by the outgoing page.
      */
     readOnly: Boolean = false,
+    /**
+     * Mention cards under a block: resolved titles by `kind:stableId`
+     * (a null value is a known-unavailable reference), and what tapping a
+     * card does. Null callback = no cards (frozen page previews).
+     */
+    mentionLabels: Map<String, String?> = emptyMap(),
+    onMentionTap: ((com.blife_os.bisto.core.EntityRef) -> Unit)? = null,
+    /** Escape pressed in a block; true when the editor consumed it. */
+    onEscape: () -> Boolean = { false },
     /** Line-height multiplier from Notes settings (1.5 = the historic spacing). */
     lineSpacing: Float = 1.5f,
     /** Alignment for blocks that never chose their own (page default, spec §2.1I). */
-    defaultAlign: BlockAlign = BlockAlign.START
+    defaultAlign: BlockAlign = BlockAlign.START,
+    /** Contextual object editing (Phase 4): long-press + dismiss behaviour. */
+    interactions: com.blife_os.bisto.core.InteractionSettings =
+        com.blife_os.bisto.core.InteractionSettings(),
+    /** The page is scrolling right now, for dismiss-on-scroll. */
+    pageScrolling: Boolean = false,
+    /** Delete a whole object block (table) at [index]; history is the caller's. */
+    onObjectRemove: (index: Int) -> Unit = {},
+    /**
+     * Reading Mood (Phase 5): the same page, genuinely read-only, but
+     * unlike the frozen [readOnly] preview the reader can scroll and
+     * select text. Nothing here can modify the document: fields are
+     * read-only, object long-press/menu buttons and mention cards never
+     * appear, toggle chevrons and divider overlays do not respond, and
+     * selection is reported only through [onReadingSelection] so the
+     * editor's caret/selection state is left exactly as it was.
+     */
+    reading: Boolean = false,
+    /** Session-only temporary highlights, drawn over the text. */
+    tempHighlights: List<com.blife_os.bisto.core.TempHighlight> = emptyList(),
+    /** The reader's text selection, for temporary highlighting. */
+    onReadingSelection: (id: String, selection: TextRange) -> Unit =
+        { _, _ -> }
 ) {
+    // Frozen preview and Reading Mood share every "cannot edit" rule;
+    // they differ only in that reading still scrolls and selects.
+    val effectiveReadOnly = readOnly || reading
     val transformation = remember(colours) { RichEditorTransformation(colours) }
     val requesters = remember { mutableMapOf<String, FocusRequester>() }
     val bringIntoView = remember { mutableMapOf<String, BringIntoViewRequester>() }
     val boundsById = remember { mutableStateMapOf<String, BlockTapBounds>() }
     val keyboard = LocalSoftwareKeyboardController.current
     var handledFocusNonce by remember { mutableStateOf(0) }
+
+    // Contextual object editing (Phase 4): which table/image, by stable
+    // block id, shows its toolbar. Local state only: selecting never
+    // rebuilds the document, and the toolbar lives inside the object's
+    // own block bounds so taps on it are not "outside".
+    var objectSelection by remember {
+        mutableStateOf(com.blife_os.bisto.core.ObjectSelectionState())
+    }
+    val latestObjectSelection by rememberUpdatedState(objectSelection)
+    val latestInteractions by rememberUpdatedState(interactions)
+
+    LaunchedEffect(blocks.map { it.id }) {
+        objectSelection = objectSelection.retainOnly(blocks.map { it.id }.toSet())
+    }
+    LaunchedEffect(pageScrolling) {
+        if (pageScrolling) {
+            objectSelection = objectSelection.onScroll(interactions)
+        }
+    }
+    // Entering Reading Mood closes any contextual object toolbar, and
+    // none can open while reading (long-press and menu buttons are off).
+    LaunchedEffect(reading) {
+        if (reading) objectSelection = objectSelection.dismiss()
+    }
+    // Tap-outside dismissal, observed in the Initial pass and never
+    // consuming: text caret placement, cell editing, toolbar buttons
+    // and scrolling all behave exactly as before; only a genuine tap
+    // (short, stationary) outside the selected object's bounds clears
+    // the selection, and a normal tap never selects an object.
+    val tapOutside = if (effectiveReadOnly) Modifier else Modifier.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val down = awaitPointerEvent(
+                    androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                ).changes.firstOrNull { it.pressed && !it.previousPressed }
+                    ?: continue
+                var up: androidx.compose.ui.input.pointer.PointerInputChange? = null
+                var moved = false
+                while (up == null) {
+                    val event = awaitPointerEvent(
+                        androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                    )
+                    val change = event.changes.firstOrNull { it.id == down.id }
+                        ?: break
+                    if ((change.position - down.position).getDistance() >
+                        viewConfiguration.touchSlop
+                    ) moved = true
+                    if (!change.pressed && change.previousPressed) up = change
+                }
+                val tap = up ?: continue
+                val quick = tap.uptimeMillis - down.uptimeMillis <
+                    viewConfiguration.longPressTimeoutMillis
+                if (!quick || moved) continue
+                val selected = latestObjectSelection.selected ?: continue
+                val bounds = boundsById[selected.blockId]
+                val inside = bounds != null &&
+                    tap.position.y >= bounds.top && tap.position.y < bounds.bottom
+                if (!inside) {
+                    objectSelection = latestObjectSelection.onTap(null)
+                }
+            }
+        }
+    }
 
     // Drop bounds of blocks that left the page, so tap mapping never sees stale geometry.
     LaunchedEffect(blocks.map { it.id }) {
@@ -174,6 +277,9 @@ fun BlockPage(
     }
 
     LaunchedEffect(focusBlockId, focusNonce) {
+        // Reading never focuses a field or raises the keyboard; the
+        // saved caret is restored by the editor when reading ends.
+        if (effectiveReadOnly) return@LaunchedEffect
         val id = focusBlockId ?: return@LaunchedEffect
         // An explicit request (tap-to-write, Enter, insert) carries a fresh nonce; restoring
         // a page's saved caret does not, and must not pop the keyboard up uninvited.
@@ -208,8 +314,9 @@ fun BlockPage(
     // the finger never fights a nested same-direction scroller.
     Column(
         modifier = modifier.fillMaxWidth().then(
-            if (readOnly) {
-                Modifier
+            when {
+                // Frozen slide preview: nothing in it can be touched.
+                readOnly && !reading -> Modifier
                     .focusGroup()
                     .focusProperties { canFocus = false }
                     .pointerInput(Unit) {
@@ -219,14 +326,16 @@ fun BlockPage(
                             }
                         }
                     }
-            } else {
-                Modifier
+                // Reading: pointers pass through to the page scroll and
+                // to native text selection in the read-only fields.
+                reading -> Modifier
+                else -> tapOutside
             }
         )
     ) {
         blocks.forEachIndexed { index, block ->
             key(block.id) {
-                Gap(onTap = { onInsertBetween(index) }, enabled = !readOnly)
+                Gap(onTap = { onInsertBetween(index) }, enabled = !effectiveReadOnly)
                 val firstLine = block.content.lineSequence().firstOrNull().orEmpty()
                 val imageRef = if (block.kind == com.blife_os.bisto.core.BlockSplit.Kind.IMAGE.name) {
                     com.blife_os.bisto.core.ImageMarkdown.parse(firstLine)
@@ -266,7 +375,27 @@ fun BlockPage(
                         onRelink = { onImageRelink(index) },
                         onUp = { onImageMove(index, true) },
                         onDown = { onImageMove(index, false) },
-                        onRemove = { onImageRemove(index) }
+                        onRemove = {
+                            objectSelection = objectSelection.dismiss()
+                            onImageRemove(index)
+                        },
+                        selected = !effectiveReadOnly &&
+                            objectSelection.isSelected(block.id),
+                        readOnly = effectiveReadOnly,
+                        longPressEnabled = interactions.longPressEnabled,
+                        onSelectRequest = {
+                            objectSelection = objectSelection.onAccessibleSelect(
+                                block.id,
+                                com.blife_os.bisto.core.ObjectKind.IMAGE
+                            )
+                        },
+                        onLongPressSelect = {
+                            objectSelection = objectSelection.onLongPress(
+                                block.id,
+                                com.blife_os.bisto.core.ObjectKind.IMAGE,
+                                latestInteractions
+                            )
+                        }
                     )
                 } else if (block.kind == com.blife_os.bisto.core.BlockSplit.Kind.TABLE.name &&
                     com.blife_os.bisto.core.Tables.tables(
@@ -284,13 +413,39 @@ fun BlockPage(
                         textColor = textColor,
                         fontSp = fontSp,
                         lettering = lettering,
-                        readOnly = readOnly,
+                        readOnly = effectiveReadOnly,
                         onTextChange = { next ->
                             onTextChange(block.id, next + separator, TextRange.Zero)
                         },
                         onDataChange = { next -> onTableDataChange(index, next) },
                         onFocused = { onFocusBlock(index) },
-                        onTouchActive = onTableTouch
+                        onTouchActive = onTableTouch,
+                        selected = !effectiveReadOnly &&
+                            objectSelection.isSelected(block.id),
+                        longPressEnabled = interactions.longPressEnabled,
+                        onSelectRequest = {
+                            objectSelection = objectSelection.onAccessibleSelect(
+                                block.id,
+                                com.blife_os.bisto.core.ObjectKind.TABLE
+                            )
+                        },
+                        onLongPressSelect = {
+                            objectSelection = objectSelection.onLongPress(
+                                block.id,
+                                com.blife_os.bisto.core.ObjectKind.TABLE,
+                                latestInteractions
+                            )
+                        },
+                        onDelete = {
+                            objectSelection = objectSelection.dismiss()
+                            onObjectRemove(index)
+                        },
+                        onMoveUp = { onImageMove(index, true) },
+                        onMoveDown = { onImageMove(index, false) },
+                        onEditStart = {
+                            objectSelection =
+                                objectSelection.onTextEdit(latestInteractions)
+                        }
                     )
                 } else if (attachment != null) {
                     AttachmentRow(
@@ -299,9 +454,11 @@ fun BlockPage(
                         onMessage = onMessage,
                         onUp = { onImageMove(index, true) },
                         onDown = { onImageMove(index, false) },
-                        onRemove = { onImageRemove(index) }
+                        onRemove = { onImageRemove(index) },
+                        readOnly = effectiveReadOnly
                     )
                 } else {
+                    Column(Modifier.fillMaxWidth()) {
                     BlockField(
                         block = block,
                         transformation = transformation,
@@ -310,23 +467,92 @@ fun BlockPage(
                         lettering = lettering,
                         requester = requesters.getOrPut(block.id) { FocusRequester() },
                         requestedSelection = if (block.id == focusBlockId) focusSelection else null,
-                        onTextChange = { text, selection -> onTextChange(block.id, text, selection) },
+                        onTextChange = { text, selection ->
+                            if (objectSelection.selected?.blockId != block.id) {
+                                objectSelection =
+                                    objectSelection.onTextEdit(latestInteractions)
+                            }
+                            onTextChange(block.id, text, selection)
+                        },
                         onSelectionChange = { selection -> onSelectionChange(block.id, selection) },
                         onEnter = { onEnterAfter(index) },
                         onBackspaceInEmpty = { onBackspaceInEmpty(index) },
                         onFocused = { onFocusBlock(index) },
-                        readOnly = readOnly,
+                        readOnly = effectiveReadOnly,
+                        reading = reading,
+                        tempHighlights = com.blife_os.bisto.core.TempHighlights
+                            .forBlock(tempHighlights, block.id),
+                        onReadingSelection = { selection ->
+                            onReadingSelection(block.id, selection)
+                        },
                         lineSpacing = lineSpacing,
                         defaultAlign = defaultAlign,
                         bringIntoView = bringIntoView.getOrPut(block.id) {
                             BringIntoViewRequester()
+                        },
+                        onEscape = {
+                            if (objectSelection.selected != null) {
+                                objectSelection = objectSelection.dismiss()
+                                true
+                            } else {
+                                onEscape()
+                            }
                         }
                     )
+                    // Mention cards, block-adjacent: the inline token already
+                    // collapses to an @kind chip in the text (RichText); the
+                    // card under the block carries the real current title and
+                    // is the tap target for preview/open, so text editing and
+                    // caret mapping are never disturbed by a live label.
+                    val mentionTokens = if (onMentionTap != null && !effectiveReadOnly) {
+                        com.blife_os.bisto.core.Mentions.findAll(block.content)
+                    } else {
+                        emptyList()
+                    }
+                    if (mentionTokens.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 2.dp, top = 2.dp, bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            mentionTokens.forEach { token ->
+                                val key = token.ref.toString()
+                                val label = mentionLabels[key]
+                                val unavailable = key in mentionLabels && label == null
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(
+                                            if (unavailable) {
+                                                MaterialTheme.colorScheme.errorContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            }
+                                        )
+                                        .clickable { onMentionTap?.invoke(token.ref) }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = "@ " + (label ?: token.ref.kind.wire),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (unavailable) {
+                                            MaterialTheme.colorScheme.onErrorContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        },
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    }
                 }
                 }
             }
         }
-        Gap(onTap = { onInsertBetween(blocks.size) }, enabled = !readOnly)
+        Gap(onTap = { onInsertBetween(blocks.size) }, enabled = !effectiveReadOnly)
         Spacer(Modifier.height(120.dp))
     }
 }
@@ -372,7 +598,13 @@ private fun BlockField(
     onBackspaceInEmpty: () -> Unit,
     onFocused: () -> Unit = {},
     bringIntoView: BringIntoViewRequester? = null,
+    onEscape: () -> Boolean = { false },
     readOnly: Boolean = false,
+    /** Reading Mood: selection is the reader's, reported separately. */
+    reading: Boolean = false,
+    /** This block's session-only temporary highlights. */
+    tempHighlights: List<com.blife_os.bisto.core.TempHighlight> = emptyList(),
+    onReadingSelection: (TextRange) -> Unit = {},
     /** Line-height multiplier from Notes settings (1.5 = the historic spacing). */
     lineSpacing: Float = 1.5f,
     /** Alignment for blocks that never chose their own (page default, spec §2.1I). */
@@ -609,6 +841,17 @@ private fun BlockField(
         },
         onValueChange = { next ->
             val previous = value
+            if (reading) {
+                // Read-only field: the text cannot change, and the
+                // reader's selection must never reach the editor's
+                // caret state, undo history or autosave. It is reported
+                // only as a reading selection (temporary highlighting).
+                if (next.text == previous.text) {
+                    value = next
+                    onReadingSelection(next.selection)
+                }
+                return@BasicTextField
+            }
             if (next.text == previous.text) {
                 // Pure caret/selection movement: report it, write nothing.
                 value = next
@@ -644,8 +887,18 @@ private fun BlockField(
                 BlockAlign.JUSTIFY -> androidx.compose.ui.text.style.TextAlign.Justify
             }
         ),
-        cursorBrush = SolidColor(textColor),
-        visualTransformation = transformation,
+        // No blinking caret while reading: selection handles are the
+        // only marks, and they belong to the reader, not the editor.
+        cursorBrush = SolidColor(
+            if (reading) Color.Transparent else textColor
+        ),
+        visualTransformation = remember(transformation, tempHighlights) {
+            if (tempHighlights.isEmpty()) {
+                transformation
+            } else {
+                TempHighlightTransformation(transformation, tempHighlights)
+            }
+        },
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.Sentences,
             imeAction = ImeAction.Default
@@ -667,13 +920,18 @@ private fun BlockField(
             .focusRequester(requester)
             .onFocusChanged { state ->
                 if (state.isFocused) {
-                    onFocused()
-                    onSelectionChange(value.selection)
+                    if (reading) {
+                        onReadingSelection(value.selection)
+                    } else {
+                        onFocused()
+                        onSelectionChange(value.selection)
+                    }
                 }
             }
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when {
+                    event.key == Key.Escape -> onEscape()
                     event.key == Key.Backspace && value.text.isEmpty() -> {
                         onBackspaceInEmpty()
                         true
@@ -691,25 +949,134 @@ private fun BlockField(
         if (layout != null && dividerLines.isNotEmpty()) {
             val density = LocalDensity.current
             val originY = with(density) { 4.dp.toPx() }
+            val dividerKeyboard = LocalSoftwareKeyboardController.current
             dividerLines.forEach { divider ->
                 if (divider.visibleOffset < layout.layoutInput.text.length) {
                     val line = layout.getLineForOffset(divider.visibleOffset)
-                    val centerY = originY +
-                        (layout.getLineTop(line) + layout.getLineBottom(line)) / 2f
-                    val active = value.selection.min <= divider.origEnd &&
+                    val lineTop = originY + layout.getLineTop(line)
+                    val lineBottom = originY + layout.getLineBottom(line)
+                    val centerY = (lineTop + lineBottom) / 2f
+                    // While reading the rule is content only: the
+                    // reader's selection never dresses it as a selected
+                    // object.
+                    val active = !reading &&
+                        value.selection.min <= divider.origEnd &&
                         value.selection.max >= divider.origStart
+                    val wholeSelected = !reading &&
+                        com.blife_os.bisto.core.DividerObject.isWholeSelected(
+                            value.text,
+                            value.selection.min,
+                            value.selection.max
+                        ) && value.selection.min == divider.origStart
                     key(divider.startLine) {
                         HorizontalDivider(
                             modifier = Modifier
                                 .offset { IntOffset(0, centerY.roundToInt()) }
                                 .fillMaxWidth()
                                 .padding(horizontal = 2.dp),
-                            thickness = if (active) 2.dp else 1.dp,
+                            thickness = when {
+                                wholeSelected -> 3.dp
+                                active -> 2.dp
+                                else -> 1.dp
+                            },
                             color = if (active) {
                                 MaterialTheme.colorScheme.primary
                             } else {
                                 textColor.copy(alpha = 0.45f)
                             }
+                        )
+                        // The divider is one object: tapping its rule
+                        // selects the whole stored line (never a caret
+                        // inside it), tapping elsewhere moves the caret
+                        // and clears that selection natively, and
+                        // Delete/Backspace then remove it whole through
+                        // the ordinary typing path. The overlay is the
+                        // TalkBack target too, with a delete action.
+                        val dividerLabel = stringResource(
+                            if (wholeSelected) {
+                                R.string.object_divider_selected
+                            } else {
+                                R.string.object_divider
+                            }
+                        )
+                        val selectLabel =
+                            stringResource(R.string.object_divider_select)
+                        val deleteLabel =
+                            stringResource(R.string.object_divider_delete)
+                        val highlight = MaterialTheme.colorScheme.primary
+                        Box(
+                            modifier = Modifier
+                                .offset { IntOffset(0, lineTop.roundToInt()) }
+                                .fillMaxWidth()
+                                .height(
+                                    with(density) {
+                                        (lineBottom - lineTop).toDp()
+                                    }
+                                )
+                                .then(
+                                    if (wholeSelected) {
+                                        Modifier.background(
+                                            highlight.copy(alpha = 0.16f)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .then(
+                                    if (readOnly) Modifier else Modifier.semantics {
+                                    contentDescription = dividerLabel
+                                    onClick(selectLabel) {
+                                        val selection = TextRange(
+                                            divider.origStart,
+                                            divider.origEnd
+                                        )
+                                        value = value.copy(
+                                            selection = selection
+                                        )
+                                        onSelectionChange(selection)
+                                        runCatching { requester.requestFocus() }
+                                        true
+                                    }
+                                    customActions = listOf(
+                                        CustomAccessibilityAction(deleteLabel) {
+                                            val edit = com.blife_os.bisto.core
+                                                .DividerObject.deleteAt(
+                                                    value.text,
+                                                    divider.origStart
+                                                )
+                                            if (edit != null) {
+                                                emit(
+                                                    TextFieldValue(
+                                                        edit.text,
+                                                        TextRange(
+                                                            edit.selectionStart
+                                                        )
+                                                    )
+                                                )
+                                                true
+                                            } else {
+                                                false
+                                            }
+                                        }
+                                    )
+                                    }
+                                )
+                                .clickable(
+                                    interactionSource = remember {
+                                        MutableInteractionSource()
+                                    },
+                                    indication = null,
+                                    enabled = !readOnly
+                                ) {
+                                    val selection = TextRange(
+                                        divider.origStart,
+                                        divider.origEnd
+                                    )
+                                    value = value.copy(selection = selection)
+                                    onSelectionChange(selection)
+                                    runCatching { requester.requestFocus() }
+                                    dividerKeyboard?.show()
+                                }
                         )
                     }
                 }
@@ -849,6 +1216,13 @@ private fun typingEdit(
         }
     }
 
+    // Deleting part of a mention token deletes the mention whole, never
+    // leaving half a token behind as litter in the text.
+    if (next.text.length < previous.text.length) {
+        com.blife_os.bisto.core.Mentions.deletionEdit(previous.text, next.text)
+            ?.let { return it }
+    }
+
     // Backspace inside an empty pair removes both halves, not just the one the keyboard took.
     if (next.text.length == previous.text.length - 1 && !hadSelection) {
         Delimiters.deletePair(previous.text, previous.selection.start)?.let { return it }
@@ -902,7 +1276,13 @@ private fun BlockImage(
     onRelink: () -> Unit,
     onUp: () -> Unit,
     onDown: () -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    /** Contextual editing (Phase 4): this image is the selected object. */
+    selected: Boolean = false,
+    readOnly: Boolean = false,
+    longPressEnabled: Boolean = true,
+    onSelectRequest: () -> Unit = {},
+    onLongPressSelect: () -> Unit = onSelectRequest
 ) {
     val context = LocalContext.current
     val file = remember(target) { NoteImages.resolve(context, target) }
@@ -919,7 +1299,44 @@ private fun BlockImage(
     }
     var editingAlt by remember { mutableStateOf(false) }
     val shown = picture
-    Column(Modifier.fillMaxWidth()) {
+    // No persistent toolbar: a normal tap on the image does nothing,
+    // long-press (or the TalkBack action / menu button when long-press
+    // is off) selects it and only then do its controls appear below.
+    Box(Modifier.fillMaxWidth()) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .then(
+                if (selected) {
+                    Modifier
+                        .border(
+                            2.dp, objectSelectionColor(),
+                            RoundedCornerShape(8.dp)
+                        )
+                        .padding(2.dp)
+                } else {
+                    Modifier
+                }
+            )
+            .objectLongPress(enabled = longPressEnabled && !readOnly) {
+                onLongPressSelect()
+            }
+            .then(
+                if (readOnly) {
+                    Modifier
+                } else {
+                    Modifier.objectEditAction(
+                        label = objectEditLabel(isTable = false),
+                        selectedLabel = if (selected) {
+                            stringResource(R.string.object_image_selected)
+                        } else {
+                            null
+                        },
+                        onSelect = onSelectRequest
+                    )
+                }
+            )
+    ) {
         if (shown != null) {
             Box(
                 modifier = Modifier.fillMaxWidth(),
@@ -963,7 +1380,9 @@ private fun BlockImage(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Row {
+                // Read-only (frozen preview or Reading Mood): the
+                // placeholder is content; relink/delete never appear.
+                if (!readOnly) Row {
                     TextButton(onClick = onRelink) {
                         Text(stringResource(R.string.image_relink))
                     }
@@ -973,42 +1392,56 @@ private fun BlockImage(
                 }
             }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            ImageButton("−", onNarrower)
-            ImageButton("+", onWider)
-            ImageButton("⇤", { onAlign(ImageAlign.START) })
-            ImageButton("⇔", { onAlign(ImageAlign.CENTER) })
-            ImageButton("⇥", { onAlign(ImageAlign.END) })
-            ImageButton("✎", { editingAlt = true })
-            ImageButton("↑", onUp)
-            ImageButton("↓", onDown)
-            ImageButton("✕", onRemove)
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = stringResource(
-                    when (align) {
-                        ImageAlign.START -> R.string.image_align_start
-                        ImageAlign.CENTER -> R.string.image_align_center
-                        ImageAlign.END -> R.string.image_align_end
-                    }
-                ),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            TextButton(onClick = { editingAlt = true }) {
-                Text(
-                    text = stringResource(R.string.image_alt_edit),
-                    style = MaterialTheme.typography.labelSmall
-                )
+        if (selected) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                TextButton(onClick = onRelink) {
+                    Text(stringResource(R.string.image_replace))
+                }
+                TextButton(onClick = onNarrower) {
+                    Text(stringResource(R.string.image_narrower))
+                }
+                TextButton(onClick = onWider) {
+                    Text(stringResource(R.string.image_wider))
+                }
+                TextButton(onClick = { onAlign(ImageAlign.START) }) {
+                    Text(stringResource(R.string.image_align_start))
+                }
+                TextButton(onClick = { onAlign(ImageAlign.CENTER) }) {
+                    Text(stringResource(R.string.image_align_center))
+                }
+                TextButton(onClick = { onAlign(ImageAlign.END) }) {
+                    Text(stringResource(R.string.image_align_end))
+                }
+                TextButton(onClick = { editingAlt = true }) {
+                    Text(stringResource(R.string.image_alt_edit))
+                }
+                TextButton(onClick = onUp) {
+                    Text(stringResource(R.string.a11y_move_up))
+                }
+                TextButton(onClick = onDown) {
+                    Text(stringResource(R.string.a11y_move_down))
+                }
+                TextButton(onClick = onRemove) {
+                    Text(
+                        stringResource(R.string.common_delete),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         }
+    }
+    if (!readOnly && !longPressEnabled && !selected) {
+        ObjectMenuButton(
+            label = objectEditLabel(isTable = false),
+            onClick = onSelectRequest,
+            modifier = Modifier.align(androidx.compose.ui.Alignment.TopEnd)
+        )
+    }
     }
     if (editingAlt) {
         var draft by remember(alt) { mutableStateOf(alt) }
@@ -1050,7 +1483,9 @@ private fun AttachmentRow(
     onMessage: (Int) -> Unit,
     onUp: () -> Unit,
     onDown: () -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    /** Reading/frozen: the label is content, its controls never show. */
+    readOnly: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -1082,7 +1517,7 @@ private fun AttachmentRow(
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (!readOnly) Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             TextButton(
                 onClick = {
                     scope.launch {

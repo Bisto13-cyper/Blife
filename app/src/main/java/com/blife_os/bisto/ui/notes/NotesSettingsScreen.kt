@@ -76,7 +76,11 @@ import com.blife_os.bisto.R
 import com.blife_os.bisto.core.BlifeColor
 import com.blife_os.bisto.core.BlockAlign
 import com.blife_os.bisto.core.Contrast
+import com.blife_os.bisto.core.CommandVisibility
 import com.blife_os.bisto.core.EditorAction
+import com.blife_os.bisto.core.EditorAssistSettings
+import com.blife_os.bisto.core.EditorCommands
+import com.blife_os.bisto.core.InteractionSettings
 import com.blife_os.bisto.core.EditorToolbarModel
 import com.blife_os.bisto.core.Look
 import com.blife_os.bisto.core.Looks
@@ -170,6 +174,25 @@ class NotesSettingsExtras(
     val onExportThemes: () -> Unit,
     val onImportThemes: () -> Unit,
     val onResetNotesSettings: () -> Unit,
+    /** Slash commands / @-mentions for this section. */
+    val editorAssist: EditorAssistSettings,
+    val onEditorAssist: (EditorAssistSettings) -> Unit,
+    /** Contextual object editing for this section (Phase 4). */
+    val interactions: InteractionSettings,
+    val onInteractions: (InteractionSettings) -> Unit,
+    /** Reading Mood for this section (Phase 5). */
+    val readingMood: com.blife_os.bisto.core.ReadingMoodSettings,
+    val onReadingMood: (com.blife_os.bisto.core.ReadingMoodSettings) -> Unit,
+    /**
+     * Smart Colors switches + default table style (Phase 3), carried
+     * here only so the session snapshot can restore them on Cancel;
+     * the Smart Colors & Tables category writes through Preferences.
+     */
+    val smartColors: com.blife_os.bisto.core.SmartColorSettings,
+    val onSmartColors: (com.blife_os.bisto.core.SmartColorSettings) -> Unit,
+    val tableDefaultStyle: com.blife_os.bisto.core.Tables.TableColors,
+    val onTableDefaultStyle:
+        (com.blife_os.bisto.core.Tables.TableColors) -> Unit,
     /** Real Notes totals: page count to text bytes. */
     val storageCounts: suspend () -> Pair<Int, Long>,
 )
@@ -245,6 +268,51 @@ private enum class SettingsCategory(
         R.string.notes_cat_storage, R.string.notes_scope_wide,
         CategoryScope.SECTION,
         listOf(R.string.notes_cat_storage)
+    ),
+    COMMANDS(
+        R.string.settings_cat_commands, R.string.notes_scope_wide,
+        CategoryScope.SECTION,
+        listOf(
+            R.string.settings_commands_group, R.string.settings_mentions_group,
+            R.string.settings_commands_enabled, R.string.settings_mentions_enabled
+        )
+    ),
+    INTERACTIONS(
+        R.string.settings_cat_interactions, R.string.notes_scope_wide,
+        CategoryScope.SECTION,
+        listOf(
+            R.string.settings_interactions_group,
+            R.string.settings_interactions_long_press,
+            R.string.settings_interactions_dismiss_scroll,
+            R.string.settings_interactions_dismiss_edit
+        )
+    ),
+    READING(
+        R.string.settings_cat_reading, R.string.notes_scope_wide,
+        CategoryScope.SECTION,
+        listOf(
+            R.string.settings_reading_group,
+            R.string.settings_reading_enabled,
+            R.string.settings_reading_highlight_enabled,
+            R.string.settings_reading_highlight_color
+        )
+    ),
+    // Smart Colors + Tables (Phase 3) live in app Settings; the same
+    // section is embedded here so every editor settings group (§11) is
+    // reachable from the editor's own gear as well.
+    SMART_COLORS(
+        R.string.settings_cat_smart_colors, R.string.notes_scope_wide,
+        CategoryScope.SECTION,
+        listOf(
+            R.string.smart_colors_title,
+            R.string.smart_suggestions_title,
+            R.string.smart_contrast_title,
+            R.string.smart_default_palette_title,
+            R.string.smart_palettes_title,
+            R.string.tables_settings_title,
+            R.string.tables_default_style_title,
+            R.string.tables_saved_styles_title
+        )
     )
 }
 
@@ -341,7 +409,12 @@ fun NotesSettingsScreen(
         toolbarColor = extras.toolbarColor,
         toolbarIconSize = extras.toolbarIconSize,
         confirmDelete = extras.confirmDelete,
-        pageTemplate = extras.pageTemplate
+        pageTemplate = extras.pageTemplate,
+        editorAssist = extras.editorAssist,
+        interactions = extras.interactions,
+        readingMood = extras.readingMood,
+        smartColors = extras.smartColors,
+        tableDefaultStyle = extras.tableDefaultStyle
     )
     val snapshot = remember { bundle }
     val dirty = bundle != snapshot
@@ -406,6 +479,21 @@ fun NotesSettingsScreen(
         }
         if (extras.pageTemplate != s.pageTemplate) {
             extras.onPageTemplate(s.pageTemplate)
+        }
+        if (extras.editorAssist != s.editorAssist) {
+            extras.onEditorAssist(s.editorAssist)
+        }
+        if (extras.interactions != s.interactions) {
+            extras.onInteractions(s.interactions)
+        }
+        if (extras.readingMood != s.readingMood) {
+            extras.onReadingMood(s.readingMood)
+        }
+        if (extras.smartColors != s.smartColors) {
+            extras.onSmartColors(s.smartColors)
+        }
+        if (extras.tableDefaultStyle != s.tableDefaultStyle) {
+            extras.onTableDefaultStyle(s.tableDefaultStyle)
         }
     }
 
@@ -542,6 +630,19 @@ fun NotesSettingsScreen(
                         onImportMarkdownFolder = onImportMarkdownFolder,
                         extras = extras
                     )
+                    SettingsCategory.COMMANDS -> CommandsCategory(extras = extras)
+                    SettingsCategory.INTERACTIONS ->
+                        InteractionsCategory(extras = extras)
+                    SettingsCategory.READING ->
+                        ReadingCategory(extras = extras)
+                    SettingsCategory.SMART_COLORS -> {
+                        SettingsNote(
+                            stringResource(
+                                R.string.settings_smart_colors_session_note
+                            )
+                        )
+                        com.blife_os.bisto.ui.settings.SmartColorsSection()
+                    }
                     SettingsCategory.STORAGE -> StorageCategory(
                         documentPageCount = documentPageCount,
                         documentTextBytes = documentTextBytes,
@@ -609,7 +710,12 @@ private data class SessionBundle(
     val toolbarColor: String?,
     val toolbarIconSize: ToolbarIconSize,
     val confirmDelete: Boolean,
-    val pageTemplate: PageTemplate
+    val pageTemplate: PageTemplate,
+    val editorAssist: EditorAssistSettings,
+    val interactions: InteractionSettings,
+    val readingMood: com.blife_os.bisto.core.ReadingMoodSettings,
+    val smartColors: com.blife_os.bisto.core.SmartColorSettings,
+    val tableDefaultStyle: com.blife_os.bisto.core.Tables.TableColors
 )
 
 /**
@@ -2009,6 +2115,271 @@ private fun GeneralCategory(
             }
         )
     }
+}
+
+/**
+ * Commands & mentions (Advanced Editor Upgrade Phase 2): the slash menu
+ * switch, which commands it shows, the @ switch, and mention preview.
+ * Every row writes the section's EditorAssistSettings immediately, like
+ * every other setting here; Cancel restores the session snapshot.
+ */
+@Composable
+private fun CommandsCategory(extras: NotesSettingsExtras) {
+    val assist = extras.editorAssist
+    SettingsSection(
+        stringResource(R.string.settings_commands_group),
+        stringResource(R.string.notes_scope_wide)
+    ) {
+        SettingsSwitchRow(
+            title = stringResource(R.string.settings_commands_enabled),
+            body = stringResource(R.string.settings_commands_enabled_body),
+            checked = assist.slashEnabled,
+            onCheckedChange = {
+                extras.onEditorAssist(assist.copy(slashEnabled = it))
+            }
+        )
+        SettingsDivider()
+        SettingsLabelledContent(
+            title = stringResource(R.string.settings_commands_visibility),
+            body = stringResource(R.string.settings_commands_visibility_body)
+        ) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    CommandVisibility.ALL to
+                        R.string.settings_commands_visibility_all,
+                    CommandVisibility.SELECTED to
+                        R.string.settings_commands_visibility_selected,
+                    CommandVisibility.HIDDEN to
+                        R.string.settings_commands_visibility_hidden
+                ).forEach { (mode, labelRes) ->
+                    FilterChip(
+                        selected = assist.visibility == mode,
+                        onClick = {
+                            extras.onEditorAssist(assist.copy(visibility = mode))
+                        },
+                        label = { Text(stringResource(labelRes)) }
+                    )
+                }
+            }
+        }
+        if (assist.visibility != CommandVisibility.ALL) {
+            SettingsDivider()
+            EditorCommands.all.forEachIndexed { index, def ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
+                        .clickable {
+                            extras.onEditorAssist(assist.toggleCommand(def.id))
+                        }
+                        .padding(vertical = 2.dp)
+                ) {
+                    Checkbox(
+                        checked = assist.isCommandShown(def.id),
+                        onCheckedChange = {
+                            extras.onEditorAssist(assist.toggleCommand(def.id))
+                        }
+                    )
+                    Text(
+                        text = stringResource(commandNameRes(def.id)),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "/" + def.id,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (index < EditorCommands.all.lastIndex) SettingsDivider()
+            }
+        }
+        SettingsDivider()
+        SettingsActionRow(
+            title = stringResource(R.string.settings_commands_restore),
+            onClick = { extras.onEditorAssist(assist.restored()) }
+        )
+    }
+
+    SettingsSection(
+        stringResource(R.string.settings_mentions_group),
+        stringResource(R.string.notes_scope_wide)
+    ) {
+        SettingsSwitchRow(
+            title = stringResource(R.string.settings_mentions_enabled),
+            body = stringResource(R.string.settings_mentions_enabled_body),
+            checked = assist.mentionsEnabled,
+            onCheckedChange = {
+                extras.onEditorAssist(assist.copy(mentionsEnabled = it))
+            }
+        )
+        SettingsDivider()
+        SettingsSwitchRow(
+            title = stringResource(R.string.settings_mentions_preview),
+            body = stringResource(R.string.settings_mentions_preview_body),
+            checked = assist.mentionPreview,
+            onCheckedChange = {
+                extras.onEditorAssist(assist.copy(mentionPreview = it))
+            }
+        )
+        SettingsDivider()
+        SettingsLabelledContent(
+            title = stringResource(R.string.settings_mentions_preview_height)
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(
+                    0.4f to R.string.settings_mentions_preview_small,
+                    0.5f to R.string.settings_mentions_preview_half,
+                    0.65f to R.string.settings_mentions_preview_large
+                ).forEach { (fraction, labelRes) ->
+                    FilterChip(
+                        selected = assist.mentionPreviewFraction == fraction,
+                        onClick = {
+                            extras.onEditorAssist(
+                                assist.copy(mentionPreviewFraction = fraction)
+                            )
+                        },
+                        label = { Text(stringResource(labelRes)) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Interactions (Advanced Editor Upgrade Phase 4): contextual editing of
+ * tables and images. Long-press selects an object and shows only its
+ * toolbar; a normal tap never opens it. Turning long-press off keeps
+ * the menu button on each object (and the TalkBack custom action), so
+ * editing is never removed. There is no duration row: the long-press
+ * time is the system's and Compose offers no reliable override, which
+ * the long-press row says plainly. Every row writes the section's
+ * InteractionSettings immediately; Cancel restores the snapshot.
+ */
+@Composable
+private fun InteractionsCategory(extras: NotesSettingsExtras) {
+    val interactions = extras.interactions
+    SettingsSection(
+        stringResource(R.string.settings_interactions_group),
+        stringResource(R.string.notes_scope_wide)
+    ) {
+        SettingsSwitchRow(
+            title = stringResource(R.string.settings_interactions_long_press),
+            body = stringResource(
+                R.string.settings_interactions_long_press_body
+            ),
+            checked = interactions.longPressEnabled,
+            onCheckedChange = {
+                extras.onInteractions(
+                    interactions.copy(longPressEnabled = it)
+                )
+            }
+        )
+        SettingsDivider()
+        SettingsSwitchRow(
+            title = stringResource(
+                R.string.settings_interactions_dismiss_scroll
+            ),
+            body = stringResource(
+                R.string.settings_interactions_dismiss_scroll_body
+            ),
+            checked = interactions.dismissOnScroll,
+            onCheckedChange = {
+                extras.onInteractions(
+                    interactions.copy(dismissOnScroll = it)
+                )
+            }
+        )
+        SettingsDivider()
+        SettingsSwitchRow(
+            title = stringResource(
+                R.string.settings_interactions_dismiss_edit
+            ),
+            body = stringResource(
+                R.string.settings_interactions_dismiss_edit_body
+            ),
+            checked = interactions.dismissOnEdit,
+            onCheckedChange = {
+                extras.onInteractions(
+                    interactions.copy(dismissOnEdit = it)
+                )
+            }
+        )
+        SettingsDivider()
+        SettingsActionRow(
+            title = stringResource(R.string.settings_interactions_restore),
+            onClick = { extras.onInteractions(interactions.restored()) }
+        )
+    }
+}
+
+/**
+ * Reading Mood (Advanced Editor Upgrade Phase 5): the read-only mode's
+ * own group. The colour row opens the one shared picker, like every
+ * other colour in settings. Temporary highlights themselves are never
+ * stored — only these three settings persist, per section, and Cancel
+ * restores the session snapshot like every other row here.
+ */
+@Composable
+private fun ReadingCategory(extras: NotesSettingsExtras) {
+    val reading = extras.readingMood
+    SettingsSection(
+        stringResource(R.string.settings_reading_group),
+        stringResource(R.string.notes_scope_wide)
+    ) {
+        SettingsSwitchRow(
+            title = stringResource(R.string.settings_reading_enabled),
+            body = stringResource(R.string.settings_reading_enabled_body),
+            checked = reading.enabled,
+            onCheckedChange = {
+                extras.onReadingMood(reading.copy(enabled = it))
+            }
+        )
+        SettingsDivider()
+        SettingsSwitchRow(
+            title = stringResource(
+                R.string.settings_reading_highlight_enabled
+            ),
+            body = stringResource(
+                R.string.settings_reading_highlight_enabled_body
+            ),
+            checked = reading.tempHighlightEnabled,
+            onCheckedChange = {
+                extras.onReadingMood(
+                    reading.copy(tempHighlightEnabled = it)
+                )
+            }
+        )
+        SettingsDivider()
+        SettingsColorRow(
+            title = stringResource(
+                R.string.settings_reading_highlight_color
+            ),
+            body = stringResource(
+                R.string.settings_reading_highlight_color_body
+            ),
+            value = reading.defaultHighlightColor,
+            valueLabel = reading.defaultHighlightColor,
+            onValueChange = { chosen ->
+                if (chosen != null) {
+                    extras.onReadingMood(
+                        reading.copy(defaultHighlightColor = chosen)
+                    )
+                }
+            }
+        )
+        SettingsDivider()
+        SettingsActionRow(
+            title = stringResource(R.string.settings_reading_restore),
+            onClick = { extras.onReadingMood(reading.restored()) }
+        )
+    }
+    SettingsNote(stringResource(R.string.settings_reading_session_note))
 }
 
 /** Import / Export (spec §2.6): existing formats only, honest feedback. */

@@ -410,25 +410,66 @@ object Tables {
             widths
         }
 
-    // ---------- table colours (spec §6, layout only, kept in the block's data) ----------
+    // ---------- table colours (spec §6 + Phase 3, layout only, in block data) ----------
 
     /**
      * The colours of one table, each `#RRGGBB` or null for the app's own.
-     * Stored in the block's data field beside the column widths
-     * (`tableBg=#…`, `tableHeader=#…`, `tableBorder=#…`, `tableText=#…`),
-     * so changing a colour never rebuilds the table, touches its cells or
-     * its dimensions, and backup carries it with the data field it already
-     * carries. Markdown export stays pipe text, as widths already do.
+     * Stored in the block's data field beside the column widths, so changing
+     * a colour never rebuilds the table, touches its cells or dimensions,
+     * and backup carries it with the data field it already carries.
+     * Markdown export stays pipe text (colours do not travel in .md), as
+     * widths already do; the app's own backup/import carries the data field
+     * verbatim, so styles survive there.
+     *
+     * Versioned structure: `tableStyleV=1` marks the Phase 3 fields.
+     * Legacy keys keep their meaning — `tableBg` (table background, also
+     * the cell fallback), `tableHeader` (header background), `tableBorder`,
+     * `tableText` (cell text) — and old data without the marker parses
+     * exactly as before. New keys: `tableHeaderText`, `tableCellBg`,
+     * `tableAltRow`, `tableSelected`. An invalid colour value reads as
+     * null (theme default), an unknown/newer version still yields every
+     * known key, and no value here can make the document unreadable: the
+     * pipe text is never touched.
      */
     data class TableColors(
         val background: String? = null,
         val header: String? = null,
         val border: String? = null,
-        val text: String? = null
+        /** Cell text (legacy `tableText`). */
+        val text: String? = null,
+        val headerText: String? = null,
+        val cellBackground: String? = null,
+        val alternateRow: String? = null,
+        val selectedCell: String? = null
     ) {
         val any: Boolean
-            get() = background != null || header != null || border != null || text != null
+            get() = listOf(
+                background, header, border, text,
+                headerText, cellBackground, alternateRow, selectedCell
+            ).any { it != null }
+
+        /** Every field normalized; invalid values become null (safe default). */
+        fun sanitised(): TableColors = TableColors(
+            BlifeColor.normalize(background), BlifeColor.normalize(header),
+            BlifeColor.normalize(border), BlifeColor.normalize(text),
+            BlifeColor.normalize(headerText), BlifeColor.normalize(cellBackground),
+            BlifeColor.normalize(alternateRow), BlifeColor.normalize(selectedCell)
+        )
+
+        /** Ground a body cell actually paints on (before alternate rows). */
+        val cellGround: String? get() = cellBackground ?: background
+
+        /** Ink the header actually paints with. */
+        val headerInk: String? get() = headerText ?: text
     }
+
+    const val TABLE_STYLE_VERSION = 1
+
+    private val TABLE_COLOR_KEYS = listOf(
+        "tableBg", "tableHeader", "tableBorder", "tableText",
+        "tableHeaderText", "tableCellBg", "tableAltRow", "tableSelected",
+        "tableStyleV"
+    )
 
     fun parseColors(data: String): TableColors {
         fun value(key: String): String? = data.split(",")
@@ -439,23 +480,211 @@ object Tables {
             background = value("tableBg"),
             header = value("tableHeader"),
             border = value("tableBorder"),
-            text = value("tableText")
+            text = value("tableText"),
+            headerText = value("tableHeaderText"),
+            cellBackground = value("tableCellBg"),
+            alternateRow = value("tableAltRow"),
+            selectedCell = value("tableSelected")
         )
     }
 
     /** [data] with the table colours set, every other part (widths etc.) kept. */
     fun encodeColors(data: String, colors: TableColors): String {
-        val keys = listOf("tableBg", "tableHeader", "tableBorder", "tableText")
+        val clean = colors.sanitised()
         val kept = data.split(",").filter { part ->
-            part.isNotEmpty() && keys.none { part.startsWith("$it=") }
+            part.isNotEmpty() && TABLE_COLOR_KEYS.none { part.startsWith("$it=") }
         }
         val parts = kept + listOfNotNull(
-            BlifeColor.normalize(colors.background)?.let { "tableBg=$it" },
-            BlifeColor.normalize(colors.header)?.let { "tableHeader=$it" },
-            BlifeColor.normalize(colors.border)?.let { "tableBorder=$it" },
-            BlifeColor.normalize(colors.text)?.let { "tableText=$it" }
+            if (clean.any) "tableStyleV=$TABLE_STYLE_VERSION" else null,
+            clean.background?.let { "tableBg=$it" },
+            clean.header?.let { "tableHeader=$it" },
+            clean.border?.let { "tableBorder=$it" },
+            clean.text?.let { "tableText=$it" },
+            clean.headerText?.let { "tableHeaderText=$it" },
+            clean.cellBackground?.let { "tableCellBg=$it" },
+            clean.alternateRow?.let { "tableAltRow=$it" },
+            clean.selectedCell?.let { "tableSelected=$it" }
         )
         return parts.joinToString(",")
+    }
+
+    // ---------- table style presets + saved styles ----------
+
+    enum class TableStylePreset(val colors: TableColors) {
+        CLASSIC(TableColors(
+            background = "#FFFFFF", header = "#E8EDF3", border = "#9AA7B8",
+            text = "#1B2430", headerText = "#1B2430", cellBackground = "#FFFFFF",
+            alternateRow = "#F4F7FA", selectedCell = "#D6E4F5"
+        )),
+        MINIMAL(TableColors(
+            background = "#FFFFFF", header = "#FFFFFF", border = "#D9DEE6",
+            text = "#222222", headerText = "#222222", cellBackground = "#FFFFFF",
+            alternateRow = "#FFFFFF", selectedCell = "#EEF2F7"
+        )),
+        SOFT(TableColors(
+            background = "#FDF8F1", header = "#F3E3CF", border = "#D8C3A5",
+            text = "#4A3A28", headerText = "#4A3A28", cellBackground = "#FFFDF8",
+            alternateRow = "#FAF1E4", selectedCell = "#F0DDBE"
+        )),
+        DARK(TableColors(
+            background = "#161B22", header = "#232B36", border = "#3D4756",
+            text = "#E6EDF3", headerText = "#FFFFFF", cellBackground = "#1B222C",
+            alternateRow = "#202833", selectedCell = "#2E4258"
+        )),
+        COLORFUL(TableColors(
+            background = "#FFF7ED", header = "#7C3AED", border = "#F59E0B",
+            text = "#312E81", headerText = "#FFFFFF", cellBackground = "#FFFFFF",
+            alternateRow = "#FEF3C7", selectedCell = "#FDE68A"
+        )),
+        PROFESSIONAL(TableColors(
+            background = "#FFFFFF", header = "#1F3864", border = "#B4C2DF",
+            text = "#1F2A37", headerText = "#FFFFFF", cellBackground = "#FFFFFF",
+            alternateRow = "#EDF1F8", selectedCell = "#D3DEF2"
+        ))
+    }
+
+    /** A named table style the user saved for reuse on other tables. */
+    data class SavedTableStyle(val name: String, val colors: TableColors)
+
+    const val MAX_SAVED_TABLE_STYLES = 30
+
+    /**
+     * Saved styles + the default style share one versioned JSON shape:
+     * `{"kind":"blife.tableStyles","version":1,"styles":[{"name":…,
+     * "colors":{…}}]}` — colour fields reuse the block-data key names.
+     * Malformed input decodes to empty / null, never a crash.
+     */
+    fun encodeTableStyles(styles: List<SavedTableStyle>): String = MiniJson.write(
+        MiniJson.obj(
+            "kind" to MiniJson.str("blife.tableStyles"),
+            "version" to MiniJson.num(TABLE_STYLE_VERSION),
+            "styles" to MiniJson.arr(styles.take(MAX_SAVED_TABLE_STYLES).map { style ->
+                MiniJson.obj(
+                    "name" to MiniJson.str(style.name.trim().ifEmpty { "Style" }),
+                    "colors" to tableColorsJson(style.colors)
+                )
+            })
+        )
+    )
+
+    fun decodeTableStyles(stored: String?): List<SavedTableStyle> {
+        if (stored.isNullOrBlank()) return emptyList()
+        val root = runCatching { MiniJson.parse(stored) }.getOrNull()
+            as? JsonValue.Obj ?: return emptyList()
+        if ((root.values["kind"] as? JsonValue.Str)?.value != "blife.tableStyles") {
+            return emptyList()
+        }
+        val version = (root.values["version"] as? JsonValue.Num)?.value ?: return emptyList()
+        if (version < 1 || version > TABLE_STYLE_VERSION) return emptyList()
+        val array = root.values["styles"] as? JsonValue.Arr ?: return emptyList()
+        return array.values.mapNotNull { item ->
+            val obj = item as? JsonValue.Obj ?: return@mapNotNull null
+            val name = (obj.values["name"] as? JsonValue.Str)?.value?.trim()
+                ?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val colors = tableColorsFromJson(obj.values["colors"] as? JsonValue.Obj)
+            SavedTableStyle(name, colors)
+        }.take(MAX_SAVED_TABLE_STYLES)
+    }
+
+    /** The default style for new tables, same JSON colour object, or null. */
+    fun encodeTableStyle(colors: TableColors): String = MiniJson.write(
+        MiniJson.obj(
+            "kind" to MiniJson.str("blife.tableStyle"),
+            "version" to MiniJson.num(TABLE_STYLE_VERSION),
+            "colors" to tableColorsJson(colors)
+        )
+    )
+
+    fun decodeTableStyle(stored: String?): TableColors {
+        if (stored.isNullOrBlank()) return TableColors()
+        val root = runCatching { MiniJson.parse(stored) }.getOrNull()
+            as? JsonValue.Obj ?: return TableColors()
+        if ((root.values["kind"] as? JsonValue.Str)?.value != "blife.tableStyle") {
+            return TableColors()
+        }
+        return tableColorsFromJson(root.values["colors"] as? JsonValue.Obj)
+    }
+
+    private fun tableColorsJson(colors: TableColors): JsonValue.Obj {
+        val clean = colors.sanitised()
+        val fields = listOf(
+            "tableBg" to clean.background, "tableHeader" to clean.header,
+            "tableBorder" to clean.border, "tableText" to clean.text,
+            "tableHeaderText" to clean.headerText,
+            "tableCellBg" to clean.cellBackground,
+            "tableAltRow" to clean.alternateRow,
+            "tableSelected" to clean.selectedCell
+        ).mapNotNull { (key, value) -> value?.let { key to MiniJson.str(it) } }
+        return MiniJson.obj(*fields.toTypedArray())
+    }
+
+    private fun tableColorsFromJson(obj: JsonValue.Obj?): TableColors {
+        if (obj == null) return TableColors()
+        fun value(key: String) =
+            BlifeColor.normalize((obj.values[key] as? JsonValue.Str)?.value)
+        return TableColors(
+            background = value("tableBg"), header = value("tableHeader"),
+            border = value("tableBorder"), text = value("tableText"),
+            headerText = value("tableHeaderText"),
+            cellBackground = value("tableCellBg"),
+            alternateRow = value("tableAltRow"),
+            selectedCell = value("tableSelected")
+        )
+    }
+
+    /** [styles] with [style] added/replaced by name (numbered if taken by
+     *  a different style is unnecessary: same name = update that style). */
+    fun withSavedTableStyle(
+        styles: List<SavedTableStyle>, style: SavedTableStyle
+    ): List<SavedTableStyle> {
+        val name = style.name.trim().ifEmpty { "Style" }
+        val clean = SavedTableStyle(name, style.colors.sanitised())
+        val index = styles.indexOfFirst { it.name.equals(name, ignoreCase = true) }
+        return when {
+            index >= 0 -> styles.mapIndexed { i, s -> if (i == index) clean else s }
+            styles.size >= MAX_SAVED_TABLE_STYLES -> styles
+            else -> styles + clean
+        }
+    }
+
+    /**
+     * Contrast verdicts for the pairs this style actually paints, using
+     * [fallbackInk]/[fallbackGround] (theme colours) wherever the style
+     * leaves a side unset. Only pairs with at least one explicit side are
+     * reported, so an unstyled table never warns about the theme itself.
+     * Warnings inform; nothing here blocks or rewrites the style.
+     */
+    fun tableContrastIssues(
+        colors: TableColors,
+        fallbackInk: String?,
+        fallbackGround: String?
+    ): List<Contrast.Analysis> {
+        val clean = colors.sanitised()
+        val issues = mutableListOf<Contrast.Analysis>()
+        fun check(
+            ink: String?, ground: String?, context: Contrast.Context,
+            explicit: Boolean
+        ) {
+            if (!explicit) return
+            Contrast.analyze(ink ?: fallbackInk, ground ?: fallbackGround, context)
+                ?.let { if (it.level != Contrast.Level.GOOD) issues += it }
+        }
+        check(
+            clean.headerInk, clean.header, Contrast.Context.HEADER_TEXT_ON_HEADER,
+            explicit = clean.headerInk != null || clean.header != null
+        )
+        check(
+            clean.text, clean.cellGround, Contrast.Context.TABLE_TEXT_ON_CELL,
+            explicit = clean.text != null || clean.cellGround != null
+        )
+        check(
+            clean.text, clean.alternateRow, Contrast.Context.TABLE_TEXT_ON_CELL,
+            explicit = clean.alternateRow != null
+        )
+        // Borders are deliberately subtle in most styles and are checked
+        // in the picker when a border colour is chosen; the table-level
+        // warning is about readable header/cell text only.
+        return issues
     }
 
     /** Where the next cell is, wrapping to the next row and back to the first cell. */

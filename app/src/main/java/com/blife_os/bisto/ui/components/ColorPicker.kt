@@ -67,6 +67,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.blife_os.bisto.BlifeApplication
 import com.blife_os.bisto.R
 import com.blife_os.bisto.core.BlifeColor
+import com.blife_os.bisto.core.Contrast
+import com.blife_os.bisto.core.Palettes
 
 /**
  * The one shared Blife Color Picker (spec §5). Every place a colour is
@@ -93,6 +95,7 @@ fun BlifeColorPickerDialog(
     allowClear: Boolean = false,
     clearLabel: String? = null,
     contrastGround: String? = null,
+    contrastContext: Contrast.Context = Contrast.Context.TEXT_ON_BACKGROUND,
     sampleColors: List<String> = emptyList(),
     onDismiss: () -> Unit,
     onDone: (String?) -> Unit
@@ -103,6 +106,8 @@ fun BlifeColorPickerDialog(
     }
     val recent by prefs.colorRecent.collectAsState()
     val saved by prefs.colorSaved.collectAsState()
+    val palettes by prefs.colorPalettes.collectAsState()
+    val smartColors by prefs.smartColors.collectAsState()
 
     val primaryHex = BlifeColor.hex(
         (MaterialTheme.colorScheme.primary.value shr 32).toLong()
@@ -116,6 +121,8 @@ fun BlifeColorPickerDialog(
     var namingSave by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<BlifeColor.SavedColor?>(null) }
     var saveProblem by remember { mutableStateOf<String?>(null) }
+    var dismissedContrastFor by remember { mutableStateOf<String?>(null) }
+    var paletteNaming by remember { mutableStateOf<List<String>?>(null) }
 
     // HEX / R / G / B field text, kept in step with the selection. A change
     // typed into a field must not be rewritten under the writer's fingers,
@@ -252,12 +259,83 @@ fun BlifeColorPickerDialog(
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
-                        if (!cleared && BlifeColor.lowContrast(selected, contrastGround)) {
-                            Text(
-                                text = stringResource(R.string.color_low_contrast),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
+                        // Contrast analyzer (Phase 3): level + closest passing
+                        // suggestion, apply-or-keep. Never blocks Done and
+                        // never replaces the choice on its own.
+                        val analysis = if (
+                            !cleared && smartColors.contrastWarningsEnabled
+                        ) {
+                            Contrast.analyze(selected, contrastGround, contrastContext)
+                        } else {
+                            null
+                        }
+                        if (analysis != null) {
+                            val ratioText = "%.1f".format(analysis.ratio)
+                            val contextLabel = stringResource(
+                                when (analysis.context) {
+                                    Contrast.Context.TEXT_ON_BACKGROUND ->
+                                        R.string.color_contrast_context_text
+                                    Contrast.Context.TABLE_TEXT_ON_CELL ->
+                                        R.string.color_contrast_context_table
+                                    Contrast.Context.HEADER_TEXT_ON_HEADER ->
+                                        R.string.color_contrast_context_header
+                                    Contrast.Context.BORDER_ON_BACKGROUND ->
+                                        R.string.color_contrast_context_border
+                                    Contrast.Context.ICON_ON_BACKGROUND ->
+                                        R.string.color_contrast_context_icon
+                                    Contrast.Context.SELECTION_ON_BACKGROUND ->
+                                        R.string.color_contrast_context_selection
+                                }
                             )
+                            Text(
+                                text = when (analysis.level) {
+                                    Contrast.Level.GOOD -> stringResource(
+                                        R.string.color_contrast_good, ratioText, contextLabel
+                                    )
+                                    Contrast.Level.WARNING -> stringResource(
+                                        R.string.color_contrast_warning, ratioText,
+                                        contextLabel, "%.1f".format(analysis.context.required)
+                                    )
+                                    Contrast.Level.CRITICAL -> stringResource(
+                                        R.string.color_contrast_critical, ratioText,
+                                        contextLabel, "%.1f".format(analysis.context.required)
+                                    )
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = when (analysis.level) {
+                                    Contrast.Level.GOOD ->
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    Contrast.Level.WARNING ->
+                                        MaterialTheme.colorScheme.tertiary
+                                    Contrast.Level.CRITICAL ->
+                                        MaterialTheme.colorScheme.error
+                                }
+                            )
+                            val suggestion = analysis.suggestion
+                            if (suggestion != null &&
+                                dismissedContrastFor != selected + "|" + contrastGround
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    ColorDot(
+                                        hex = suggestion, selected = false, size = 24,
+                                        onClick = { choose(suggestion) }
+                                    )
+                                    TextButton(onClick = { choose(suggestion) }) {
+                                        Text(
+                                            stringResource(
+                                                R.string.color_contrast_apply_suggestion,
+                                                suggestion
+                                            )
+                                        )
+                                    }
+                                    TextButton(onClick = {
+                                        dismissedContrastFor =
+                                            selected + "|" + contrastGround
+                                    }) {
+                                        Text(stringResource(R.string.color_contrast_keep))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -275,16 +353,21 @@ fun BlifeColorPickerDialog(
                     }
                 }
 
-                val tabs = listOf(
-                    R.string.color_tab_swatches,
-                    R.string.color_tab_spectrum,
-                    R.string.color_tab_recent,
-                    R.string.color_tab_saved
-                )
-                ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
+                val tabs = buildList {
+                    add(R.string.color_tab_swatches)
+                    add(R.string.color_tab_spectrum)
+                    add(R.string.color_tab_recent)
+                    add(R.string.color_tab_saved)
+                    if (smartColors.suggestionsEnabled) {
+                        add(R.string.color_tab_palettes)
+                        add(R.string.color_tab_harmony)
+                    }
+                }
+                val safeTab = tab.coerceAtMost(tabs.lastIndex)
+                ScrollableTabRow(selectedTabIndex = safeTab, edgePadding = 0.dp) {
                     tabs.forEachIndexed { index, label ->
                         Tab(
-                            selected = tab == index,
+                            selected = safeTab == index,
                             onClick = { tab = index },
                             text = { Text(stringResource(label)) }
                         )
@@ -297,13 +380,30 @@ fun BlifeColorPickerDialog(
                         .heightIn(min = 240.dp, max = 340.dp)
                         .padding(top = 10.dp)
                 ) {
-                    when (tab) {
+                    when (safeTab) {
                         0 -> SwatchesTab(selected = if (cleared) null else selected, onChoose = ::choose)
                         1 -> SpectrumTab(selected = selected, onChoose = ::choose)
                         2 -> RecentTab(
                             recent = recent,
                             selected = if (cleared) null else selected,
                             onChoose = ::choose
+                        )
+                        4 -> PalettesTab(
+                            palettes = palettes,
+                            defaultPaletteId = smartColors.defaultPaletteId,
+                            selected = if (cleared) null else selected,
+                            onChoose = ::choose,
+                            onCreateFromCurrent = { paletteNaming = listOf(selected) },
+                            onAddCurrent = { palette ->
+                                prefs.setColorPalettes(
+                                    Palettes.addColor(palettes, palette.id, selected)
+                                )
+                            }
+                        )
+                        5 -> HarmonyTab(
+                            base = selected,
+                            onChoose = ::choose,
+                            onSavePalette = { colors -> paletteNaming = colors }
                         )
                         else -> SavedTab(
                             saved = saved,
@@ -472,6 +572,56 @@ fun BlifeColorPickerDialog(
             },
             dismissButton = {
                 TextButton(onClick = { namingSave = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
+    }
+
+    paletteNaming?.let { colors ->
+        var name by remember(colors) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { paletteNaming = null },
+            title = { Text(stringResource(R.string.color_harmony_save_palette)) },
+            text = {
+                Column {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        colors.forEach { hex ->
+                            ColorDot(hex = hex, selected = false, size = 28, onClick = {})
+                        }
+                    }
+                    Spacer(Modifier.size(10.dp))
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text(stringResource(R.string.color_palette_name_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (palettes.size >= Palettes.MAX_PALETTES) {
+                        Text(
+                            stringResource(R.string.smart_palette_full),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = palettes.size < Palettes.MAX_PALETTES,
+                    onClick = {
+                        prefs.setColorPalettes(
+                            Palettes.create(
+                                palettes, name, colors, System.currentTimeMillis()
+                            )
+                        )
+                        paletteNaming = null
+                    }
+                ) { Text(stringResource(R.string.common_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { paletteNaming = null }) {
                     Text(stringResource(R.string.common_cancel))
                 }
             }
@@ -854,6 +1004,129 @@ private fun SavedTab(
     }
 }
 
+/** Saved palettes in the picker: tap a colour to use it here. */
+@Composable
+private fun PalettesTab(
+    palettes: List<Palettes.Palette>,
+    defaultPaletteId: String?,
+    selected: String?,
+    onChoose: (String) -> Unit,
+    onCreateFromCurrent: () -> Unit,
+    onAddCurrent: (Palettes.Palette) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        TextButton(onClick = onCreateFromCurrent) {
+            Text(stringResource(R.string.smart_palette_create))
+        }
+        if (palettes.isEmpty()) {
+            Text(
+                text = stringResource(R.string.color_palettes_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        // Default palette first, the rest in saved order.
+        val ordered = palettes.sortedByDescending { it.id == defaultPaletteId }
+        ordered.forEach { palette ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    palette.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f)
+                )
+                if (palette.id == defaultPaletteId) {
+                    Text(
+                        stringResource(R.string.color_palette_default_badge),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                TextButton(onClick = { onAddCurrent(palette) }) {
+                    Text(stringResource(R.string.smart_palette_add_current))
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                palette.colors.take(8).forEach { hex ->
+                    ColorDot(
+                        hex = hex, selected = selected == hex, size = 36,
+                        onClick = { onChoose(hex) }
+                    )
+                }
+            }
+            if (palette.colors.size > 8) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    palette.colors.drop(8).take(8).forEach { hex ->
+                        ColorDot(
+                            hex = hex, selected = selected == hex, size = 36,
+                            onClick = { onChoose(hex) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Harmony suggestions generated from the currently selected colour. */
+@Composable
+private fun HarmonyTab(
+    base: String,
+    onChoose: (String) -> Unit,
+    onSavePalette: (List<String>) -> Unit
+) {
+    var kind by remember { mutableStateOf(BlifeColor.Harmony.COMPLEMENTARY) }
+    val colors = remember(base, kind) { BlifeColor.harmony(base, kind) }
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            stringResource(R.string.color_harmony_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        val kinds = listOf(
+            BlifeColor.Harmony.COMPLEMENTARY to R.string.color_harmony_complementary,
+            BlifeColor.Harmony.ANALOGOUS to R.string.color_harmony_analogous,
+            BlifeColor.Harmony.TRIADIC to R.string.color_harmony_triadic,
+            BlifeColor.Harmony.TETRADIC to R.string.color_harmony_tetradic,
+            BlifeColor.Harmony.MONOCHROMATIC to R.string.color_harmony_monochromatic,
+            BlifeColor.Harmony.SHADES_TINTS to R.string.color_harmony_shades_tints
+        )
+        kinds.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { (candidate, label) ->
+                    androidx.compose.material3.FilterChip(
+                        selected = kind == candidate,
+                        onClick = { kind = candidate },
+                        label = { Text(stringResource(label)) }
+                    )
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            colors.forEach { hex ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    ColorDot(
+                        hex = hex, selected = hex == base, size = 44,
+                        onClick = { onChoose(hex) }
+                    )
+                    Text(hex, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+        TextButton(onClick = { onSavePalette(colors) }) {
+            Text(stringResource(R.string.color_harmony_save_palette))
+        }
+    }
+}
+
 /**
  * A settings row that opens the shared picker: title/body, the current
  * colour as a dot, its label, and a chevron. The whole row is the tap
@@ -868,6 +1141,7 @@ fun SettingsColorRow(
     allowClear: Boolean = false,
     clearLabel: String? = null,
     contrastGround: String? = null,
+    contrastContext: Contrast.Context = Contrast.Context.TEXT_ON_BACKGROUND,
     sampleColors: List<String> = emptyList(),
     onValueChange: (String?) -> Unit
 ) {
@@ -934,6 +1208,7 @@ fun SettingsColorRow(
             allowClear = allowClear,
             clearLabel = clearLabel,
             contrastGround = contrastGround,
+            contrastContext = contrastContext,
             sampleColors = sampleColors,
             onDismiss = { picking = false },
             onDone = { chosen ->

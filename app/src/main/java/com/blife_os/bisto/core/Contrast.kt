@@ -66,4 +66,99 @@ object Contrast {
     /** True when [ink] can be read on [ground] without changing it. */
     fun reads(ink: Long, ground: Long, minimum: Double = GRAPHIC): Boolean =
         ratio(ink, ground) >= minimum
+
+    // ---------- analyzer (Phase 3): context pairs, levels, suggestions ----------
+
+    /** What the foreground is for; the threshold follows the content, not taste. */
+    enum class Context(val required: Double, val warningFloor: Double) {
+        TEXT_ON_BACKGROUND(BODY, GRAPHIC),
+        TABLE_TEXT_ON_CELL(BODY, GRAPHIC),
+        HEADER_TEXT_ON_HEADER(BODY, GRAPHIC),
+        BORDER_ON_BACKGROUND(GRAPHIC, 2.0),
+        ICON_ON_BACKGROUND(GRAPHIC, 2.0),
+        SELECTION_ON_BACKGROUND(GRAPHIC, 2.0)
+    }
+
+    enum class Level { GOOD, WARNING, CRITICAL }
+
+    /**
+     * One checked pair. [suggestion] is the closest colour to the foreground
+     * (lightness moved the least, hue/saturation kept) that reaches the
+     * context threshold — offered, never applied silently, and null when the
+     * pair already passes. Keeping the original is always allowed: this
+     * analysis informs, it never blocks or replaces.
+     */
+    data class Analysis(
+        val foreground: String,
+        val background: String,
+        val context: Context,
+        val ratio: Double,
+        val level: Level,
+        val suggestion: String?,
+        /** Lightness distance of [suggestion] from the foreground, 0 when none. */
+        val suggestionDelta: Float
+    ) {
+        val passes: Boolean get() = level == Level.GOOD
+    }
+
+    fun levelOf(ratio: Double, context: Context): Level = when {
+        ratio >= context.required -> Level.GOOD
+        ratio >= context.warningFloor -> Level.WARNING
+        else -> Level.CRITICAL
+    }
+
+    /**
+     * Analyse a `#RRGGBB` pair in [context]; null when either side is not a
+     * colour (malformed input is "unknown", never a fabricated verdict).
+     */
+    fun analyze(foreground: String?, background: String?, context: Context): Analysis? {
+        val fg = BlifeColor.normalize(foreground) ?: return null
+        val bg = BlifeColor.normalize(background) ?: return null
+        val value = ratio(BlifeColor.argb(fg)!!, BlifeColor.argb(bg)!!)
+        val level = levelOf(value, context)
+        val suggestion = if (level == Level.GOOD) null
+            else suggest(fg, bg, context.required)
+        val delta = if (suggestion == null) 0f else kotlin.math.abs(
+            (BlifeColor.hslOf(suggestion)?.lightness ?: 0f) -
+                (BlifeColor.hslOf(fg)?.lightness ?: 0f)
+        )
+        return Analysis(fg, bg, context, value, level, suggestion, delta)
+    }
+
+    /**
+     * The closest passing alternative to [foreground] on [background]:
+     * lightness walks outward in 0.01 steps in both directions (darker and
+     * lighter), hue and saturation untouched, and the first step that
+     * reaches [minimum] wins — so the change is the smallest one that
+     * works. Returns the foreground itself when it already passes, and
+     * black/white (whichever reads) in the unreachable corner where no
+     * lightness of this hue can pass. Null on malformed input.
+     */
+    fun suggest(foreground: String?, background: String?, minimum: Double = BODY): String? {
+        val fg = BlifeColor.normalize(foreground) ?: return null
+        val bg = BlifeColor.normalize(background) ?: return null
+        val bgArgb = BlifeColor.argb(bg)!!
+        if (ratio(BlifeColor.argb(fg)!!, bgArgb) >= minimum) return fg
+        val hsl = BlifeColor.hslOf(fg) ?: return null
+        var step = 1
+        while (step <= 100) {
+            val distance = step * 0.01f
+            // Try the direction away from the background's lightness first
+            // at each distance, but both are checked before stepping further,
+            // so the winner is always a closest passing colour.
+            val bgLight = BlifeColor.hslOf(bg)?.lightness ?: 0.5f
+            val order = if (hsl.lightness <= bgLight) listOf(-distance, distance)
+                else listOf(distance, -distance)
+            for (offset in order) {
+                val lightness = hsl.lightness + offset
+                if (lightness < 0f || lightness > 1f) continue
+                val candidate = BlifeColor.hexOf(hsl.copy(lightness = lightness))
+                if (ratio(BlifeColor.argb(candidate)!!, bgArgb) >= minimum) {
+                    return candidate
+                }
+            }
+            step += 1
+        }
+        return BlifeColor.hex(readable(bgArgb))
+    }
 }

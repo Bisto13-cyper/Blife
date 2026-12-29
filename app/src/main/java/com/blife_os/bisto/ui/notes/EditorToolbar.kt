@@ -54,7 +54,6 @@ fun EditorToolbar(
     onItalic: () -> Unit,
     onUnderline: () -> Unit = {},
     onStrike: () -> Unit,
-    onLink: () -> Unit,
     onDivider: () -> Unit,
     onTable: () -> Unit,
     onToggle: () -> Unit,
@@ -119,7 +118,6 @@ fun EditorToolbar(
                     weight = FontWeight.SemiBold,
                     decoration = androidx.compose.ui.text.style.TextDecoration.LineThrough
                 )
-                com.blife_os.bisto.core.EditorAction.LINK -> ToolButton(action.glyph, glyphSp = iconSizeSp ?: if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onLink)
                 com.blife_os.bisto.core.EditorAction.DIVIDER -> ToolButton(action.glyph, glyphSp = iconSizeSp ?: if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onDivider)
                 com.blife_os.bisto.core.EditorAction.TABLE -> ToolButton(action.glyph, glyphSp = iconSizeSp ?: if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onTable)
                 com.blife_os.bisto.core.EditorAction.TOGGLE -> ToolButton(action.glyph, glyphSp = iconSizeSp ?: if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onToggle)
@@ -128,11 +126,13 @@ fun EditorToolbar(
                 com.blife_os.bisto.core.EditorAction.UNDO -> ToolButton(action.glyph, glyphSp = iconSizeSp ?: if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onUndo, enabled = canUndo)
                 com.blife_os.bisto.core.EditorAction.REDO -> ToolButton(action.glyph, glyphSp = iconSizeSp ?: if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onRedo, enabled = canRedo)
                 // Filtered out by editingOnly: page controls and the gear are top-bar
-                // controls, and there is no code-block tool in the writing toolbar.
+                // controls, there is no code-block tool in the writing toolbar, and
+                // the manual link tool was removed — links are recognised as typed.
                 com.blife_os.bisto.core.EditorAction.PREV,
                 com.blife_os.bisto.core.EditorAction.NEXT,
                 com.blife_os.bisto.core.EditorAction.ADD,
                 com.blife_os.bisto.core.EditorAction.CODE,
+                com.blife_os.bisto.core.EditorAction.LINK,
                 com.blife_os.bisto.core.EditorAction.STYLE -> Unit
             }
         }

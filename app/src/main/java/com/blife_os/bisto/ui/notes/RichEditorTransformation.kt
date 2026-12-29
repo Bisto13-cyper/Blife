@@ -67,6 +67,13 @@ class RichEditorTransformation(private val colours: EditorColours) : VisualTrans
                 SpanKind.TOGGLE_MARKER -> SpanStyle(color = Color.Transparent)
                 SpanKind.HIGHLIGHT -> SpanStyle(background = colours.highlight)
                 SpanKind.LINK -> SpanStyle(color = colours.accent, textDecoration = TextDecoration.Underline)
+                // Mention chip: accent words on a soft accent ground, so the
+                // reference reads as one object inside the sentence.
+                SpanKind.MENTION -> SpanStyle(
+                    color = colours.accent,
+                    background = colours.highlight,
+                    fontWeight = FontWeight.SemiBold
+                )
                 SpanKind.INK -> SpanStyle(
                     color = Color(
                         // An exact colour he picked is drawn as picked; palette
@@ -91,5 +98,50 @@ class RichEditorTransformation(private val colours: EditorColours) : VisualTrans
                 rendered.visibleToOrig[offset.coerceIn(0, rendered.visibleToOrig.size - 1)]
         }
         return TransformedText(AnnotatedString(rendered.text, spans), mapping)
+    }
+}
+
+/**
+ * Reading Mood's temporary highlights, drawn over the ordinary rendering:
+ * the reader's chosen colour at partial strength plus an underline, so a
+ * temporary mark can never be mistaken for the document's own permanent
+ * `==highlight==`. Ranges arrive in original (stored-text) coordinates
+ * and are mapped through the base transformation, so markup the reader
+ * cannot see is never painted. This only ever restyles the drawn text;
+ * the document string is untouched and nothing here is saved.
+ */
+class TempHighlightTransformation(
+    private val base: VisualTransformation,
+    private val highlights: List<com.blife_os.bisto.core.TempHighlight>
+) : VisualTransformation {
+
+    override fun filter(text: AnnotatedString): TransformedText {
+        val transformed = base.filter(text)
+        if (highlights.isEmpty()) return transformed
+        val spans = transformed.text.spanStyles.toMutableList()
+        for (highlight in highlights) {
+            val argb = com.blife_os.bisto.core.BlifeColor
+                .argb(highlight.color) ?: continue
+            val start = transformed.offsetMapping.originalToTransformed(
+                highlight.start.coerceIn(0, text.text.length)
+            )
+            val end = transformed.offsetMapping.originalToTransformed(
+                highlight.end.coerceIn(0, text.text.length)
+            )
+            if (end <= start) continue
+            spans += AnnotatedString.Range(
+                SpanStyle(
+                    background = Color(argb).copy(alpha = 0.45f),
+                    textDecoration = TextDecoration.Underline
+                ),
+                start,
+                end,
+                ""
+            )
+        }
+        return TransformedText(
+            AnnotatedString(transformed.text.text, spans),
+            transformed.offsetMapping
+        )
     }
 }
