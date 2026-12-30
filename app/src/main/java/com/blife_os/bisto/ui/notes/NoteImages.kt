@@ -18,11 +18,21 @@ object NoteImages {
     private fun folder(context: Context): File =
         File(context.filesDir, FOLDER).apply { if (!exists()) mkdirs() }
 
+    /** Why a picked picture was not stored, so the screen can say which. */
+    sealed interface CopyResult {
+        data class Stored(val target: String) : CopyResult
+        /** Over the backup limit; storing it would break every future backup. */
+        data object TooLarge : CopyResult
+        data object Failed : CopyResult
+    }
+
     /**
-     * Copies the picture at [uri] into the app, and returns the address to write into the page -
-     * relative to the app's files, so it survives the app being moved or restored.
+     * Copies the picture at [uri] into the app (capped at the whole-app
+     * backup limit), returning the address to write into the page -
+     * relative to the app's files, so it survives the app being moved or
+     * restored.
      */
-    fun copyInto(context: Context, uri: Uri): String? = runCatching {
+    fun copyIntoResult(context: Context, uri: Uri): CopyResult = runCatching {
         val target = folder(context)
         val extension = context.contentResolver.getType(uri)
             ?.substringAfter('/', "")
@@ -31,15 +41,24 @@ object NoteImages {
             ?: "png"
         val name = java.util.UUID.randomUUID().toString() + "." + extension
         val file = File(target, name)
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            file.outputStream().use { output -> input.copyTo(output) }
-        } ?: return null
-        if (!file.exists() || file.length() == 0L) {
-            file.delete()
-            return null
+        val input = context.contentResolver.openInputStream(uri)
+            ?: return CopyResult.Failed
+        val outcome = input.use {
+            com.blife_os.bisto.core.StoredFiles.copyCapped(it, file)
         }
-        FOLDER + "/" + name
-    }.getOrNull()
+        when (outcome) {
+            com.blife_os.bisto.core.StoredFiles.CopyOutcome.STORED ->
+                CopyResult.Stored(FOLDER + "/" + name)
+            com.blife_os.bisto.core.StoredFiles.CopyOutcome.TOO_LARGE ->
+                CopyResult.TooLarge
+            com.blife_os.bisto.core.StoredFiles.CopyOutcome.EMPTY ->
+                CopyResult.Failed
+        }
+    }.getOrElse { CopyResult.Failed }
+
+    /** [copyIntoResult] for callers with no error surface of their own. */
+    fun copyInto(context: Context, uri: Uri): String? =
+        (copyIntoResult(context, uri) as? CopyResult.Stored)?.target
 
     /**
      * Writes bytes the app already holds - a picture carried inside an imported roadmap - into the
@@ -47,6 +66,11 @@ object NoteImages {
      * pictures with the same name do not overwrite each other.
      */
     fun store(context: Context, name: String, bytes: ByteArray): String? = runCatching {
+        // Same backup limit as a picked file: an imported picture over it
+        // would break every future whole-app backup.
+        if (com.blife_os.bisto.core.StoredFiles.tooLargeForBackup(bytes.size.toLong())) {
+            return null
+        }
         val target = folder(context)
         val safe = name.substringAfterLast('/').takeIf { it.isNotBlank() && it.length <= 80 } ?: "image.png"
         var file = File(target, safe)

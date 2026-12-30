@@ -17,7 +17,7 @@ object PdfLayout {
         val monospace: Boolean = false,
         /** What sort of line this is, so the drawer can style it without re-reading Markdown. */
         val kind: PdfRowKind = PdfRowKind.TEXT,
-        /** Heading depth (1-3) for [PdfRowKind.HEADING]; 0 for everything else. */
+        /** Heading depth for [PdfRowKind.HEADING] (nested toggles go past 3); 0 otherwise. */
         val level: Int = 0,
         /** For [PdfRowKind.CHECK]: whether the box is ticked. */
         val checked: Boolean = false,
@@ -42,83 +42,115 @@ object PdfLayout {
      * highlight, inline code, ink colours and link addresses all become plain text, a link
      * keeping its label. Images and attachment lines carry their target for the drawer.
      */
-    fun assemble(title: String, pages: List<String>): List<Row> {
+    fun assemble(
+        title: String,
+        pages: List<String>,
+        mentionLabel: (EntityRef) -> String? = { null }
+    ): List<Row> {
         val rows = mutableListOf<Row>()
         if (title.isNotBlank()) {
-            rows += Row(title.trim(), TITLE_HEIGHT, kind = PdfRowKind.TITLE, level = 1)
+            rows += Row(
+                Mentions.plainText(title, mentionLabel).trim(),
+                TITLE_HEIGHT, kind = PdfRowKind.TITLE, level = 1
+            )
             rows += Row("", BLANK_HEIGHT, kind = PdfRowKind.BLANK)
         }
         pages.forEachIndexed { pageIndex, page ->
             if (pageIndex > 0) rows += Row("", 0f, kind = PdfRowKind.PAGE_BREAK)
-            assemblePage(page.replace("\r\n", "\n").replace("\r", "\n"), rows)
+            assemblePage(mentionLabel, page.replace("\r\n", "\n").replace("\r", "\n"), rows)
         }
         return rows
     }
 
-    private fun assemblePage(page: String, rows: MutableList<Row>) {
+    private fun assemblePage(
+        mentionLabel: (EntityRef) -> String?,
+        page: String,
+        rows: MutableList<Row>
+    ) {
         val lines = page.split("\n")
-        var index = 0
-        while (index < lines.size) {
-            val line = lines[index]
-            val toggle = Toggles.header(line)
+        // The toggle tree line by line: a nested toggle prints as a deeper,
+        // indented heading with its body indented under it, never as a raw
+        // marker line inside its parent's body.
+        val toggleStates = Toggles.lineStates(page)
+        lines.forEachIndexed { index, line ->
+            val state = toggleStates.getOrNull(index)
+            val header = state?.header
             when {
                 NotePages.isBreak(line) -> rows += Row("", 0f, kind = PdfRowKind.PAGE_BREAK)
-                toggle != null -> {
-                    rows += Row(stripInline(toggle.second), headingHeight(3),
-                        kind = PdfRowKind.HEADING, level = 3)
-                    index++
-                    while (index < lines.size && lines[index].trimStart().startsWith(">")) {
-                        val body = lines[index].trimStart().removePrefix(">").removePrefix(" ")
-                        assembleLine(body, rows)
-                        index++
-                    }
-                    continue
+                header != null -> {
+                    val level = minOf(2 + header.depth, 6)
+                    val indent = "    ".repeat(header.depth - 1)
+                    rows += Row(
+                        indent + stripInline(mentionLabel, header.title),
+                        headingHeight(minOf(level, 3)),
+                        kind = PdfRowKind.HEADING, level = level
+                    )
                 }
-                else -> assembleLine(line, rows)
+                state?.inToggle == true -> {
+                    val body = line.substring(Toggles.quoteContentStart(line))
+                    val indent = "    ".repeat((state.quoteDepth - 1).coerceAtLeast(0))
+                    val before = rows.size
+                    assembleLine(mentionLabel, body, rows)
+                    if (indent.isNotEmpty()) {
+                        for (i in before until rows.size) {
+                            rows[i] = rows[i].copy(text = indent + rows[i].text)
+                        }
+                    }
+                }
+                else -> assembleLine(mentionLabel, line, rows)
             }
-            index++
         }
     }
 
-    private fun assembleLine(line: String, rows: MutableList<Row>) {
+    private fun assembleLine(
+        mentionLabel: (EntityRef) -> String?,
+        line: String,
+        rows: MutableList<Row>
+    ) {
         val trimmed = line.trim()
         when {
             trimmed.isEmpty() -> rows += Row("", BLANK_HEIGHT, kind = PdfRowKind.BLANK)
             isDivider(trimmed) -> rows += Row("", DIVIDER_HEIGHT, kind = PdfRowKind.DIVIDER)
-            trimmed.startsWith("### ") -> rows += heading(trimmed.drop(4), 3)
-            trimmed.startsWith("## ") -> rows += heading(trimmed.drop(3), 2)
-            trimmed.startsWith("# ") -> rows += heading(trimmed.drop(2), 1)
+            trimmed.startsWith("### ") -> rows += heading(mentionLabel, trimmed.drop(4), 3)
+            trimmed.startsWith("## ") -> rows += heading(mentionLabel, trimmed.drop(3), 2)
+            trimmed.startsWith("# ") -> rows += heading(mentionLabel, trimmed.drop(2), 1)
             ImageMarkdown.parse(trimmed) != null -> {
                 val ref = ImageMarkdown.parse(trimmed)!!
                 rows += Row(ref.alt, IMAGE_HEIGHT, kind = PdfRowKind.IMAGE, target = ref.target)
             }
             isTableSeparator(trimmed) -> Unit // the |---|---| skeleton draws nothing
             RichText.isTableRow(trimmed) -> rows += Row(
-                trimmed.trim('|').split('|').joinToString("  |  ") { stripInline(it.trim()) },
+                trimmed.trim('|').split('|').joinToString("  |  ") { stripInline(mentionLabel, it.trim()) },
                 LINE_HEIGHT, monospace = true, kind = PdfRowKind.TABLE
             )
             trimmed.startsWith("- [ ] ") || trimmed == "- [ ]" ->
-                rows += check(trimmed.removePrefix("- [ ]").trim(), checked = false)
+                rows += check(mentionLabel, trimmed.removePrefix("- [ ]").trim(), checked = false)
             trimmed.startsWith("- [x] ") || trimmed.startsWith("- [X] ") ||
                 trimmed == "- [x]" || trimmed == "- [X]" ->
-                rows += check(trimmed.drop(5).trim(), checked = true)
+                rows += check(mentionLabel, trimmed.drop(5).trim(), checked = true)
             trimmed.startsWith("> ") || trimmed == ">" ->
-                rows += Row(stripInline(trimmed.removePrefix(">").trim()), LINE_HEIGHT,
+                rows += Row(stripInline(mentionLabel, trimmed.removePrefix(">").trim()), LINE_HEIGHT,
                     kind = PdfRowKind.QUOTE)
             bulletText(trimmed) != null ->
-                rows += Row(stripInline(bulletText(trimmed)!!), LINE_HEIGHT, kind = PdfRowKind.BULLET)
+                rows += Row(stripInline(mentionLabel, bulletText(trimmed)!!), LINE_HEIGHT, kind = PdfRowKind.BULLET)
             numberedText(trimmed) != null ->
-                rows += Row(stripInline(trimmed), LINE_HEIGHT, kind = PdfRowKind.NUMBERED)
+                rows += Row(stripInline(mentionLabel, trimmed), LINE_HEIGHT, kind = PdfRowKind.NUMBERED)
             attachmentRef(trimmed) != null -> {
                 val (label, target) = attachmentRef(trimmed)!!
                 rows += Row(label, LINE_HEIGHT, kind = PdfRowKind.ATTACHMENT, target = target)
             }
-            else -> rows += Row(stripInline(trimmed), LINE_HEIGHT, kind = PdfRowKind.TEXT)
+            else -> rows += Row(stripInline(mentionLabel, trimmed), LINE_HEIGHT, kind = PdfRowKind.TEXT)
         }
     }
 
-    private fun heading(text: String, level: Int): Row =
-        Row(stripInline(text.trim()), headingHeight(level), kind = PdfRowKind.HEADING, level = level)
+    private fun heading(
+        mentionLabel: (EntityRef) -> String?,
+        text: String,
+        level: Int
+    ): Row = Row(
+        stripInline(mentionLabel, text.trim()),
+        headingHeight(level), kind = PdfRowKind.HEADING, level = level
+    )
 
     private fun headingHeight(level: Int): Float = when (level) {
         1 -> 26f
@@ -126,8 +158,14 @@ object PdfLayout {
         else -> 19f
     }
 
-    private fun check(text: String, checked: Boolean): Row =
-        Row(stripInline(text), LINE_HEIGHT, kind = PdfRowKind.CHECK, checked = checked)
+    private fun check(
+        mentionLabel: (EntityRef) -> String?,
+        text: String,
+        checked: Boolean
+    ): Row = Row(
+        stripInline(mentionLabel, text), LINE_HEIGHT,
+        kind = PdfRowKind.CHECK, checked = checked
+    )
 
     private fun isDivider(trimmed: String): Boolean =
         trimmed.length >= 3 && trimmed.all { it == '─' || it == '-' } &&
@@ -170,9 +208,15 @@ object PdfLayout {
     private val inlineImage = Regex("!\\[((?:\\\\.|[^\\]])*)]\\([^)]*\\)")
     private val inlineLink = Regex("\\[([^\\]]*)]\\([^)]*\\)")
 
-    /** Inline furniture off, words kept: markers, ink, underline tags, link addresses. */
-    private fun stripInline(text: String): String {
-        var out = inkMarker.replace(text, "")
+    /**
+     * Inline furniture off, words kept: mentions as live @Title text
+     * (never the raw token), markers, ink, underline tags, link addresses.
+     */
+    private fun stripInline(
+        mentionLabel: (EntityRef) -> String?,
+        text: String
+    ): String {
+        var out = inkMarker.replace(Mentions.plainText(text, mentionLabel), "")
         out = out.replace("<u>", "").replace("</u>", "")
         out = inlineImage.replace(out) { it.groupValues[1] }
         out = inlineLink.replace(out) { it.groupValues[1] }

@@ -26,8 +26,8 @@ import java.util.zip.Inflater
  *   are never planned for deletion, and the newest version of each
  *   document is always kept.
  *
- * Sheets history is deliberately not here yet: PLAN §5 says documents
- * first, Sheets only after this storage behaviour is proven on a device.
+ * Sheets reuse this same store (ownerKind "sheet", rows as blobs);
+ * see SheetHistory for the mapping.
  */
 object HistoryCore {
 
@@ -134,7 +134,15 @@ object HistoryCore {
         /** Ordered (block id, blob hash) pairs. */
         val blocks: List<Pair<String, String>>,
         /** The page's own title (schema v35); blank in manifests written before it. */
-        val title: String = ""
+        val title: String = "",
+        // Appearance overrides added after the first manifests; absent
+        // (null = inherit) in older ones, exactly as the page stored them.
+        val marginColor: String? = null,
+        val backgroundImage: String? = null,
+        val alignment: String? = null,
+        val lineSpacing: Float? = null,
+        val headingScale: Float? = null,
+        val accentColor: String? = null
     )
 
     /**
@@ -179,7 +187,13 @@ object HistoryCore {
                         "blocks" to MiniJson.arr(page.blocks.map { (id, hash) ->
                             MiniJson.arr(listOf(MiniJson.str(id), MiniJson.str(hash)))
                         }),
-                        "title" to MiniJson.str(page.title)
+                        "title" to MiniJson.str(page.title),
+                        "marginColor" to MiniJson.str(page.marginColor),
+                        "backgroundImage" to MiniJson.str(page.backgroundImage),
+                        "alignment" to MiniJson.str(page.alignment),
+                        "lineSpacing" to MiniJson.num(page.lineSpacing?.toDouble()),
+                        "headingScale" to MiniJson.num(page.headingScale?.toDouble()),
+                        "accentColor" to MiniJson.str(page.accentColor)
                     )
                 })
             )
@@ -216,7 +230,15 @@ object HistoryCore {
                     font = pStr("font"),
                     blocks = blocks,
                     // Absent in manifests written before page titles: untitled.
-                    title = pStr("title") ?: ""
+                    title = pStr("title") ?: "",
+                    marginColor = pStr("marginColor"),
+                    backgroundImage = pStr("backgroundImage"),
+                    alignment = pStr("alignment"),
+                    lineSpacing = (page.values["lineSpacing"] as? JsonValue.Num)
+                        ?.value?.toFloat(),
+                    headingScale = (page.values["headingScale"] as? JsonValue.Num)
+                        ?.value?.toFloat(),
+                    accentColor = pStr("accentColor")
                 )
             }
         Manifest(

@@ -43,6 +43,13 @@ import com.blife_os.bisto.core.TextEdit
  * table on the page and the table here are never two different things.
  *
  * With the caret outside any table the sheet asks for a size and writes a new one.
+ *
+ * Merged cells are edited here as the stored cells they are (a covered
+ * cell's words are visible and editable in the sheet); merging itself
+ * lives in the table's contextual toolbar. Structure changes here move
+ * the merge spans with their cells via [onTableData], exactly like the
+ * grid's own toolbar, so a sheet edit can never leave spans pointing
+ * at the wrong cells.
  */
 @Composable
 fun TableEditorContent(
@@ -50,7 +57,11 @@ fun TableEditorContent(
     caret: Int,
     onEdit: (TextEdit, Boolean) -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** The table block's data (merge spans, widths, colours). */
+    tableData: String = "",
+    /** Structure changed: the block data with spans moved to match. */
+    onTableData: (String) -> Unit = {}
 ) {
     val table = Tables.tableAt(text, caret)
     Column(
@@ -76,6 +87,17 @@ fun TableEditorContent(
         var draft by remember { mutableStateOf("") }
         val columns = table.columns
         val rowCount = table.rowCount
+        val spans = com.blife_os.bisto.core.TableMerge.sanitise(
+            com.blife_os.bisto.core.TableMerge.parse(tableData),
+            rowCount, columns
+        )
+        fun moveSpans(next: List<com.blife_os.bisto.core.CellSpan>) {
+            if (next != spans) {
+                onTableData(
+                    com.blife_os.bisto.core.TableMerge.encode(tableData, next)
+                )
+            }
+        }
         // Row/column controls act on the cell being edited, not always the last one.
         val focusedRow = if (focusedCell >= 0 && columns > 0) {
             (focusedCell / columns).coerceIn(0, (rowCount - 1).coerceAtLeast(0))
@@ -168,18 +190,34 @@ fun TableEditorContent(
                 focusedCell = -1
                 focusManager.clearFocus()
                 onEdit(Tables.addRow(text, table, focusedRow), true)
+                moveSpans(
+                    com.blife_os.bisto.core.TableMerge.afterAddRow(
+                        spans, (focusedRow + 1).coerceIn(1, rowCount)
+                    )
+                )
             }) { Text(stringResource(R.string.table_add_row)) }
             TextButton(onClick = {
                 focusedCell = -1
                 focusManager.clearFocus()
                 onEdit(Tables.addColumn(text, table, focusedColumn), true)
+                moveSpans(
+                    com.blife_os.bisto.core.TableMerge.afterAddColumn(
+                        spans, focusedColumn + 1
+                    )
+                )
             }) { Text(stringResource(R.string.table_add_column)) }
             TextButton(
                 enabled = rowCount > 1 && focusedRow > 0,
                 onClick = {
                     focusedCell = -1
                     focusManager.clearFocus()
-                    Tables.removeRow(text, table, focusedRow)?.let { onEdit(it, true) }
+                    Tables.removeRow(text, table, focusedRow)?.let {
+                        onEdit(it, true)
+                        moveSpans(
+                            com.blife_os.bisto.core.TableMerge
+                                .afterRemoveRow(spans, focusedRow)
+                        )
+                    }
                 }
             ) { Text(stringResource(R.string.table_remove_row)) }
             TextButton(
@@ -187,7 +225,13 @@ fun TableEditorContent(
                 onClick = {
                     focusedCell = -1
                     focusManager.clearFocus()
-                    Tables.removeColumn(text, table, focusedColumn)?.let { onEdit(it, true) }
+                    Tables.removeColumn(text, table, focusedColumn)?.let {
+                        onEdit(it, true)
+                        moveSpans(
+                            com.blife_os.bisto.core.TableMerge
+                                .afterRemoveColumn(spans, focusedColumn)
+                        )
+                    }
                 }
             ) { Text(stringResource(R.string.table_remove_column)) }
             TextButton(onClick = {

@@ -47,7 +47,9 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
         if (taskId <= 0L) {
             // Sweep: ideas due by now (past-due included, so a reboot delivers late
             // rather than never). The one-shot work is the on-time path.
-            val ideaRepository = IdeaRepository(app.database)
+            val ideaRepository = IdeaRepository(app.database) {
+                app.preferences.protectedFilePaths()
+            }
             ideaRepository.dueReminders(now)
                 .filter { IdeaWorkflows.reminderDecision(it.toLike()) is
                     IdeaWorkflows.ReminderDecision.Schedule }
@@ -61,7 +63,9 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
     }
 
     private suspend fun fireIdea(app: BlifeApplication, ideaId: Long, now: Long) {
-        val ideaRepository = IdeaRepository(app.database)
+        val ideaRepository = IdeaRepository(app.database) {
+                app.preferences.protectedFilePaths()
+            }
         val idea = ideaRepository.byId(ideaId) ?: return
         val decision = IdeaWorkflows.reminderDecision(idea.toLike())
         if (decision !is IdeaWorkflows.ReminderDecision.Schedule) return

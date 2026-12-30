@@ -7,6 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.blife_os.bisto.core.BackupAsset
 import com.blife_os.bisto.core.BackupCell
 import com.blife_os.bisto.core.BackupData
+import com.blife_os.bisto.core.BackupException
 import com.blife_os.bisto.core.BackupFormat
 import com.blife_os.bisto.core.BackupPreview
 import com.blife_os.bisto.core.DecodedBackup
@@ -101,14 +102,42 @@ class BackupRepository(
         else -> BackupCell.text(cursor.getString(index) ?: "")
     }
 
-    /** The files a backup carries: in-note images/covers and attachments, if they exist. */
+    /**
+     * The files a backup carries: in-note images/covers and attachments, if
+     * they exist. Sizes are checked from file lengths BEFORE reading, so an
+     * oversize file fails with its name and size instead of being loaded
+     * whole into memory first; nothing is silently left out of the backup.
+     */
     private fun readAssets(): List<BackupAsset> {
         val assets = mutableListOf<BackupAsset>()
+        var totalBytes = 0L
         ASSET_FOLDERS.forEach { folder ->
             val root = File(filesDir, folder)
             if (!root.isDirectory) return@forEach
             root.walkTopDown().filter { it.isFile }.forEach { file ->
                 val relative = file.relativeTo(filesDir).path.replace(File.separatorChar, '/')
+                val length = file.length()
+                if (length > BackupFormat.MAX_ASSET_BYTES) {
+                    throw BackupException(
+                        "file $relative is ${length / (1024 * 1024)} MB, larger than " +
+                            "the ${BackupFormat.MAX_ASSET_BYTES / (1024 * 1024)} MB " +
+                            "backup limit; remove it and export again"
+                    )
+                }
+                totalBytes += length
+                if (totalBytes > BackupFormat.MAX_TOTAL_ASSET_BYTES) {
+                    throw BackupException(
+                        "stored files total more than the " +
+                            "${BackupFormat.MAX_TOTAL_ASSET_BYTES / (1024 * 1024)} MB " +
+                            "backup limit; remove some large attachments and export again"
+                    )
+                }
+                if (assets.size >= BackupFormat.MAX_ASSETS) {
+                    throw BackupException(
+                        "more than ${BackupFormat.MAX_ASSETS} stored files; " +
+                            "the backup limit is ${BackupFormat.MAX_ASSETS}"
+                    )
+                }
                 assets += BackupAsset(relative, file.readBytes())
             }
         }
@@ -205,6 +234,7 @@ class BackupRepository(
     }
 
     private suspend fun restore(decoded: DecodedBackup.V2): BackupImportResult {
+        val restoreStartedAt = System.currentTimeMillis()
         val data = decoded.data
         val warnings = decoded.preview.warnings.toMutableList()
         val skippedTables = decoded.preview.unknownTables
@@ -239,7 +269,7 @@ class BackupRepository(
             // relations pointing at them — survive exactly.
             var mintedStableIds = 0
             val prepared = toRestore.mapValues { (table, rows) ->
-                if (table !in com.blife_os.bisto.data.BlifeMigrations.STABLE_ID_TABLES) {
+                if (table !in com.blife_os.bisto.data.BlifeMigrations.STABLE_ID_TABLES_CURRENT) {
                     rows
                 } else {
                     val seen = mutableSetOf<String>()
@@ -326,11 +356,62 @@ class BackupRepository(
             warnings += "version history could not be checked after restore: ${failure.message}"
         }
 
+        // Stale files: restore replaces tables/prefs/assets, but files only
+        // the pre-restore state referenced used to linger forever and be
+        // resurrected into every later backup (a stale oversize file then
+        // breaks export with no way to remove it). Delete on-disk files
+        // nothing surviving references, and say how many. V2 only: a v1
+        // backup appends and carries no assets, so cleanup never runs there.
+        runCatching {
+            val removed = deleteStaleAssets(
+                backupPaths = data.assets.map { it.path }.toSet(),
+                restoreStartedAt = restoreStartedAt
+            )
+            if (removed > 0) {
+                warnings += "$removed stored file(s) nothing references " +
+                    "after restore were removed"
+            }
+        }.onFailure { failure ->
+            warnings += "stale stored files could not be checked after " +
+                "restore: ${failure.message}"
+        }
+
+        // Missing files, said out loud: rows/preferences may point at
+        // app files this backup did not carry (an older or trimmed
+        // backup, a failed file write above). The reference would
+        // otherwise dangle silently until something opens it — a sheet
+        // file cell, a cover, a default cover. Scan the surviving live
+        // state (every table text cell + every preference string);
+        // history-only references are reported when that version is
+        // restored, as before. Advisory: nothing is deleted or rewritten.
+        runCatching {
+            val texts = readAllTables(db.openHelper.readableDatabase).values
+                .flatMap { rows -> rows.flatMap { it.values } }
+                .mapNotNull { it.value as? String } +
+                preferences.exportAll().values.flatMap { value ->
+                    when (value) {
+                        is String -> listOf(value)
+                        is Set<*> -> value.filterIsInstance<String>()
+                        else -> emptyList()
+                    }
+                }
+            val missing = com.blife_os.bisto.core.FileReferences
+                .missingAmong(texts) { path -> File(filesDir, path).isFile }
+            if (missing.isNotEmpty()) {
+                warnings += "${missing.size} referenced file(s) are not on " +
+                    "this device after restore (e.g. ${missing.first()}); " +
+                    "they will show as missing where they are used"
+            }
+        }.onFailure { failure ->
+            warnings += "referenced files could not be checked after " +
+                "restore: ${failure.message}"
+        }
+
         // Restored idea reminders (Phase 3) need their work back: the rows carry
         // reminderAt/reminderFired, but WorkManager state is not in the backup.
         // Past-due unfired reminders schedule with zero delay and deliver late.
         runCatching {
-            IdeaRepository(db).pendingReminders().forEach { idea ->
+            IdeaRepository(db) { preferences.protectedFilePaths() }.pendingReminders().forEach { idea ->
                 idea.reminderAt?.let { at ->
                     com.blife_os.bisto.work.ReminderScheduler
                         .enqueueIdeaReminder(appContext, idea.id, at)
@@ -348,6 +429,70 @@ class BackupRepository(
             restoredPreferences = data.preferences.size,
             legacy = false
         )
+    }
+
+    /**
+     * Deletes files under images//attachments/ that nothing surviving a
+     * restore references. The keep-set is deliberately wide, because a
+     * wrong delete is data loss and a wrong keep is only a leaked file:
+     * every asset the backup carried, every path mentioned in any
+     * post-restore table text cell (covers tables the backup did not carry
+     * and left intact, and rows whose asset the backup omitted), every
+     * path in restored preferences (default covers/backgrounds), and every
+     * path a surviving history version references (fail-closed if history
+     * cannot be fully read). Files modified since the restore began are
+     * never touched, so a concurrent attach cannot lose its copy.
+     * Returns how many files were removed.
+     */
+    private suspend fun deleteStaleAssets(
+        backupPaths: Set<String>,
+        restoreStartedAt: Long
+    ): Int {
+        val onDisk = mutableMapOf<String, File>()
+        ASSET_FOLDERS.forEach { folder ->
+            val root = File(filesDir, folder)
+            if (!root.isDirectory) return@forEach
+            root.walkTopDown().filter { it.isFile }.forEach { file ->
+                val relative = file.relativeTo(filesDir).path
+                    .replace(File.separatorChar, '/')
+                if (file.lastModified() < restoreStartedAt) {
+                    onDisk[relative] = file
+                }
+            }
+        }
+        var candidates = onDisk.keys - backupPaths
+        if (candidates.isEmpty()) return 0
+        candidates -= preferences.protectedFilePaths()
+        if (candidates.isEmpty()) return 0
+        val tableTexts = readAllTables(db.openHelper.readableDatabase).values
+            .flatMap { rows -> rows.flatMap { it.values } }
+            .mapNotNull { it.value as? String }
+        candidates -= com.blife_os.bisto.core.FileReferences
+            .referencedAmong(candidates, tableTexts)
+        if (candidates.isEmpty()) return 0
+        val prefTexts = preferences.exportAll().values.flatMap { value ->
+            when (value) {
+                is String -> listOf(value)
+                is Set<*> -> value.filterIsInstance<String>()
+                else -> emptyList()
+            }
+        }
+        candidates -= com.blife_os.bisto.core.FileReferences
+            .referencedAmong(candidates, prefTexts)
+        if (candidates.isEmpty()) return 0
+        candidates -= com.blife_os.bisto.data.history.HistoryRepository(db)
+            .referencedAmong(candidates)
+        var removed = 0
+        candidates.forEach { path ->
+            if (onDisk[path]?.delete() == true) removed++
+        }
+        // Prune subdirectories the deletions emptied (never the roots).
+        ASSET_FOLDERS.forEach { folder ->
+            File(filesDir, folder).walkBottomUp()
+                .filter { it.isDirectory && it.name != folder }
+                .forEach { dir -> if (dir.list()?.isEmpty() == true) dir.delete() }
+        }
+        return removed
     }
 
     private fun bindValue(cell: BackupCell): Any? = when (cell.type) {

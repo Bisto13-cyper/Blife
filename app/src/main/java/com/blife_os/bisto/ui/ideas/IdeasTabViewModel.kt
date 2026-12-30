@@ -58,10 +58,16 @@ class IdeasTabViewModel(application: Application) :
     override suspend fun insertDocument(title: String, groupId: Long): Long {
         val position = (ideas.value.filter { it.groupId == groupId }
             .maxOfOrNull { it.position } ?: -1) + 1
-        return db.ideaDao().insert(IdeaEntity(title = title, groupId = groupId, position = position))
+        return db.ideaDao().insert(
+            IdeaEntity(
+                title = title, groupId = groupId, position = position,
+                icon = prefs.ideasDefaultIcon.value,
+                coverUri = prefs.ideasDefaultCover.value
+            )
+        )
     }
 
-    private val ideaRepo = IdeaRepository(db)
+    private val ideaRepo = IdeaRepository(db) { prefs.protectedFilePaths() }
 
     /** Related items read through the shared source; Phase 7 backs it with relations. */
     val relatedSource: RelatedItemsSource = RelationRepository(db)
@@ -103,7 +109,13 @@ class IdeasTabViewModel(application: Application) :
 
     fun create(groupId: Long = 0L, onCreated: (Long) -> Unit) {
         viewModelScope.launch {
-            onCreated(ideaRepo.createFull(groupId = groupId))
+            onCreated(
+                ideaRepo.createFull(
+                    groupId = groupId,
+                    icon = prefs.ideasDefaultIcon.value,
+                    coverUri = prefs.ideasDefaultCover.value
+                )
+            )
         }
     }
 
@@ -115,7 +127,11 @@ class IdeasTabViewModel(application: Application) :
      */
     fun createTodo(groupId: Long = 0L, onCreated: (Long) -> Unit) {
         viewModelScope.launch {
-            val id = ideaRepo.createTodo(groupId = groupId)
+            val id = ideaRepo.createTodo(
+                groupId = groupId,
+                icon = prefs.ideasDefaultIcon.value,
+                coverUri = prefs.ideasDefaultCover.value
+            )
             // New lists use the current Todo defaults (spec §3.3): the list
             // keeps its own snapshot, so later default changes never
             // rewrite it. The reminder preset, when enabled, is armed once.
@@ -200,7 +216,13 @@ class IdeasTabViewModel(application: Application) :
      */
     fun captureOneLine(text: String, groupId: Long = 0L, onCaptured: (Long) -> Unit = {}) {
         viewModelScope.launch {
-            onCaptured(ideaRepo.captureOneLine(text, groupId))
+            onCaptured(
+                ideaRepo.captureOneLine(
+                    text, groupId,
+                    icon = prefs.ideasDefaultIcon.value,
+                    coverUri = prefs.ideasDefaultCover.value
+                )
+            )
         }
     }
 

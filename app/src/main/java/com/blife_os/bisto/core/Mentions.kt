@@ -15,11 +15,10 @@ package com.blife_os.bisto.core
  * Old documents contain no tokens and are untouched.
  *
  * Only kinds with a real stable identity and a real screen to open are
- * mentionable today ([mentionableKinds]): notes, ideas, sheets, people and
- * projects — the same set Related Items links. Roadmaps and saved themes
- * have no stable id (a roadmap row is a Long, a theme is its name), so they
- * are honestly absent rather than referenced by a name that a rename would
- * silently break.
+ * mentionable ([mentionableKinds]): notes, ideas, sheets, people,
+ * projects, roadmaps (stableId column since schema v37) and saved themes
+ * (stable id stored with the theme in preferences). Related Items keeps
+ * its own narrower [EntityKind.linkable] set; mentions are the wider one.
  */
 
 /** One mention token found in a text: its span and what it points at. */
@@ -33,7 +32,8 @@ data class MentionToken(
 object Mentions {
 
     /** Kinds the @ menu offers: stable identity + a screen to open. */
-    val mentionableKinds: List<EntityKind> = EntityKind.linkable
+    val mentionableKinds: List<EntityKind> =
+        EntityKind.linkable + EntityKind.ROADMAP + EntityKind.THEME
 
     fun isMentionable(kind: EntityKind): Boolean = kind in mentionableKinds
 
@@ -151,7 +151,9 @@ data class MentionPreview(
     val subtitle: String = "",
     val body: String = "",
     val imageUri: String = "",
-    val unavailable: Boolean = false
+    val unavailable: Boolean = false,
+    /** Theme previews: the theme's colours as `#RRGGBB`, in paint order. */
+    val colors: List<String> = emptyList()
 ) {
     companion object {
         fun unavailable(ref: EntityRef): MentionPreview =

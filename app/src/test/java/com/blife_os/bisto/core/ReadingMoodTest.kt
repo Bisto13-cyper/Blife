@@ -204,4 +204,35 @@ class ReadingMoodTest {
         assertEquals("Read this ==already marked== line.", text)
         assertTrue(highlights.isEmpty())
     }
+
+    @Test
+    fun cell_highlight_toggles_and_is_session_only() {
+        var cells = TempHighlights.toggleCell(
+            emptyList(), "table-1", 0, 1, "#FFD54F"
+        )
+        assertTrue(TempHighlights.isCellHighlighted(cells, "table-1", 0, 1))
+        assertFalse(TempHighlights.isCellHighlighted(cells, "table-1", 0, 0))
+        assertFalse(TempHighlights.isCellHighlighted(cells, "other", 0, 1))
+        assertEquals(
+            cells, TempHighlights.cellHighlightsForBlock(cells, "table-1")
+        )
+        assertTrue(
+            TempHighlights.cellHighlightsForBlock(cells, "other").isEmpty()
+        )
+        // Tapping the marked cell unmarks it, whatever the colour.
+        cells = TempHighlights.toggleCell(cells, "table-1", 0, 1, "#A5D6A7")
+        assertTrue(cells.isEmpty())
+        // Invalid colour / position change nothing.
+        assertTrue(
+            TempHighlights.toggleCell(cells, "table-1", 0, 0, "nope").isEmpty()
+        )
+        assertTrue(
+            TempHighlights.toggleCell(cells, "table-1", -1, 0, "#FFD54F")
+                .isEmpty()
+        )
+        // Exit clears, like text highlights; there is no codec at all.
+        cells = TempHighlights.toggleCell(cells, "table-1", 2, 0, "#FFD54F")
+        assertTrue(TempHighlights.clearCells().isEmpty())
+        assertTrue(cells.isNotEmpty())
+    }
 }

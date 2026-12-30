@@ -1,6 +1,8 @@
 package com.blife_os.bisto.data.repository
 
+import com.blife_os.bisto.core.Mentions
 import com.blife_os.bisto.data.BlifeDatabase
+import com.blife_os.bisto.data.relation.MentionRepository
 import java.time.LocalDate
 
 enum class SearchKind { TASK, NOTE, QUICK_NOTE, IDEA, PROJECT, ACHIEVEMENT }
@@ -13,8 +15,22 @@ data class SearchHit(
     val date: LocalDate? = null
 )
 
-/** One search box across every block that already has rows. */
-class SearchRepository(private val db: BlifeDatabase) {
+/**
+ * One search box across every block that already has rows.
+ *
+ * Notes and ideas are searched as they read: a mention token
+ * (`[[ref:…]]`) matches and snippets as its live `@Title` text, never
+ * as the raw token — so searching a referenced item's name finds the
+ * documents that mention it, and no snippet ever shows a stable id.
+ * The SQL search still runs first (title/body as stored); the mention
+ * pass only adds documents whose plain-text form matches.
+ */
+class SearchRepository(
+    private val db: BlifeDatabase,
+    themes: () -> List<com.blife_os.bisto.core.NotesTheme> = { emptyList() }
+) {
+
+    private val mentions = MentionRepository(db, themes)
 
     suspend fun search(rawQuery: String, limit: Int = 60): List<SearchHit> {
         val query = rawQuery.trim()
@@ -30,9 +46,28 @@ class SearchRepository(private val db: BlifeDatabase) {
                 date = task.date
             )
         }
-        db.noteDao().search(query).forEach { note ->
-            hits += SearchHit(SearchKind.NOTE, note.id, note.title, note.bodyMarkdown.take(140))
+
+        // Notes: stored-text hits plus mention-title hits, one row each.
+        val noteHits = db.noteDao().search(query).associateBy { it.id }.toMutableMap()
+        val allNotes = db.noteDao().listAll()
+        val noteLabels = mentions.labelsFor(allNotes.map { it.bodyMarkdown })
+        allNotes.forEach { note ->
+            if (note.id !in noteHits &&
+                Mentions.findAll(note.bodyMarkdown).isNotEmpty() &&
+                Mentions.plainText(note.bodyMarkdown) { noteLabels[it.toString()] }
+                    .contains(query, ignoreCase = true)
+            ) {
+                noteHits[note.id] = note
+            }
         }
+        noteHits.values.forEach { note ->
+            hits += SearchHit(
+                SearchKind.NOTE, note.id, note.title,
+                Mentions.plainText(note.bodyMarkdown) { noteLabels[it.toString()] }
+                    .take(140)
+            )
+        }
+
         db.quickNoteDao().search(query).forEach { note ->
             hits += SearchHit(
                 kind = SearchKind.QUICK_NOTE,
@@ -41,9 +76,27 @@ class SearchRepository(private val db: BlifeDatabase) {
                 snippet = note.text.take(140)
             )
         }
-        db.ideaDao().search(query).forEach { idea ->
-            hits += SearchHit(SearchKind.IDEA, idea.id, idea.title, idea.notes.take(140))
+
+        val ideaHits = db.ideaDao().search(query).associateBy { it.id }.toMutableMap()
+        val allIdeas = db.ideaDao().listAll()
+        val ideaLabels = mentions.labelsFor(allIdeas.map { it.notes })
+        allIdeas.forEach { idea ->
+            if (idea.id !in ideaHits &&
+                Mentions.findAll(idea.notes).isNotEmpty() &&
+                Mentions.plainText(idea.notes) { ideaLabels[it.toString()] }
+                    .contains(query, ignoreCase = true)
+            ) {
+                ideaHits[idea.id] = idea
+            }
         }
+        ideaHits.values.forEach { idea ->
+            hits += SearchHit(
+                SearchKind.IDEA, idea.id, idea.title,
+                Mentions.plainText(idea.notes) { ideaLabels[it.toString()] }
+                    .take(140)
+            )
+        }
+
         db.projectDao().search(query).forEach { project ->
             hits += SearchHit(SearchKind.PROJECT, project.id, project.name, project.description.take(140))
         }

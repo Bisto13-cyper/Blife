@@ -155,7 +155,20 @@ object RichText {
      * Reads [source] into what the field draws. Every marker is removed from the visible text, and
      * every character keeps a pointer back to where it came from.
      */
-    fun render(source: String): RenderedText {
+    /**
+     * [mentionLabel] resolves a mention reference to its target's current
+     * title for the inline chip (`@Title` in the text flow); null (still
+     * loading, deleted, unknown) falls back to `@kind`, never the raw
+     * token. The chip is a visual transformation only: every chip
+     * character maps back to the token's start and the whole token maps
+     * to the chip's span, so the caret treats the mention as one object
+     * (like a divider) whatever the title's length, and the stored text
+     * is never rewritten by rendering.
+     */
+    fun render(
+        source: String,
+        mentionLabel: (EntityRef) -> String? = { null }
+    ): RenderedText {
         val visible = StringBuilder(source.length)
         val origToVisible = IntArray(source.length + 1)
         val visibleToOrig = ArrayList<Int>(source.length + 1)
@@ -335,13 +348,19 @@ object RichText {
                 val at = lineStart + index
                 when {
                     Mentions.parseAt(line, index) != null -> {
-                        // A mention token collapses to a compact @kind chip in
-                        // the visible text (the tappable card with the real
-                        // title sits under the block; the stored token is
-                        // never rewritten by rendering). Caret mapping treats
-                        // the token as one object, like a divider line.
+                        // A mention token renders inline as a live-title
+                        // chip (@Title, or @kind until the title resolves)
+                        // in the visible text; the tappable card under the
+                        // block stays the preview/open target, and the
+                        // stored token is never rewritten by rendering.
+                        // Caret mapping treats the token as one object,
+                        // like a divider line: chip characters all map to
+                        // the token start, the token maps to the chip span.
                         val token = Mentions.parseAt(line, index)!!
-                        val chip = "@" + token.ref.kind.wire
+                        val label = mentionLabel(token.ref)
+                            ?.replace('\n', ' ')?.trim()
+                            ?.takeIf { it.isNotEmpty() }
+                        val chip = "@" + (label ?: token.ref.kind.wire)
                         val chipStart = visible.length
                         chip.forEach { ch -> put(ch, at) }
                         spans += TextSpan(

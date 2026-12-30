@@ -173,7 +173,18 @@ object BackupFormat {
                 }
             )
         )
-        return MiniJson.write(root)
+        val text = MiniJson.write(root)
+        // Never hand back a backup this build would refuse to restore:
+        // base64 inflation can push a within-caps snapshot past the text
+        // cap decode enforces. Failing here is reported to the user;
+        // writing an unrestorable file would not be.
+        if (textTooLarge(text.length)) {
+            throw BackupException(
+                "backup is larger than the backup limit; " +
+                    "remove some large attachments and try again"
+            )
+        }
+        return text
     }
 
     private fun encodeCell(cell: BackupCell): JsonValue = when (cell.type) {

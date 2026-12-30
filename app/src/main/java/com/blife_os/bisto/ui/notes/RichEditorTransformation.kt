@@ -32,17 +32,41 @@ data class EditorColours(
  * links, and the markers that make them happen are hidden while the caret still lands in the right
  * place.
  */
-class RichEditorTransformation(private val colours: EditorColours) : VisualTransformation {
+class RichEditorTransformation(
+    private val colours: EditorColours,
+    /**
+     * Live mention titles by `kind:stableId` (null = known unavailable):
+     * the inline chip reads `@Title` in the text flow, falling back to
+     * `@kind` until a title resolves. Caret mapping is RichText's object
+     * mapping either way, so a title's length never moves the caret.
+     */
+    private val mentionLabels: Map<String, String?> = emptyMap(),
+    /** Heading-size scale (NotesSettings choices); 1.0 is the historic size. */
+    private val headingScale: Float =
+        com.blife_os.bisto.core.NotesSettings.DEFAULT_HEADING_SCALE
+) : VisualTransformation {
 
     override fun filter(text: AnnotatedString): TransformedText {
-        val rendered = RichText.render(text.text)
+        val rendered = RichText.render(text.text) { ref -> mentionLabels[ref.toString()] }
         val spans = mutableListOf<AnnotatedString.Range<SpanStyle>>()
 
         for (line in rendered.lines) {
             val style = when (line.kind) {
-                LineKind.HEADING1 -> SpanStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                LineKind.HEADING2 -> SpanStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                LineKind.HEADING3 -> SpanStyle(fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                LineKind.HEADING1 -> SpanStyle(
+                    fontSize = com.blife_os.bisto.core.NotesSettings
+                        .headingSp(1, headingScale).sp,
+                    fontWeight = FontWeight.Bold
+                )
+                LineKind.HEADING2 -> SpanStyle(
+                    fontSize = com.blife_os.bisto.core.NotesSettings
+                        .headingSp(2, headingScale).sp,
+                    fontWeight = FontWeight.Bold
+                )
+                LineKind.HEADING3 -> SpanStyle(
+                    fontSize = com.blife_os.bisto.core.NotesSettings
+                        .headingSp(3, headingScale).sp,
+                    fontWeight = FontWeight.SemiBold
+                )
                 LineKind.QUOTE -> SpanStyle(fontStyle = FontStyle.Italic, color = colours.muted)
                 LineKind.CODE -> SpanStyle(fontFamily = FontFamily.Monospace, background = colours.code)
                 LineKind.CHECK_DONE -> SpanStyle(textDecoration = TextDecoration.LineThrough, color = colours.muted)

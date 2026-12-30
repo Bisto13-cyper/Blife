@@ -33,11 +33,17 @@ class BlifeApplication : Application() {
     /** Set from the settings screen while he is trying a slot on; never persisted. */
     val themePreview = MutableStateFlow<ThemeResolution?>(null)
     val taskRepository: TaskRepository by lazy { TaskRepository(database) }
-    val searchRepository: SearchRepository by lazy { SearchRepository(database) }
+    val searchRepository: SearchRepository by lazy {
+        SearchRepository(database) { preferences.notesThemes.value }
+    }
     val habitRepository: HabitRepository by lazy { HabitRepository(database) }
     val vaultRepository: VaultRepository by lazy { VaultRepository(database) }
-    val notesRepository: NotesRepository by lazy { NotesRepository(database) }
-    val ideaRepository: IdeaRepository by lazy { IdeaRepository(database) }
+    val notesRepository: NotesRepository by lazy {
+        NotesRepository(database) { preferences.protectedFilePaths() }
+    }
+    val ideaRepository: IdeaRepository by lazy {
+        IdeaRepository(database) { preferences.protectedFilePaths() }
+    }
     val timeRepository: TimeRepository by lazy { TimeRepository(database) }
     val achievementsRepository: AchievementsRepository by lazy { AchievementsRepository(database) }
     val sleepRepository: SleepRepository by lazy { SleepRepository(database) }

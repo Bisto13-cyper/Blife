@@ -23,10 +23,18 @@ import kotlinx.coroutines.flow.StateFlow
  * derived copies with column-scoped updates, so the three copies can never diverge and a
  * title/tag edit can never revert a body (or the other way round).
  */
-class NoteBlockRepository(private val db: BlifeDatabase) {
+class NoteBlockRepository(
+    private val db: BlifeDatabase,
+    /**
+     * App-file paths settings still point at (default covers, backgrounds);
+     * deletion must never take one. Required: see [FileDeletionGuard].
+     */
+    protectedPaths: () -> Set<String>
+) {
 
     private val blocks = db.noteBlockDao()
     private val pages = db.notePageDao()
+    private val fileGuard = FileDeletionGuard(db, protectedPaths)
 
     /**
      * Pages whose stored text was kept because their blocks came back empty on a passive
@@ -72,7 +80,12 @@ class NoteBlockRepository(private val db: BlifeDatabase) {
     suspend fun ensureBlocks(pageId: Long, text: String): List<NoteBlockEntity> =
         db.withTransaction { ensureBlocksLocked(pageId, text) }
 
-    private suspend fun ensureBlocksLocked(pageId: Long, text: String): List<NoteBlockEntity> {
+    private suspend fun ensureBlocksLocked(
+        pageId: Long,
+        text: String,
+        tableColors: List<com.blife_os.bisto.core.Tables.TableColors> = emptyList(),
+        tableMerges: List<List<com.blife_os.bisto.core.CellSpan>> = emptyList()
+    ): List<NoteBlockEntity> {
         val existing = blocks.forPage(pageId)
         if (existing.isNotEmpty()) return existing
         val seeds = BlockSplit.split(text)
@@ -84,10 +97,37 @@ class NoteBlockRepository(private val db: BlifeDatabase) {
                 )
             )
         } else {
+            // Imported table colours and merged-cell spans land in
+            // the table block's data, aligned by table order on the
+            // page (MarkdownFile's tableColors/tableMerges); every
+            // other block starts with no data, exactly as before.
+            var tableIndex = 0
             seeds.mapIndexed { index, seed ->
+                val tablesHere =
+                    com.blife_os.bisto.core.Tables.tables(seed.content).size
+                val colors = if (seed.kind == BlockSplit.Kind.TABLE) {
+                    tableColors.getOrNull(tableIndex)
+                } else {
+                    null
+                }
+                val merges = if (seed.kind == BlockSplit.Kind.TABLE) {
+                    tableMerges.getOrNull(tableIndex).orEmpty()
+                } else {
+                    emptyList()
+                }
+                tableIndex += tablesHere
                 NoteBlockEntity(
                     id = NoteBlockEntity.newId(), pageId = pageId, position = index,
-                    kind = seed.kind.name, content = seed.content
+                    kind = seed.kind.name, content = seed.content,
+                    data = com.blife_os.bisto.core.TableMerge.encode(
+                        if (colors != null && colors.any) {
+                            com.blife_os.bisto.core.Tables
+                                .encodeColors("", colors)
+                        } else {
+                            ""
+                        },
+                        merges
+                    )
                 )
             }
         }
@@ -145,25 +185,30 @@ class NoteBlockRepository(private val db: BlifeDatabase) {
      * Removes a block. Returns image files that are now unreferenced anywhere and may be
      * deleted by the caller (the repository has no Context, so it never touches files).
      */
-    suspend fun remove(pageId: Long, blockId: String): Set<String> = db.withTransaction {
-        val block = blocks.byId(blockId) ?: return@withTransaction emptySet()
-        blocks.delete(block)
-        if (blocks.forPage(pageId).isEmpty()) {
-            // A page always keeps one block to write on.
-            blocks.insert(
-                NoteBlockEntity(
-                    id = NoteBlockEntity.newId(), pageId = pageId, position = 0,
-                    kind = BlockSplit.Kind.TEXT.name, content = ""
+    suspend fun remove(pageId: Long, blockId: String): Set<String> {
+        val candidates = db.withTransaction {
+            val block = blocks.byId(blockId) ?: return@withTransaction emptySet()
+            blocks.delete(block)
+            if (blocks.forPage(pageId).isEmpty()) {
+                // A page always keeps one block to write on.
+                blocks.insert(
+                    NoteBlockEntity(
+                        id = NoteBlockEntity.newId(), pageId = pageId, position = 0,
+                        kind = BlockSplit.Kind.TEXT.name, content = ""
+                    )
                 )
+            } else {
+                renumberLocked(pageId)
+            }
+            syncDerivedLocked(pageId, allowEmpty = true)
+            DeleteCascade.imageTargetsToDelete(
+                deletedTexts = listOf(block.content),
+                remainingTexts = pages.textsExceptPage(-1L)
             )
-        } else {
-            renumberLocked(pageId)
         }
-        syncDerivedLocked(pageId, allowEmpty = true)
-        DeleteCascade.imageTargetsToDelete(
-            deletedTexts = listOf(block.content),
-            remainingTexts = pages.textsExceptPage(-1L)
-        )
+        // History versions and settings may still reference a candidate
+        // (a restore must show it; the default cover is shared by path).
+        return fileGuard.unreferenced(candidates)
     }
 
     suspend fun move(pageId: Long, from: Int, to: Int) {
@@ -326,12 +371,14 @@ class NoteBlockRepository(private val db: BlifeDatabase) {
      * fresh empty untitled page in the same transaction, so the document always has a
      * valid page to show and write on. Returns now-unreferenced image files.
      */
-    suspend fun deletePage(ownerKind: String, ownerId: Long, index: Int): Set<String> =
-        db.withTransaction {
+    suspend fun deletePage(ownerKind: String, ownerId: Long, index: Int): Set<String> {
+        val candidates = db.withTransaction {
             val existing = pages.forOwner(ownerId, ownerKind)
             val page = existing.getOrNull(index) ?: return@withTransaction emptySet()
             deletePagesLocked(ownerKind, ownerId, existing, listOf(page))
         }
+        return fileGuard.unreferenced(candidates)
+    }
 
     /**
      * Deletes exactly the pages named by [pageIds] — never an unselected page,
@@ -345,11 +392,14 @@ class NoteBlockRepository(private val db: BlifeDatabase) {
         ownerKind: String,
         ownerId: Long,
         pageIds: Collection<Long>
-    ): Set<String> = db.withTransaction {
-        val existing = pages.forOwner(ownerId, ownerKind)
-        val targets = existing.filter { it.id in pageIds }
-        if (targets.isEmpty()) return@withTransaction emptySet()
-        deletePagesLocked(ownerKind, ownerId, existing, targets)
+    ): Set<String> {
+        val candidates = db.withTransaction {
+            val existing = pages.forOwner(ownerId, ownerKind)
+            val targets = existing.filter { it.id in pageIds }
+            if (targets.isEmpty()) return@withTransaction emptySet()
+            deletePagesLocked(ownerKind, ownerId, existing, targets)
+        }
+        return fileGuard.unreferenced(candidates)
     }
 
     /** Caller holds the transaction. [targets] must be pages of this document. */
@@ -393,17 +443,33 @@ class NoteBlockRepository(private val db: BlifeDatabase) {
         }
     }
 
-    /** Appends imported pages (with blocks) after the last page; existing pages untouched. */
-    suspend fun importPages(ownerKind: String, ownerId: Long, texts: List<String>): Int =
+    /**
+     * Appends imported pages (with blocks) after the last page; existing
+     * pages untouched. [tableColors] and [tableMerges] align with
+     * [texts] page by page.
+     */
+    suspend fun importPages(
+        ownerKind: String,
+        ownerId: Long,
+        texts: List<String>,
+        tableColors: List<List<com.blife_os.bisto.core.Tables.TableColors>> =
+            emptyList(),
+        tableMerges: List<List<List<com.blife_os.bisto.core.CellSpan>>> =
+            emptyList()
+    ): Int =
         db.withTransaction {
             if (texts.isEmpty()) return@withTransaction -1
             val existing = pages.forOwner(ownerId, ownerKind)
             var position = existing.size
-            texts.forEach { text ->
+            texts.forEachIndexed { pageIndex, text ->
                 val id = pages.insert(
                     NotePageEntity(ownerId = ownerId, ownerKind = ownerKind, position = position++, text = text)
                 )
-                ensureBlocksLocked(id, text)
+                ensureBlocksLocked(
+                    id, text,
+                    tableColors.getOrElse(pageIndex) { emptyList() },
+                    tableMerges.getOrElse(pageIndex) { emptyList() }
+                )
             }
             syncBodyLocked(ownerKind, ownerId)
             existing.size
@@ -489,8 +555,8 @@ class NoteBlockRepository(private val db: BlifeDatabase) {
      * Deletes a whole document: blocks, pages, then the document row, in one transaction.
      * Returns image files no remaining page references, for the caller to delete.
      */
-    suspend fun deleteDocument(ownerKind: String, ownerId: Long): Set<String> =
-        db.withTransaction {
+    suspend fun deleteDocument(ownerKind: String, ownerId: Long): Set<String> {
+        val candidates = db.withTransaction {
             val owned = pages.forOwner(ownerId, ownerKind)
             val pageIds = owned.map { it.id }
             val deletedTexts = owned.map { it.text } +
@@ -538,6 +604,11 @@ class NoteBlockRepository(private val db: BlifeDatabase) {
             }
             orphaned
         }
+        // The document's own history died with it above; another document's
+        // history, the default-cover setting, and live covers/backgrounds
+        // elsewhere may still reference a candidate.
+        return fileGuard.unreferenced(candidates)
+    }
 
     /**
      * Copies a whole document's pages and blocks onto another document row (idea -> note

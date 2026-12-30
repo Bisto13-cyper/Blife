@@ -11,6 +11,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -75,6 +80,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -89,6 +95,10 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -148,10 +158,23 @@ fun BlockPage(
     onImageAlign: (index: Int, align: ImageAlign) -> Unit = { _, _ -> },
     onImageAlt: (index: Int, alt: String) -> Unit = { _, _ -> },
     onImageRelink: (index: Int) -> Unit = {},
+    /** The image's crop window changed (null = whole picture). */
+    onImageCrop: (index: Int, crop: com.blife_os.bisto.core.CropRect?) -> Unit =
+        { _, _ -> },
     /** A message for the writer (attachment opened/refused), as a string resource. */
     onMessage: (Int) -> Unit = {},
     /** A table block's layout data changed (column widths). */
     onTableDataChange: (index: Int, data: String) -> Unit = { _, _ -> },
+    /**
+     * A table's text and layout data changed together (add/remove
+     * row/column moving merge spans): one callback, one undo step.
+     */
+    onTableTextAndDataChange: (index: Int, text: String, data: String) -> Unit =
+        { index, text, data ->
+            onTableDataChange(index, data)
+            val block = blocks.getOrNull(index)
+            if (block != null) onTextChange(block.id, text, TextRange.Zero)
+        },
     /** A finger is on a table grid: the canvas must not turn the page under it. */
     onTableTouch: (Boolean) -> Unit = {},
     /**
@@ -170,8 +193,12 @@ fun BlockPage(
     onMentionTap: ((com.blife_os.bisto.core.EntityRef) -> Unit)? = null,
     /** Escape pressed in a block; true when the editor consumed it. */
     onEscape: () -> Boolean = { false },
-    /** Line-height multiplier from Notes settings (1.5 = the historic spacing). */
+    /** Tab / Shift-Tab (hardware keyboard); true when consumed (toggle indent). */
+    onTabKey: (shift: Boolean) -> Boolean = { false },
+    /** Line-height multiplier, resolved per page (1.5 = the historic spacing). */
     lineSpacing: Float = 1.5f,
+    /** Heading-size scale, resolved per page; 1.0 is the historic size. */
+    headingScale: Float = 1.0f,
     /** Alignment for blocks that never chose their own (page default, spec §2.1I). */
     defaultAlign: BlockAlign = BlockAlign.START,
     /** Contextual object editing (Phase 4): long-press + dismiss behaviour. */
@@ -195,12 +222,23 @@ fun BlockPage(
     tempHighlights: List<com.blife_os.bisto.core.TempHighlight> = emptyList(),
     /** The reader's text selection, for temporary highlighting. */
     onReadingSelection: (id: String, selection: TextRange) -> Unit =
-        { _, _ -> }
+        { _, _ -> },
+    /** Session-only temporary highlights on whole table cells. */
+    tempCellHighlights: List<com.blife_os.bisto.core.TempCellHighlight> =
+        emptyList(),
+    /**
+     * The reader tapped a table cell to toggle its temporary
+     * highlight. Null when highlighting is off: cells then behave as
+     * plain read-only content.
+     */
+    onReadingCellTap: ((id: String, row: Int, column: Int) -> Unit)? = null
 ) {
     // Frozen preview and Reading Mood share every "cannot edit" rule;
     // they differ only in that reading still scrolls and selects.
     val effectiveReadOnly = readOnly || reading
-    val transformation = remember(colours) { RichEditorTransformation(colours) }
+    val transformation = remember(colours, mentionLabels, headingScale) {
+        RichEditorTransformation(colours, mentionLabels, headingScale)
+    }
     val requesters = remember { mutableMapOf<String, FocusRequester>() }
     val bringIntoView = remember { mutableMapOf<String, BringIntoViewRequester>() }
     val boundsById = remember { mutableStateMapOf<String, BlockTapBounds>() }
@@ -368,6 +406,9 @@ fun BlockPage(
                         alt = imageRef.alt,
                         scale = meta.scale,
                         align = meta.align,
+                        crop = com.blife_os.bisto.core.ImageCrop
+                            .parse(block.data),
+                        onCropChange = { next -> onImageCrop(index, next) },
                         onWider = { onImageResize(index, true) },
                         onNarrower = { onImageResize(index, false) },
                         onAlign = { onImageAlign(index, it) },
@@ -383,6 +424,7 @@ fun BlockPage(
                             objectSelection.isSelected(block.id),
                         readOnly = effectiveReadOnly,
                         longPressEnabled = interactions.longPressEnabled,
+                        longPressDurationMs = interactions.customLongPressMs,
                         onSelectRequest = {
                             objectSelection = objectSelection.onAccessibleSelect(
                                 block.id,
@@ -418,6 +460,26 @@ fun BlockPage(
                             onTextChange(block.id, next + separator, TextRange.Zero)
                         },
                         onDataChange = { next -> onTableDataChange(index, next) },
+                        onTextAndDataChange = { nextText, nextData ->
+                            onTableTextAndDataChange(
+                                index, nextText + separator, nextData
+                            )
+                        },
+                        longPressDurationMs = interactions.customLongPressMs,
+                        readingCellHighlights =
+                            com.blife_os.bisto.core.TempHighlights
+                                .cellHighlightsForBlock(
+                                    tempCellHighlights, block.id
+                                ),
+                        onReadingCellTap = if (reading &&
+                            onReadingCellTap != null
+                        ) {
+                            { row, column ->
+                                onReadingCellTap(block.id, row, column)
+                            }
+                        } else {
+                            null
+                        },
                         onFocused = { onFocusBlock(index) },
                         onTouchActive = onTableTouch,
                         selected = !effectiveReadOnly &&
@@ -490,6 +552,7 @@ fun BlockPage(
                         bringIntoView = bringIntoView.getOrPut(block.id) {
                             BringIntoViewRequester()
                         },
+                        onTabKey = onTabKey,
                         onEscape = {
                             if (objectSelection.selected != null) {
                                 objectSelection = objectSelection.dismiss()
@@ -599,14 +662,17 @@ private fun BlockField(
     onFocused: () -> Unit = {},
     bringIntoView: BringIntoViewRequester? = null,
     onEscape: () -> Boolean = { false },
+    onTabKey: (shift: Boolean) -> Boolean = { false },
     readOnly: Boolean = false,
     /** Reading Mood: selection is the reader's, reported separately. */
     reading: Boolean = false,
     /** This block's session-only temporary highlights. */
     tempHighlights: List<com.blife_os.bisto.core.TempHighlight> = emptyList(),
     onReadingSelection: (TextRange) -> Unit = {},
-    /** Line-height multiplier from Notes settings (1.5 = the historic spacing). */
+    /** Line-height multiplier, resolved per page (1.5 = the historic spacing). */
     lineSpacing: Float = 1.5f,
+    /** Heading-size scale, resolved per page; 1.0 is the historic size. */
+    headingScale: Float = 1.0f,
     /** Alignment for blocks that never chose their own (page default, spec §2.1I). */
     defaultAlign: BlockAlign = BlockAlign.START
 ) {
@@ -932,6 +998,7 @@ private fun BlockField(
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when {
                     event.key == Key.Escape -> onEscape()
+                    event.key == Key.Tab && !reading -> onTabKey(event.isShiftPressed)
                     event.key == Key.Backspace && value.text.isEmpty() -> {
                         onBackspaceInEmpty()
                         true
@@ -1269,6 +1336,9 @@ private fun BlockImage(
     alt: String,
     scale: Float,
     align: ImageAlign,
+    /** The crop window from block data, or null for the whole picture. */
+    crop: com.blife_os.bisto.core.CropRect? = null,
+    onCropChange: (com.blife_os.bisto.core.CropRect?) -> Unit = {},
     onWider: () -> Unit,
     onNarrower: () -> Unit,
     onAlign: (ImageAlign) -> Unit,
@@ -1281,6 +1351,7 @@ private fun BlockImage(
     selected: Boolean = false,
     readOnly: Boolean = false,
     longPressEnabled: Boolean = true,
+    longPressDurationMs: Long? = null,
     onSelectRequest: () -> Unit = {},
     onLongPressSelect: () -> Unit = onSelectRequest
 ) {
@@ -1298,6 +1369,7 @@ private fun BlockImage(
         checked = true
     }
     var editingAlt by remember { mutableStateOf(false) }
+    var cropping by remember { mutableStateOf(false) }
     val shown = picture
     // No persistent toolbar: a normal tap on the image does nothing,
     // long-press (or the TalkBack action / menu button when long-press
@@ -1318,7 +1390,10 @@ private fun BlockImage(
                     Modifier
                 }
             )
-            .objectLongPress(enabled = longPressEnabled && !readOnly) {
+            .objectLongPress(
+                enabled = longPressEnabled && !readOnly,
+                durationMs = longPressDurationMs
+            ) {
                 onLongPressSelect()
             }
             .then(
@@ -1346,14 +1421,38 @@ private fun BlockImage(
                     ImageAlign.END -> androidx.compose.ui.Alignment.CenterEnd
                 }
             ) {
-                androidx.compose.foundation.Image(
-                    bitmap = shown,
-                    contentDescription = alt.ifBlank { null },
-                    contentScale = ContentScale.FillWidth,
+                // The crop window is drawn, never applied to the file:
+                // the canvas copies exactly that rectangle of the
+                // bitmap into a box of the window's displayed shape.
+                val imageAspect = shown.width.toFloat() /
+                    shown.height.toFloat().coerceAtLeast(1f)
+                val window = com.blife_os.bisto.core.ImageCrop.pixelRect(
+                    crop, shown.width, shown.height
+                )
+                Box(
                     modifier = Modifier
                         .fillMaxWidth(scale)
                         .padding(vertical = 4.dp)
-                )
+                        .aspectRatio(
+                            com.blife_os.bisto.core.ImageCrop
+                                .displayAspect(crop, imageAspect)
+                        )
+                        .semantics {
+                            contentDescription = alt
+                        }
+                ) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        drawImage(
+                            image = shown,
+                            srcOffset = IntOffset(window.left, window.top),
+                            srcSize = IntSize(window.width, window.height),
+                            dstSize = IntSize(
+                                size.width.toInt().coerceAtLeast(1),
+                                size.height.toInt().coerceAtLeast(1)
+                            )
+                        )
+                    }
+                }
             }
             if (alt.isNotBlank()) {
                 Text(
@@ -1420,6 +1519,9 @@ private fun BlockImage(
                 TextButton(onClick = { editingAlt = true }) {
                     Text(stringResource(R.string.image_alt_edit))
                 }
+                TextButton(onClick = { cropping = true }) {
+                    Text(stringResource(R.string.image_crop))
+                }
                 TextButton(onClick = onUp) {
                     Text(stringResource(R.string.a11y_move_up))
                 }
@@ -1469,6 +1571,246 @@ private fun BlockImage(
             }
         )
     }
+    if (cropping && shown != null) {
+        ImageCropDialog(
+            bitmap = shown,
+            initial = crop,
+            onDismiss = { cropping = false },
+            onDone = { next ->
+                cropping = false
+                onCropChange(next)
+            }
+        )
+    }
+}
+
+/**
+ * The crop editor: the whole picture with a draggable window over it.
+ * Edge handles move one edge, dragging inside the window moves the
+ * window, and the preset chips (Full / Square / ratios) are the
+ * non-drag alternative. Nothing is written until Done; Cancel and
+ * dismiss leave the stored crop exactly as it was, and Clear crop
+ * removes it. The picture file itself is never modified.
+ */
+@Composable
+private fun ImageCropDialog(
+    bitmap: androidx.compose.ui.graphics.ImageBitmap,
+    initial: com.blife_os.bisto.core.CropRect?,
+    onDismiss: () -> Unit,
+    onDone: (com.blife_os.bisto.core.CropRect?) -> Unit
+) {
+    var draft by remember(initial) {
+        mutableStateOf(
+            initial?.let { com.blife_os.bisto.core.ImageCrop.sanitise(it) }
+                ?: com.blife_os.bisto.core.ImageCrop.FULL
+        )
+    }
+    val imageAspect = bitmap.width.toFloat() /
+        bitmap.height.toFloat().coerceAtLeast(1f)
+    val frameColor = MaterialTheme.colorScheme.primary
+    val handleLabel = stringResource(R.string.image_crop_handle)
+    // Gesture detectors below are keyed by edge/size, so they outlive
+    // the draft they were composed with: read it through
+    // rememberUpdatedState or every drag after the first would start
+    // from the opening crop (the column-resize bug class).
+    val latestDraft by rememberUpdatedState(draft)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.image_crop_title)) },
+        text = {
+            Column {
+                Text(
+                    text = stringResource(R.string.image_crop_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.size(10.dp))
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(imageAspect)
+                ) {
+                    val boxWidth = maxWidth
+                    val boxHeight = maxHeight
+                    var boxPx by remember { mutableStateOf(IntSize.Zero) }
+                    androidx.compose.foundation.Image(
+                        bitmap = bitmap,
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .onSizeChanged { boxPx = it }
+                    )
+                    // Dim everything outside the window; stroke the frame.
+                    Canvas(Modifier.fillMaxSize()) {
+                        val left = draft.left * size.width
+                        val top = draft.top * size.height
+                        val right = draft.right * size.width
+                        val bottom = draft.bottom * size.height
+                        val dim = Color.Black.copy(alpha = 0.45f)
+                        drawRect(dim, Offset(0f, 0f), Size(size.width, top))
+                        drawRect(
+                            dim, Offset(0f, bottom),
+                            Size(size.width, size.height - bottom)
+                        )
+                        drawRect(dim, Offset(0f, top), Size(left, bottom - top))
+                        drawRect(
+                            dim, Offset(right, top),
+                            Size(size.width - right, bottom - top)
+                        )
+                        drawRect(
+                            frameColor, Offset(left, top),
+                            Size(right - left, bottom - top),
+                            style = Stroke(width = 2.dp.toPx())
+                        )
+                    }
+                    // Drag inside the window to move it.
+                    Box(
+                        modifier = Modifier
+                            .offset(
+                                x = boxWidth * draft.left,
+                                y = boxHeight * draft.top
+                            )
+                            .width(boxWidth * draft.width)
+                            .height(boxHeight * draft.height)
+                            .pointerInput(boxPx) {
+                                detectDragGestures { change, drag ->
+                                    change.consume()
+                                    if (boxPx.width > 0 && boxPx.height > 0) {
+                                        draft = com.blife_os.bisto.core
+                                            .ImageCrop.move(
+                                                latestDraft,
+                                                drag.x / boxPx.width,
+                                                drag.y / boxPx.height
+                                            )
+                                    }
+                                }
+                            }
+                    )
+                    // One handle per edge, centred on the edge.
+                    val handleDp = 32.dp
+                    @Composable
+                    fun EdgeHandle(
+                        edge: com.blife_os.bisto.core.ImageCrop.Edge,
+                        centreX: Float,
+                        centreY: Float
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .offset(
+                                    x = boxWidth * centreX - handleDp / 2,
+                                    y = boxHeight * centreY - handleDp / 2
+                                )
+                                .size(handleDp)
+                                .semantics {
+                                    contentDescription = handleLabel
+                                }
+                                .pointerInput(edge, boxPx) {
+                                    detectDragGestures { change, drag ->
+                                        change.consume()
+                                        if (boxPx.width > 0 &&
+                                            boxPx.height > 0
+                                        ) {
+                                            val delta = when (edge) {
+                                                com.blife_os.bisto.core
+                                                    .ImageCrop.Edge.LEFT,
+                                                com.blife_os.bisto.core
+                                                    .ImageCrop.Edge.RIGHT ->
+                                                    drag.x / boxPx.width
+                                                com.blife_os.bisto.core
+                                                    .ImageCrop.Edge.TOP,
+                                                com.blife_os.bisto.core
+                                                    .ImageCrop.Edge.BOTTOM ->
+                                                    drag.y / boxPx.height
+                                            }
+                                            draft = com.blife_os.bisto.core
+                                                .ImageCrop.moveEdge(
+                                                    latestDraft, edge, delta
+                                                )
+                                        }
+                                    }
+                                },
+                            contentAlignment =
+                                androidx.compose.ui.Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clip(CircleShape)
+                                    .background(frameColor)
+                                    .border(
+                                        2.dp,
+                                        MaterialTheme.colorScheme.surface,
+                                        CircleShape
+                                    )
+                            )
+                        }
+                    }
+                    val midX = (draft.left + draft.right) / 2f
+                    val midY = (draft.top + draft.bottom) / 2f
+                    EdgeHandle(
+                        com.blife_os.bisto.core.ImageCrop.Edge.LEFT,
+                        draft.left, midY
+                    )
+                    EdgeHandle(
+                        com.blife_os.bisto.core.ImageCrop.Edge.RIGHT,
+                        draft.right, midY
+                    )
+                    EdgeHandle(
+                        com.blife_os.bisto.core.ImageCrop.Edge.TOP,
+                        midX, draft.top
+                    )
+                    EdgeHandle(
+                        com.blife_os.bisto.core.ImageCrop.Edge.BOTTOM,
+                        midX, draft.bottom
+                    )
+                }
+                Spacer(Modifier.size(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val presets: List<Pair<String, Float?>> = listOf(
+                        stringResource(R.string.image_crop_full) to null,
+                        stringResource(R.string.image_crop_square) to 1f,
+                        "4:3" to 4f / 3f,
+                        "16:9" to 16f / 9f,
+                        "3:4" to 3f / 4f,
+                        "9:16" to 9f / 16f
+                    )
+                    presets.forEach { (label, ratio) ->
+                        androidx.compose.material3.FilterChip(
+                            selected = ratio == null && draft.isFull,
+                            onClick = {
+                                draft = com.blife_os.bisto.core.ImageCrop
+                                    .preset(draft, ratio, imageAspect)
+                            },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onDone(if (draft.isFull) null else draft)
+            }) { Text(stringResource(R.string.table_done)) }
+        },
+        dismissButton = {
+            Row {
+                if (initial != null) {
+                    TextButton(onClick = { onDone(null) }) {
+                        Text(stringResource(R.string.image_crop_clear))
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        }
+    )
 }
 
 /**

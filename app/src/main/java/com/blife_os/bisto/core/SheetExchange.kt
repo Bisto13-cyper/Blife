@@ -167,14 +167,15 @@ object SheetExchange {
 
     /**
      * Asset paths name somewhere on disk at import time, so they are held to the app's
-     * image folder (or the logical `assets/` folder): no absolute paths, no `..`, no
+     * image/attachment folders (or the logical `assets/` folder): no absolute paths, no `..`, no
      * backslashes, no empty segments. The importer additionally remaps every asset to a
      * content-addressed name before writing, so a crafted path can never overwrite an
      * existing file.
      */
     fun isSafeAssetPath(path: String): Boolean =
         path.length in 1..512 &&
-            (path.startsWith("images/") || path.startsWith("assets/")) &&
+            (path.startsWith("images/") || path.startsWith("assets/") ||
+                path.startsWith("attachments/")) &&
             !path.contains('\\') && !path.contains(':') &&
             path.split('/').none { it.isEmpty() || it == "." || it == ".." }
 
@@ -208,6 +209,11 @@ object SheetExchange {
                     warnings += "Image cells export as their file path text; " +
                         "the images themselves are not in a CSV file."
                 }
+                if (typed.any { it.type == CellType.FILE && it.value.isNotBlank() }) {
+                    warnings += "File cells export as the file name only; " +
+                        "the attached files themselves are not in a CSV file. " +
+                        "Use BCSV to carry them."
+                }
                 if (typed.any {
                         (it.type == CellType.PERSON || it.type == CellType.RELATION) &&
                             it.value.isNotBlank()
@@ -234,7 +240,19 @@ object SheetExchange {
                 }
                 if (missingImages > 0) {
                     warnings += "$missingImages image cell(s) keep their path, but " +
-                        "the image file itself is missing and is not inside this BCSV."
+                        "the image file itself is missing (or over the " +
+                        "${MAX_ASSET_BYTES / (1024 * 1024)} MB per-file limit) " +
+                        "and is not inside this BCSV."
+                }
+                val missingFiles = typed.count {
+                    it.type == CellType.FILE && it.value.isNotBlank() &&
+                        it.value !in embedded
+                }
+                if (missingFiles > 0) {
+                    warnings += "$missingFiles file cell(s) keep their name, but " +
+                        "the attached file itself is missing (or over the " +
+                        "${MAX_ASSET_BYTES / (1024 * 1024)} MB per-file limit) " +
+                        "and is not inside this BCSV."
                 }
                 if (payload.coverUri.isNotBlank() && payload.coverUri !in embedded) {
                     warnings += "The cover is an external reference, not an embedded " +
@@ -952,6 +970,14 @@ object SheetExchange {
         if (missingImages > 0) {
             warnings += "$missingImages image cell(s) point at a file that is not " +
                 "inside this BCSV; the path is kept and the picture will be missing."
+        }
+        val missingFiles = typedRows.flatten().count {
+            it.type == CellType.FILE && it.value.isNotBlank() &&
+                it.value !in embeddedPaths
+        }
+        if (missingFiles > 0) {
+            warnings += "$missingFiles file cell(s) point at a file that is not " +
+                "inside this BCSV; the name is kept and the file will be missing."
         }
 
         val cover = sheet?.values?.get("cover") as? JsonValue.Obj

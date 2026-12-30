@@ -87,4 +87,54 @@ class StructuralUndoTest {
         assertEquals("x", Tables.tables(backOne!!.text).single().cell(0, 0))
         assertEquals("d", Tables.tables(backOne.text).single().cell(1, 1))
     }
+
+    @Test
+    fun data_only_style_change_is_one_undo_step() {
+        // A table colour / merge / image crop change records the same
+        // text with the block data from before; undo returns that
+        // data, redo returns the new data, text untouched throughout.
+        val stack = UndoStack()
+        val text = "| a | b |"
+        val before = UndoStack.Snapshot(
+            text, 0, 0, mapOf("t1" to "tableBg=#111111")
+        )
+        stack.record(before, now = 1_000, force = true)
+        val after = UndoStack.Snapshot(
+            text, 0, 0,
+            mapOf("t1" to "tableBg=#222222,tableMerge=0.0.1.2")
+        )
+        val back = stack.undo(after)
+        assertEquals(text, back!!.text)
+        assertEquals(mapOf("t1" to "tableBg=#111111"), back.blockData)
+        val forward = stack.redo(back)
+        assertEquals(text, forward!!.text)
+        assertEquals(after.blockData, forward.blockData)
+    }
+
+    @Test
+    fun style_and_text_steps_undo_in_the_order_they_happened() {
+        val stack = UndoStack()
+        val plain = UndoStack.Snapshot("hello", 5, 5, mapOf("i1" to "scale=1"))
+        stack.record(plain, now = 1_000, force = true)
+        // Crop the image (data only), then type.
+        val cropped = plain.copy(blockData = mapOf("i1" to "scale=1,crop=100-0-900-1000"))
+        stack.record(cropped, now = 2_000, force = true)
+        val typed = cropped.copy(text = "hello!", start = 6, end = 6)
+        val untyped = stack.undo(typed)!!
+        assertEquals("hello", untyped.text)
+        assertEquals(cropped.blockData, untyped.blockData)
+        val uncropped = stack.undo(untyped)!!
+        assertEquals("hello", uncropped.text)
+        assertEquals(mapOf("i1" to "scale=1"), uncropped.blockData)
+    }
+
+    @Test
+    fun snapshot_without_block_data_means_unrecorded_not_cleared() {
+        val stack = UndoStack()
+        stack.record(value("hello", 5), now = 1_000, force = true)
+        val back = stack.undo(
+            UndoStack.Snapshot("hello!", 6, 6, mapOf("t1" to "tableBg=#111111"))
+        )!!
+        assertTrue(back.blockData.isEmpty())
+    }
 }

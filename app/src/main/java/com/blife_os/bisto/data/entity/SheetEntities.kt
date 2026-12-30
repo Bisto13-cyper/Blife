@@ -7,6 +7,18 @@ import androidx.room.PrimaryKey
 import com.blife_os.bisto.core.SheetType
 
 /**
+ * Nine columns here (sheets.specialRowsJson/rulesJson, sheet_rows.createdAt/
+ * updatedAt, sheet_models.updatedAt/rulesJson, sheet_views.kind/configJson/
+ * position) deliberately declare NO @ColumnInfo defaultValue, even though
+ * the 30->31 / 31->32 migrations added them WITH a DEFAULT. A database
+ * fresh-created at schema v31-v37 was built from entities without those
+ * defaults, so its tables have no DEFAULT clause; Room only checks a
+ * column default when the entity declares one, so declaring one now would
+ * make every such database fail TableInfo validation on open (crash-loop),
+ * while declaring none accepts both shapes. The migration DEFAULTs stay
+ * (they backfill existing rows); Kotlin defaults supply values on insert.
+ * tools/schema_audit.py encodes this one-way rule - do not "fix" the drift.
+ *
  * A sheet is a small table the writer owns: a title, an optional cover picture, and a type that
  * decides what the app works out on its own.
  */

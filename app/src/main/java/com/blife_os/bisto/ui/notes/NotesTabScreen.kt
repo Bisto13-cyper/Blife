@@ -140,8 +140,16 @@ fun NotesTabScreen(
         (if (filterTag.isNotBlank()) 1 else 0) +
         (if (sort != NoteSort.HAND) 1 else 0) +
         (if (!scopeAll) 1 else 0)
+    // Mentions search as live @Title text, never the raw token.
+    var mentionLabels by remember {
+        mutableStateOf<Map<String, String?>>(emptyMap())
+    }
+    LaunchedEffect(notes) {
+        mentionLabels = viewModel.mentionLabelsFor(notes.map { it.bodyMarkdown })
+    }
     val filteredNotes = remember(
-        notes, query, pinnedOnly, filterTag, sort, scopeAll, currentGroupId, refs
+        notes, query, pinnedOnly, filterTag, sort, scopeAll, currentGroupId,
+        refs, mentionLabels
     ) {
         if (!filtering) emptyList()
         else {
@@ -153,13 +161,44 @@ fun NotesTabScreen(
                         com.blife_os.bisto.core.Tags.has(note.tags, filterTag)) &&
                     (query.isBlank() ||
                         note.title.contains(query, ignoreCase = true) ||
-                        note.bodyMarkdown.contains(query, ignoreCase = true))
+                        com.blife_os.bisto.core.Mentions.plainText(
+                            note.bodyMarkdown
+                        ) { mentionLabels[it.toString()] }
+                            .contains(query, ignoreCase = true))
             }.sortedWith(noteComparator)
         }
     }
 
     var selecting by remember { mutableStateOf(false) }
     val chosen = remember { mutableStateListOf<Long>() }
+
+    // Back steps up one level inside the tab before the home handler sees
+    // it: clear selection, close search, leave the group for its parent.
+    // Registered after HomeScreen's handler, so the dispatcher runs this
+    // first while enabled; disabled at the shelf, Back falls through to
+    // the main-tab / exit-confirmation chain.
+    val tabBack = com.blife_os.bisto.core.tabBackAction(
+        selecting = selecting,
+        searchOpen = searchOpen,
+        inGroup = currentGroupId != 0L
+    )
+    androidx.activity.compose.BackHandler(
+        enabled = tabBack != com.blife_os.bisto.core.TabBackAction.NONE
+    ) {
+        when (tabBack) {
+            com.blife_os.bisto.core.TabBackAction.CLEAR_SELECTION -> {
+                selecting = false
+                chosen.clear()
+            }
+            com.blife_os.bisto.core.TabBackAction.CLOSE_SEARCH -> {
+                searchOpen = false
+                query = ""
+            }
+            com.blife_os.bisto.core.TabBackAction.LEAVE_GROUP ->
+                currentGroupId = path.getOrNull(path.size - 2)?.id ?: 0L
+            com.blife_os.bisto.core.TabBackAction.NONE -> Unit
+        }
+    }
     var tagging by remember { mutableStateOf(false) }
     var confirmingDelete by remember { mutableStateOf(false) }
     var deleteHistoryCount by remember { mutableStateOf(0) }
@@ -209,6 +248,8 @@ fun NotesTabScreen(
     val sectionConfirmDelete by
         viewModel.confirmDelete.collectAsStateWithLifecycle()
     val sectionPageTemplate by viewModel.pageTemplate.collectAsStateWithLifecycle()
+    val sectionDefaultIcon by viewModel.defaultIcon.collectAsStateWithLifecycle()
+    val sectionDefaultCover by viewModel.defaultCover.collectAsStateWithLifecycle()
     val sectionThemes by viewModel.notesThemes.collectAsStateWithLifecycle()
     val sectionThemeCategories by
         viewModel.themeCategories.collectAsStateWithLifecycle()
@@ -586,10 +627,16 @@ fun NotesTabScreen(
                             .dropWhile { it.id != group.id }
                             .drop(1)
                             .map { it.name }
+                        val pages = viewModel.pagesTexts(note.id)
                         DocumentExport.GroupDocument(
                             folderPath = notePath,
                             title = note.title.ifBlank { "Untitled" },
-                            pages = viewModel.pagesTexts(note.id)
+                            pages = pages,
+                            mentionLabels = viewModel.mentionLabelsFor(pages),
+                            tableColors = viewModel
+                                .tableColorsForDocument(note.id),
+                            tableMerges = viewModel
+                                .tableMergesForDocument(note.id)
                         )
                     }
             },
@@ -669,6 +716,10 @@ if (sectionSettingsOpen) {
                 onConfirmDelete = { viewModel.setConfirmDelete(it) },
                 pageTemplate = sectionPageTemplate,
                 onPageTemplate = { viewModel.setPageTemplate(it) },
+                defaultIcon = sectionDefaultIcon,
+                onDefaultIcon = { viewModel.setDefaultIcon(it) },
+                defaultCover = sectionDefaultCover,
+                onDefaultCover = { viewModel.setDefaultCover(it) },
                 themes = sectionThemes,
                 themeCategories = sectionThemeCategories,
                 onThemes = { viewModel.setNotesThemes(it) },

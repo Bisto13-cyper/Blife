@@ -1,4 +1,4 @@
-# Blife 0.54.0 — phone test checklist
+# Blife 0.55.1 — phone test checklist
 
 For the owner, in order. The Notes/Ideas editor specification (Steps
 1–7, 0.49.0), Round 15 (0.50.0) and the Notes Settings specification
@@ -524,3 +524,194 @@ Tables is the same section as app Settings → Smart Colors.
 - [ ] Arabic UI: Reading pill, Back to editing, Highlight actions
       and the Reading Mood / Smart Colors & Tables settings all
       read correctly in Arabic and RTL; English likewise.
+
+## 13. Completion sweep chunk B — merge, crop, cell highlights, style undo, long-press time (0.54.0)
+
+- [ ] Cell merge: long-press a table, tap a cell, Merge → / Merge ↓
+      grow one region; covered cells hide but their words return on
+      Unmerge. Merge is refused (button disabled) at the table edge
+      and where it would steal half of another merged region.
+      Editing the merged cell, keyboard Next skipping covered cells,
+      add/remove row/column keeping the merge on its cells, and
+      undo/redo of merge and unmerge all behave. An old table with
+      no merges looks and edits exactly as before.
+- [ ] Image crop: long-press an image, Crop — drag each edge, drag
+      inside the frame to move it, presets Full/Square/4:3/16:9/
+      3:4/9:16, Cancel changes nothing, Done shows only the window,
+      Clear crop brings the whole picture back. Resize/align after
+      cropping keep the crop. Undo/redo of a crop works. The
+      original file is untouched (export still references it whole;
+      the export warning names crop as app-only).
+- [ ] Reading cell highlights: in Reading Mood tap table cells to
+      highlight/unhighlight them (merged region marks as one cell);
+      scrolling the table does not toggle cells; leaving Reading
+      Mood clears every cell highlight and the document is
+      unchanged. With temporary highlighting off in settings, cell
+      taps do nothing.
+- [ ] Style undo: table colour/preset, column width drag, merge,
+      image resize/align/crop and block alignment each undo and
+      redo as their own step, in order with typing; undoing a
+      table/image delete still restores its colours/merges/crop.
+- [ ] Long-press time: Interactions settings — System (default)
+      feels like before; 250 ms opens table/image tools faster,
+      900 ms needs a longer hold; with long-press off the menu
+      button and TalkBack action still open the same tools; Cancel
+      in the settings session restores the previous duration.
+- [ ] Export/import/backup: a merged, coloured table exported to
+      Markdown and imported back keeps colours and merges; other
+      tools see the plain pipe table. Whole-app backup/restore
+      keeps merges, crops and the long-press duration. Temporary
+      cell highlights are in no backup, by design.
+- [ ] Arabic UI: Merge/Unmerge, Crop editor and Long-press time
+      settings read correctly in Arabic and RTL; English likewise.
+
+## 14. Completion sweep chunk C — schema defaults, nested toggles, Back, cancellable All-pages (0.54.0)
+
+- [ ] Upgrade/migration: install over the previous build with real
+      data (backup first). Notes/Ideas/Sheets open unchanged; sheet
+      special rows, rules, saved views and row timestamps keep their
+      values. This build declares the column defaults the migrations
+      already wrote, so Room validation and the data agree.
+- [ ] Nested toggle creation: caret in a toggle body, tap the toggle
+      tool (or /toggle) — a nested toggle opens one level deeper,
+      caret in its body. On a header the tool still folds/unfolds.
+      Closing the parent hides the child; reopening restores the
+      child's own open/closed state.
+- [ ] Indent/outdent: ⇥/⇤ toolbar buttons and /indent /outdent move
+      the toggle at the caret with everything inside it; Tab /
+      Shift-Tab do the same on a hardware keyboard. Outdent at the
+      top level does nothing. Arabic aliases work.
+- [ ] Mid-body exit: empty body line between two body lines, Return
+      — caret lands after the toggle and the following lines stay
+      inside it (no stray quote lines). Same inside a nested toggle
+      (lands in the parent body), and Backspace stepping a body line
+      out takes the rest of that body with it; undo restores.
+- [ ] Export/PDF depth: a nested toggle exports as a deeper heading
+      with indented body (no [!toggle] text anywhere) and prints
+      indented in PDF.
+- [ ] Back one level at a time: in Notes/Ideas/Sheets, with
+      selection active Back clears only the selection; with search
+      open Back closes only search; inside a subgroup Back goes to
+      the parent group, then the shelf, then the main tab, then the
+      Stay/Exit question. One Back never closes the app.
+- [ ] Cancellable All-pages: page settings → change a colour with
+      scope "All pages in this document", then Cancel — every page
+      is back as it was. Repeat with a theme applied to all pages,
+      and with Back → Discard. Done keeps the change. A change to
+      other pages only still counts as unsaved (Back asks).
+
+
+## 15. Completion sweep chunk D — per-page spacing/heading/accent, default icon/cover, eyedropper, Sheets history + file cells (0.55.0)
+
+(§13 and §14 above cover chunks B and C; this section is chunk D only.)
+
+- [ ] Backup first, then install over the previous build. First open
+      migrates the database **v37 → v38** (per-page line spacing,
+      heading size, accent colour — all additive, existing pages keep
+      inheriting). Notes/Ideas/Sheets open unchanged.
+- [ ] Per-page line spacing: page settings → Appearance → Line
+      spacing, scope "This page only" — only this page re-spaces;
+      swipe to the next page, it keeps the section spacing. "All
+      pages" re-spaces the document and Cancel undoes it; "New
+      pages" changes the section default only. Reset returns the
+      page to inheriting.
+- [ ] Heading size: same three scopes with Compact/Default/Large/
+      Extra large — H1/H2/H3 scale on the chosen pages only, body
+      text unchanged. Section settings carry the default.
+- [ ] Accent colour: shared colour picker, three scopes — links,
+      mention chips and ==highlights== take the accent on the chosen
+      pages; clearing returns to the app theme colour. Section
+      settings carry the default.
+- [ ] Default alignment regression: section default and per-page
+      alignment still work as before (unchanged in this chunk).
+- [ ] Default icon/cover: Notes settings and Ideas settings each
+      have their own "Default icon and cover" under Look. Set both,
+      create a new note/idea — it starts with them; existing
+      documents are untouched; Cancel in settings restores the old
+      defaults. Clearing the cover leaves documents already created
+      from it unchanged.
+- [ ] Eyedropper: open any colour picker (page background, accent,
+      toolbar, custom ink) and tap the eyedropper — it lists every
+      colour already in the document (ink, table colours,
+      page/margin/toolbar, themes, palettes, saved, recent) with a
+      count, scrollable. The note says arbitrary screen pixels would
+      need screen-capture (MediaProjection) permission, which Blife
+      does not request.
+- [ ] Sheets version history: sheet overflow → Version history.
+      Save a version with a label, change cells/columns, Compare
+      shows rows added/removed/changed, Restore brings the sheet
+      back and the pre-restore state is itself saved as a version.
+      Pin a version; leaving the sheet saves a version on its own
+      (unchanged sheets save nothing new). Settings → Version
+      history usage/cleanup includes sheet versions.
+- [ ] Sheet file cells: make a column type File, tap a cell, Attach
+      a file (any type) — the cell shows the file name; Open and
+      Share work; Replace swaps it; Clear empties the cell. Delete
+      the row/sheet and the stored copy goes only if nothing else
+      uses it.
+- [ ] Export honesty: CSV export warns file cells carry the name
+      only; BCSV embeds the file and importing it elsewhere restores
+      the attachment. A file over 16 MB is warned as not embedded.
+- [ ] Backup/restore round-trip: whole-app backup, restore it —
+      per-page spacing/heading/accent, default icon/cover, sheet
+      versions and attached files all come back. An older backup
+      restores with the new page fields inheriting.
+- [ ] Arabic UI: the new settings rows, eyedropper note, sheet
+      history and file-cell labels read correctly in Arabic and RTL;
+      English likewise.
+
+## 16. Audit fixes — upgrade safety, file deletion, backup limits (0.55.1)
+
+- [ ] Backup first, then install over the previous build. The app opens
+      normally with existing notes/ideas/sheets unchanged (schema stays
+      v38; this build removes a crash-loop risk for databases first
+      created on older builds, it does not migrate anything).
+- [ ] History keeps its files: in a note with an image, save a version
+      (or leave the note so one is saved), delete the image block, then
+      restore the version — the image shows, not a broken placeholder.
+      Same with an attachment, and with a sheet: save a sheet version
+      with a file/image cell, delete the row, restore — file opens.
+- [ ] Undo keeps its files: delete a sheet row with a file cell, undo —
+      the file still opens. Delete an image block in a note, undo — the
+      image is back.
+- [ ] Default cover survives: set a default cover in Notes settings,
+      create a note (it starts with the cover), delete that note, create
+      another — the cover still shows. Same in Ideas.
+- [ ] BCSV replace keeps history files: replace a sheet from a BCSV
+      import, then restore a pre-replace sheet version — its image/file
+      cells still open.
+- [ ] Oversize attach refused: attach a file over 32 MB to a note and
+      to a sheet file cell — both refuse with a message naming the
+      32 MB backup limit, nothing is attached, no crash.
+- [ ] Backup export failure is a message, not a crash: (only if an
+      oversize file is already stored from before) Insights → Export
+      JSON shows "Export failed: …" naming the file; the app stays open.
+      A normal backup still exports and restores.
+- [ ] Restore cleans stale files: restore a backup, then export a new
+      backup — files belonging only to the pre-restore state are not
+      carried into it; the restore result mentions how many unreferenced
+      files were removed (if any). Everything the backup contains,
+      including history versions and default covers, still works after.
+- [ ] Arabic UI: the too-large and export-failed messages read
+      correctly in Arabic and RTL; English likewise.
+
+## 17. Backup audit — missing-file honesty (0.55.2)
+
+- [ ] Backup first, then install over the previous build (schema stays
+      v38; nothing migrates).
+- [ ] Normal restore stays quiet about files: restore a whole-app
+      backup that includes sheet file cells, covers and a default
+      cover — everything opens, and the restore result does NOT claim
+      referenced files are missing.
+- [ ] Missing files are named at restore: restore an older backup
+      whose notes/sheets point at a file that is no longer on the
+      phone (or a backup made before that file was attached) — the
+      restore result warns how many referenced files are not on this
+      device and names one; the rest of the restore still applies.
+- [ ] Sweep round-trip recheck: per-page line spacing / heading size /
+      accent, section heading/accent defaults, default icon/cover
+      (Notes and Ideas separately), long-press duration, a roadmap
+      @-mention, a saved-theme @-mention, sheet versions and sheet
+      file cells all survive backup → restore. Restoring a pre-0.55
+      backup leaves new page fields inheriting and roadmaps
+      mentionable (fresh identity), with no crash.

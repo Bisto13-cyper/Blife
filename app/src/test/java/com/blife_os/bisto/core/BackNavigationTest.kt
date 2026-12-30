@@ -35,4 +35,45 @@ class BackNavigationTest {
             homeBackAction(sideOpen = false, tabIndex = 0, mainTabIndex = 2)
         )
     }
+
+    // ---- inside a document tab: selection, search, group, then home ----
+
+    @Test
+    fun `selection clears before search or group move`() {
+        assertEquals(
+            TabBackAction.CLEAR_SELECTION,
+            tabBackAction(selecting = true, searchOpen = true, inGroup = true)
+        )
+        assertEquals(
+            TabBackAction.CLEAR_SELECTION,
+            tabBackAction(selecting = true, searchOpen = false, inGroup = false)
+        )
+    }
+
+    @Test
+    fun `search closes before leaving the group`() {
+        assertEquals(
+            TabBackAction.CLOSE_SEARCH,
+            tabBackAction(selecting = false, searchOpen = true, inGroup = true)
+        )
+    }
+
+    @Test
+    fun `group steps up one level at a time`() {
+        assertEquals(
+            TabBackAction.LEAVE_GROUP,
+            tabBackAction(selecting = false, searchOpen = false, inGroup = true)
+        )
+    }
+
+    @Test
+    fun `at the shelf the tab handler stands aside for home`() {
+        assertEquals(
+            TabBackAction.NONE,
+            tabBackAction(selecting = false, searchOpen = false, inGroup = false)
+        )
+        // And home then does its own one-level chain.
+        assertEquals(HomeBackAction.GO_TO_MAIN_TAB, homeBackAction(false, 3))
+        assertEquals(HomeBackAction.CONFIRM_EXIT, homeBackAction(false, 0))
+    }
 }

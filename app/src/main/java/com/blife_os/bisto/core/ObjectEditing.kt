@@ -75,9 +75,20 @@ data class ObjectSelectionState(val selected: ObjectSelection? = null) {
 
 /**
  * Interactions settings (Phase 4), one encoded value per section like
- * [EditorAssistSettings]. There is deliberately no long-press duration:
- * Compose exposes the system long-press timeout, not a reliable
- * per-gesture override, so the setting is not offered rather than faked.
+ * [EditorAssistSettings].
+ *
+ * The long-press duration is the writer's choice: [SYSTEM_DURATION]
+ * (the default) follows the system long-press timeout exactly as
+ * before, and a custom value is honoured by the object long-press
+ * detector's own press timer — it already observes the press itself
+ * and only fires after a stationary hold, so timing that hold
+ * ourselves is reliable, not a fake. The one honest limit: text
+ * selection inside a table cell still starts on the system timeout,
+ * so a custom duration longer than the system's can let cell
+ * selection begin before the object toolbar opens (the toolbar then
+ * takes over the gesture). The accessible alternative (TalkBack
+ * custom action, menu button when long-press is off) is unaffected
+ * by the duration.
  */
 data class InteractionSettings(
     /** Long-press a table/image to select it and show its toolbar. */
@@ -85,18 +96,39 @@ data class InteractionSettings(
     /** Scrolling the page dismisses the contextual toolbar. */
     val dismissOnScroll: Boolean = true,
     /** Starting to edit text (a cell or other words) dismisses it. */
-    val dismissOnEdit: Boolean = true
+    val dismissOnEdit: Boolean = true,
+    /**
+     * How long the press must hold, in milliseconds, or
+     * [SYSTEM_DURATION] for the system timeout.
+     */
+    val longPressDurationMs: Int = SYSTEM_DURATION
 ) {
     fun restored(): InteractionSettings = InteractionSettings()
+
+    /** The custom hold time, or null to use the system timeout. */
+    val customLongPressMs: Long?
+        get() = longPressDurationMs.takeIf { it != SYSTEM_DURATION }?.toLong()
 
     fun encode(): String = listOf(
         if (longPressEnabled) "1" else "0",
         if (dismissOnScroll) "1" else "0",
-        if (dismissOnEdit) "1" else "0"
+        if (dismissOnEdit) "1" else "0",
+        longPressDurationMs.toString()
     ).joinToString("|")
 
     companion object {
-        /** Anything unrecognised reads as the default for that field. */
+        /** Follow the system long-press timeout. */
+        const val SYSTEM_DURATION = 0
+
+        /** The durations Settings offers, system first. */
+        val DURATION_CHOICES = listOf(SYSTEM_DURATION, 250, 400, 600, 900)
+
+        const val MIN_DURATION_MS = 150
+        const val MAX_DURATION_MS = 2000
+
+        /** Anything unrecognised reads as the default for that field.
+         *  A stored value from before the duration existed (three
+         *  fields) reads as the system duration. */
         fun decode(raw: String?): InteractionSettings {
             val parts = raw?.split("|").orEmpty()
             fun flag(index: Int, default: Boolean): Boolean =
@@ -106,10 +138,14 @@ data class InteractionSettings(
                     else -> default
                 }
             val defaults = InteractionSettings()
+            val duration = parts.getOrNull(3)?.toIntOrNull()
+                ?.takeIf { it == SYSTEM_DURATION || it in MIN_DURATION_MS..MAX_DURATION_MS }
+                ?: defaults.longPressDurationMs
             return InteractionSettings(
                 longPressEnabled = flag(0, defaults.longPressEnabled),
                 dismissOnScroll = flag(1, defaults.dismissOnScroll),
-                dismissOnEdit = flag(2, defaults.dismissOnEdit)
+                dismissOnEdit = flag(2, defaults.dismissOnEdit),
+                longPressDurationMs = duration
             )
         }
     }
@@ -120,9 +156,11 @@ enum class ObjectAction {
     // Table
     ADD_ROW, ADD_COLUMN, REMOVE_ROW, REMOVE_COLUMN,
     ALIGN_COLUMN, TABLE_COLORS,
+    MERGE_RIGHT, MERGE_DOWN, UNMERGE,
     // Image
     REPLACE_IMAGE, RESIZE_NARROWER, RESIZE_WIDER,
     ALIGN_START, ALIGN_CENTER, ALIGN_END, EDIT_DESCRIPTION,
+    CROP_IMAGE,
     // Both
     MOVE_UP, MOVE_DOWN, DELETE
 }
@@ -130,27 +168,31 @@ enum class ObjectAction {
 object ObjectActions {
     /**
      * The table toolbar: row/column structure, column alignment and
-     * colours (the floated list), move and delete. Cell merge is not
-     * supported by the stored pipe-table model, so it is not offered.
+     * colours (the floated list), cell merge/unmerge for the focused
+     * cell (spans live in the block data, see TableMerge), move and
+     * delete.
      */
     val table: List<ObjectAction> = listOf(
         ObjectAction.ADD_ROW, ObjectAction.ADD_COLUMN,
         ObjectAction.REMOVE_ROW, ObjectAction.REMOVE_COLUMN,
         ObjectAction.ALIGN_COLUMN, ObjectAction.TABLE_COLORS,
+        ObjectAction.MERGE_RIGHT, ObjectAction.MERGE_DOWN,
+        ObjectAction.UNMERGE,
         ObjectAction.MOVE_UP, ObjectAction.MOVE_DOWN,
         ObjectAction.DELETE
     )
 
     /**
      * The image toolbar: replace (choose again), resize, alignment,
-     * description (its properties), move and delete. Crop is not
-     * supported, so it is not offered.
+     * description (its properties), crop (a window stored in the
+     * block data, see ImageCrop), move and delete.
      */
     val image: List<ObjectAction> = listOf(
         ObjectAction.REPLACE_IMAGE,
         ObjectAction.RESIZE_NARROWER, ObjectAction.RESIZE_WIDER,
         ObjectAction.ALIGN_START, ObjectAction.ALIGN_CENTER,
         ObjectAction.ALIGN_END, ObjectAction.EDIT_DESCRIPTION,
+        ObjectAction.CROP_IMAGE,
         ObjectAction.MOVE_UP, ObjectAction.MOVE_DOWN,
         ObjectAction.DELETE
     )

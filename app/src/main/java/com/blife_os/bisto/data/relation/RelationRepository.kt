@@ -107,7 +107,16 @@ class RelationRepository(private val db: BlifeDatabase) : RelatedItemsSource {
                 ref, model.name.ifBlank { UNTITLED }, "Sheet model"
             )
         }
-        EntityKind.TASK, EntityKind.ROADMAP -> flowOf(unresolved(ref))
+        EntityKind.ROADMAP -> db.roadmapDao().observeByStableId(ref.stableId)
+            .map { roadmap ->
+                if (roadmap == null) unresolved(ref) else RelatedItem(
+                    ref, roadmap.name.ifBlank { UNTITLED }, "Roadmap",
+                    roadmap.coverUri.orEmpty()
+                )
+            }
+        // Themes live in preferences, not relations: a theme ref here
+        // (never offered by the picker) resolves honestly unresolved.
+        EntityKind.TASK, EntityKind.THEME -> flowOf(unresolved(ref))
     }
 
     private fun unresolved(ref: EntityRef): RelatedItem = RelatedItem(
@@ -146,7 +155,13 @@ class RelationRepository(private val db: BlifeDatabase) : RelatedItemsSource {
         EntityKind.SHEET_MODEL -> db.sheetModelDao().byStableId(ref.stableId)?.let {
             RelatedItem(ref, it.name.ifBlank { UNTITLED }, "Sheet model")
         }
-        EntityKind.TASK, EntityKind.ROADMAP -> null
+        EntityKind.ROADMAP -> db.roadmapDao().byStableId(ref.stableId)?.let {
+            RelatedItem(
+                ref, it.name.ifBlank { UNTITLED }, "Roadmap",
+                it.coverUri.orEmpty()
+            )
+        }
+        EntityKind.TASK, EntityKind.THEME -> null
     } ?: unresolved(ref)
 
     override suspend fun candidates(

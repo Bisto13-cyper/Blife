@@ -15,6 +15,14 @@ package com.blife_os.bisto.core
  */
 data class NotesTheme(
     val name: String,
+    /**
+     * Stable identity for @-mentions, stored with the theme in
+     * preferences (themes have no table). Blank on a theme that has not
+     * been saved yet or came from an old file; [NotesThemes.ensureIds]
+     * mints one when the saved list is written, and renaming a theme
+     * never changes it, so a mention survives the rename.
+     */
+    val stableId: String = "",
     /** User category organising the global saved themes; organisational only. */
     val category: String = NotesThemes.UNCATEGORIZED,
     val look: PageLook = PageLook(),
@@ -151,11 +159,46 @@ object NotesThemes {
         return "$clean $index"
     }
 
-    /** Replaces a theme with the same name, or adds it at the end. */
+    /**
+     * Every theme carrying a distinct, well-formed [NotesTheme.stableId]:
+     * blank, malformed or duplicated ids are minted fresh (the first
+     * holder of a valid id keeps it, so existing mentions keep pointing
+     * at the theme they meant). Applied whenever the saved list is read
+     * or written, which is also the migration for pre-identity themes.
+     */
+    fun ensureIds(
+        saved: List<NotesTheme>,
+        mint: () -> String = { StableIds.newId() }
+    ): List<NotesTheme> {
+        val kept = mutableSetOf<String>()
+        return saved.map { theme ->
+            val id = theme.stableId.trim()
+            if (StableIds.isValid(id) && kept.add(id)) {
+                if (id == theme.stableId) theme else theme.copy(stableId = id)
+            } else {
+                var fresh = mint()
+                while (!kept.add(fresh)) fresh = mint()
+                theme.copy(stableId = fresh)
+            }
+        }
+    }
+
+    /**
+     * Replaces a theme with the same name, or adds it at the end.
+     * Replacing keeps the replaced theme's identity when the incoming
+     * one has none (save-current over an existing name), so mentions of
+     * that theme keep resolving; an incoming id held by a *different*
+     * theme is minted fresh by [ensureIds] at write time.
+     */
     fun withSaved(saved: List<NotesTheme>, theme: NotesTheme): List<NotesTheme> {
         val index = saved.indexOfFirst { it.name.equals(theme.name, ignoreCase = true) }
         return if (index >= 0) {
-            saved.toMutableList().also { it[index] = theme }
+            val landed = if (theme.stableId.isBlank()) {
+                theme.copy(stableId = saved[index].stableId)
+            } else {
+                theme
+            }
+            saved.toMutableList().also { it[index] = landed }
         } else {
             saved + theme
         }
@@ -178,13 +221,18 @@ object NotesThemes {
     fun duplicated(saved: List<NotesTheme>, name: String): List<NotesTheme> {
         val theme = saved.firstOrNull { it.name.equals(name, ignoreCase = true) }
             ?: return saved
-        return saved + theme.copy(name = freeName(theme.name, saved))
+        // A duplicate is a new theme: fresh identity, never the original's.
+        return saved + theme.copy(
+            name = freeName(theme.name, saved),
+            stableId = StableIds.newId()
+        )
     }
 
     // ---------- the file ----------
 
     private fun themeObj(theme: NotesTheme): JsonValue = MiniJson.obj(
         "name" to MiniJson.str(theme.name),
+        "stableId" to MiniJson.str(theme.stableId),
         "category" to MiniJson.str(cleanCategory(theme.category)),
         "paper" to MiniJson.str(theme.look.paper),
         "background" to MiniJson.str(theme.look.background),
@@ -194,6 +242,8 @@ object NotesThemes {
         "marginColor" to MiniJson.str(theme.look.marginColor),
         "backgroundImage" to MiniJson.str(theme.look.backgroundImage),
         "alignment" to MiniJson.str(theme.look.alignment),
+        "headingScale" to MiniJson.num(theme.look.headingScale),
+        "accentColor" to MiniJson.str(theme.look.accentColor),
         "externalColor" to MiniJson.str(theme.externalColor),
         "topToolbarColor" to MiniJson.str(theme.topToolbarColor),
         "toolbarColor" to MiniJson.str(theme.toolbarColor),
@@ -301,6 +351,9 @@ object NotesThemes {
         }
         return NotesTheme(
             name = name,
+            // Old files carry no identity; ensureIds mints one on save.
+            stableId = str("stableId")?.trim()
+                ?.takeIf { StableIds.isValid(it) }.orEmpty(),
             category = cleanCategory(str("category")),
             look = PageLook(
                 paper = PaperStyle.fromKey(str("paper").orEmpty()).key,
@@ -314,7 +367,14 @@ object NotesThemes {
                 backgroundImage = image,
                 alignment = str("alignment")
                     ?.takeIf { a -> BlockAlign.entries.any { it.name == a } }
-                    ?: BlockAlign.START.name
+                    ?: BlockAlign.START.name,
+                // Absent in themes written before heading/accent settings.
+                headingScale = NotesSettings.clampHeadingScale(
+                    (num("headingScale")
+                        ?: NotesSettings.DEFAULT_HEADING_SCALE.toDouble())
+                        .toFloat()
+                ),
+                accentColor = BlifeColor.normalize(str("accentColor"))
             ),
             externalColor = BlifeColor.normalize(str("externalColor")),
             topToolbarColor = BlifeColor.normalize(str("topToolbarColor")),

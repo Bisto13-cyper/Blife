@@ -7,12 +7,24 @@ package com.blife_os.bisto.core
  * [coalesceMs] fold into one step: undoing a burst of typing should not walk back one letter at a
  * time. Structural edits (a new line, a colour, a list marker) pass force = true and always get
  * their own step.
+ *
+ * A snapshot also carries the page's block data (table colours/widths/merges, image
+ * size/alignment/crop, block alignment) keyed by stable block id, so a data-only style
+ * change is a history step exactly like a text change and undoing restores the look as
+ * well as the words, in the order they happened. An empty [Snapshot.blockData] means
+ * "not recorded" (a caller that only knows the text): undoing into it leaves block
+ * data untouched rather than clearing it.
  */
 class UndoStack(
     private val limit: Int = 200,
     private val coalesceMs: Long = 450L
 ) {
-    data class Snapshot(val text: String, val start: Int, val end: Int)
+    data class Snapshot(
+        val text: String,
+        val start: Int,
+        val end: Int,
+        val blockData: Map<String, String> = emptyMap()
+    )
 
     private val past = ArrayDeque<Snapshot>()
     private val future = ArrayDeque<Snapshot>()
@@ -20,6 +32,16 @@ class UndoStack(
 
     val canUndo: Boolean get() = past.isNotEmpty()
     val canRedo: Boolean get() = future.isNotEmpty()
+
+    /**
+     * Every text (and block-data value) an undo/redo step could bring back.
+     * File deletion checks candidates against these: undoing must never
+     * restore a reference to a file that was deleted underneath it.
+     */
+    fun snapshotTexts(): List<String> =
+        (past + future).flatMap { snapshot ->
+            listOf(snapshot.text) + snapshot.blockData.values
+        }
 
     val undoDepth: Int get() = past.size
     val redoDepth: Int get() = future.size

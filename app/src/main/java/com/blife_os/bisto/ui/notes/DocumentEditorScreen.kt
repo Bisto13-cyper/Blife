@@ -206,6 +206,8 @@ fun DocumentEditorScreen(
     val pageStyle by viewModel.pageStyle.collectAsStateWithLifecycle()
     val bar by viewModel.bar.collectAsStateWithLifecycle()
     val pages by viewModel.pages.collectAsStateWithLifecycle()
+    val documentScopeChanged by viewModel.hasDocumentScopeUndo
+        .collectAsStateWithLifecycle()
     val blocks by viewModel.blocks.collectAsStateWithLifecycle()
     val pageIndex by viewModel.pageIndex.collectAsStateWithLifecycle()
     val defaults by viewModel.pageDefaults.collectAsStateWithLifecycle()
@@ -265,6 +267,13 @@ fun DocumentEditorScreen(
     var tempHighlights by remember {
         mutableStateOf<List<com.blife_os.bisto.core.TempHighlight>>(emptyList())
     }
+    // Session-only highlights on whole table cells, same rules:
+    // cleared on entering and leaving Reading Mood, never saved.
+    var tempCellHighlights by remember {
+        mutableStateOf<List<com.blife_os.bisto.core.TempCellHighlight>>(
+            emptyList()
+        )
+    }
     var readingSelection by remember {
         mutableStateOf<Pair<String, TextRange>?>(null)
     }
@@ -277,6 +286,15 @@ fun DocumentEditorScreen(
     // text colour. Editing only — page controls stay in the top bar.
     var toolbarPanel by remember { mutableStateOf<EditorAction?>(null) }
     var customInkPicking by remember { mutableStateOf(false) }
+    // Colours already used in this document, for the picker's
+    // eyedropper; refreshed when settings or the ink picker opens.
+    var documentColors by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(settingsOpen, customInkPicking) {
+        if (settingsOpen || customInkPicking) {
+            documentColors = runCatching { viewModel.documentColors() }
+                .getOrDefault(emptyList())
+        }
+    }
     var menu by remember { mutableStateOf(false) }
     var exportDialog by remember { mutableStateOf(false) }
     var relatedDialog by remember { mutableStateOf(false) }
@@ -327,12 +345,16 @@ fun DocumentEditorScreen(
     var mentionCandidates by remember { mutableStateOf<List<MentionCandidate>>(emptyList()) }
     var commandHelpOpen by remember { mutableStateOf(false) }
     var mentionPreviewRef by remember { mutableStateOf<EntityRef?>(null) }
+    /** A theme mention's Open: the saved-themes popup, apply included. */
+    var mentionThemesOpen by remember { mutableStateOf(false) }
     var mentionPreview by remember { mutableStateOf<MentionPreview?>(null) }
     var mentionLabels by remember { mutableStateOf<Map<String, String?>>(emptyMap()) }
+    val latestNotesThemes by androidx.compose.runtime
+        .rememberUpdatedState(notesThemes)
     val mentionResolver = remember(context) {
         com.blife_os.bisto.data.relation.MentionRepository(
             com.blife_os.bisto.data.BlifeDatabase.get(context)
-        )
+        ) { latestNotesThemes }
     }
 
     fun leave() {
@@ -375,11 +397,20 @@ fun DocumentEditorScreen(
     fun pageValue(): TextFieldValue =
         TextFieldValue(pageText, TextRange(globalCaret(blocks, focusBlockId, selection)))
 
+    /**
+     * The page's block data by stable block id, recorded with every
+     * history step so data-only style changes (table colours/widths/
+     * merges, image size/alignment/crop, block alignment) undo and
+     * redo in order with text changes.
+     */
+    fun currentBlockData(): Map<String, String> =
+        blocks.associate { it.id to it.data }
+
     /** Whole-page transform (table, toggle, divider): identity-preserving rewrite. */
     fun applyWhole(edit: TextEdit) {
         if (!blocksReady) return
         val open = page ?: return
-        history?.record(pageValue(), force = true)
+        history?.record(pageValue(), currentBlockData(), force = true)
         viewModel.rewriteBlocks(open.id, edit.text) { made ->
             restoreCaret(made, edit.selectionStart) { id, sel ->
                 focusBlockId = id
@@ -401,6 +432,7 @@ fun DocumentEditorScreen(
         val focused = blocks.getOrNull(focusedIndex)
         history?.record(
             TextFieldValue(pageText, TextRange(globalCaret(blocks, focusBlockId, selection))),
+            currentBlockData(),
             force = true
         )
         if (focused != null && shownOf(focused).isBlank()) {
@@ -437,9 +469,15 @@ fun DocumentEditorScreen(
             val exportTitle = title
             val exportPages = allPageTexts()
             scope.launch {
+                val labels = viewModel.mentionLabelsFor(exportPages)
+                val colors = viewModel.tableColorsForOpenDocument()
+                val merges = viewModel.tableMergesForOpenDocument()
                 val outcome = withContext(Dispatchers.IO) {
                     val root = TreeFolder(context, uri, SafTree.rootDocumentUri(uri))
-                    DocumentExport.exportDocument(context, root, exportTitle, exportPages)
+                    DocumentExport.exportDocument(
+                        context, root, exportTitle, exportPages, labels,
+                        colors, merges
+                    )
                 }
                 message = buildString {
                     append(
@@ -604,6 +642,7 @@ fun DocumentEditorScreen(
                                 pageText,
                                 TextRange(globalCaret(blocks, focusBlockId, selection))
                             ),
+                            currentBlockData(),
                             force = true
                         )
                         viewModel.setBlockContent(
@@ -621,11 +660,21 @@ fun DocumentEditorScreen(
     ) { uri ->
         if (uri != null && page != null) {
             scope.launch {
-                val copied = withContext(Dispatchers.IO) { NoteAttachments.copyInto(context, uri) }
-                if (copied != null) {
-                    insertBlockHere("[" + copied.second + "](" + copied.first + ")\n\n")
-                } else {
-                    message = context.getString(R.string.import_failed)
+                when (val copied = withContext(Dispatchers.IO) {
+                    NoteAttachments.copyInto(context, uri)
+                }) {
+                    is NoteAttachments.CopyResult.Stored ->
+                        insertBlockHere(
+                            "[" + copied.displayName + "](" + copied.target + ")\n\n"
+                        )
+                    NoteAttachments.CopyResult.TooLarge -> message =
+                        context.getString(
+                            R.string.attach_too_large,
+                            com.blife_os.bisto.core.BackupFormat.MAX_ASSET_BYTES /
+                                (1024 * 1024)
+                        )
+                    NoteAttachments.CopyResult.Failed ->
+                        message = context.getString(R.string.import_failed)
                 }
             }
         }
@@ -791,20 +840,21 @@ fun DocumentEditorScreen(
         if (uri != null) {
             scope.launch {
                 val notes = viewModel.allNotesForExport()
+                val documents = notes.map { note ->
+                    DocumentExport.GroupDocument(
+                        folderPath = emptyList(),
+                        title = note.title.ifBlank { "Untitled" },
+                        pages = note.pages,
+                        mentionLabels = viewModel.mentionLabelsFor(note.pages),
+                        tableColors = note.tableColors,
+                        tableMerges = note.tableMerges
+                    )
+                }
                 val outcome = withContext(Dispatchers.IO) {
                     val root = TreeFolder(
                         context, uri, SafTree.rootDocumentUri(uri)
                     )
-                    DocumentExport.exportGroup(
-                        context, root,
-                        notes.map { (title, pages) ->
-                            DocumentExport.GroupDocument(
-                                folderPath = emptyList(),
-                                title = title.ifBlank { "Untitled" },
-                                pages = pages
-                            )
-                        }
-                    )
+                    DocumentExport.exportGroup(context, root, documents)
                 }
                 message = context.getString(
                     if (outcome.failed) R.string.export_failed
@@ -822,7 +872,8 @@ fun DocumentEditorScreen(
         paper = page?.paper, background = page?.background, ink = page?.ink,
         fontSp = page?.fontSp, font = page?.font,
         marginColor = page?.marginColor, backgroundImage = page?.backgroundImage,
-        alignment = page?.alignment
+        alignment = page?.alignment, lineSpacing = page?.lineSpacing,
+        headingScale = page?.headingScale, accentColor = page?.accentColor
     )
     val look = PageDefaults.resolvePageLook(
         defaults.look,
@@ -840,11 +891,13 @@ fun DocumentEditorScreen(
         else -> FontFamily.SansSerif
     }
     val palette = pageStyle.palette.mapNotNull { key -> NoteInk.entries.firstOrNull { it.key == key } }
+    val accentColour = com.blife_os.bisto.core.BlifeColor.argb(look.accentColor)
+        ?.let { Color(it) } ?: MaterialTheme.colorScheme.primary
     val colours = EditorColours(
         text = textColor,
         muted = MaterialTheme.colorScheme.onSurfaceVariant,
-        accent = MaterialTheme.colorScheme.primary,
-        highlight = MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
+        accent = accentColour,
+        highlight = accentColour.copy(alpha = 0.30f),
         code = MaterialTheme.colorScheme.surfaceVariant,
         ground = ground
     )
@@ -858,7 +911,10 @@ fun DocumentEditorScreen(
             ink = displayedPage?.ink, fontSp = displayedPage?.fontSp,
             font = displayedPage?.font, marginColor = displayedPage?.marginColor,
             backgroundImage = displayedPage?.backgroundImage,
-            alignment = displayedPage?.alignment
+            alignment = displayedPage?.alignment,
+            lineSpacing = displayedPage?.lineSpacing,
+            headingScale = displayedPage?.headingScale,
+            accentColor = displayedPage?.accentColor
         )
     )
     val canvasGround = com.blife_os.bisto.core.BlifeColor.argb(canvasLook.background)
@@ -869,7 +925,20 @@ fun DocumentEditorScreen(
         "mono" -> FontFamily.Monospace
         else -> FontFamily.SansSerif
     }
-    val canvasColours = colours.copy(text = canvasTextColor)
+    val canvasAccent = com.blife_os.bisto.core.BlifeColor
+        .argb(canvasLook.accentColor)?.let { Color(it) }
+        ?: MaterialTheme.colorScheme.primary
+    val canvasColours = colours.copy(
+        text = canvasTextColor,
+        accent = canvasAccent,
+        highlight = canvasAccent.copy(alpha = 0.30f)
+    )
+    // Line spacing resolved for the displayed page: its own override wins
+    // over the section default, exactly like every other page field.
+    val canvasLineSpacing = PageDefaults.resolveLineSpacing(
+        lineSpacing,
+        PageOverrides(lineSpacing = displayedPage?.lineSpacing)
+    )
     val canvasBackground = com.blife_os.bisto.core.SheetTints.parseHex(canvasLook.background)
         ?.let { Color(it) } ?: MaterialTheme.colorScheme.background
 
@@ -892,7 +961,7 @@ fun DocumentEditorScreen(
         val shown = shownOf(block)
         val sel = if (block.id == focusBlockId) selection else TextRange(shown.length)
         val edit = transform(shown, sel.min.coerceIn(0, shown.length), sel.max.coerceIn(0, shown.length))
-        history?.record(pageValue(), force = true)
+        history?.record(pageValue(), currentBlockData(), force = true)
         viewModel.setBlockContent(open.id, block.id, edit.text + separatorOf(block))
         focusBlockId = block.id
         selection = TextRange(
@@ -913,6 +982,8 @@ fun DocumentEditorScreen(
         if (!blocksReady) return
         val open = page ?: return
         val block = focusedBlock() ?: return
+        // Data-only change: its own undo step, like every style change.
+        history?.record(pageValue(), currentBlockData(), force = true)
         if (block.kind == com.blife_os.bisto.core.BlockSplit.Kind.IMAGE.name) {
             val meta = com.blife_os.bisto.core.ImageSize.parseMeta(block.data)
             viewModel.setBlockData(
@@ -946,8 +1017,9 @@ fun DocumentEditorScreen(
     // empty data (table colours/widths, image size/alignment). Remember
     // deleted objects' data here and put it back on the recreated block
     // (core DeletedObjectData decides the match), so delete + undo is
-    // whole. Data-only style changes themselves are not history edits
-    // in this model and stay non-undoable, as before.
+    // whole. Data-only style changes are history steps of their own
+    // (snapshots carry block data by id); this stash covers only the
+    // recreated-under-a-new-id case above.
     val deletedObjectData = remember {
         mutableListOf<com.blife_os.bisto.core.DeletedObjectData.Remembered>()
     }
@@ -992,14 +1064,42 @@ fun DocumentEditorScreen(
         restored.sortedDescending().forEach { deletedObjectData.removeAt(it) }
     }
 
+    /**
+     * Put a history step's block data back on the blocks that are
+     * here now (matched by stable id). Empty means the step was
+     * recorded without data: leave every block's data untouched.
+     * Blocks recreated under a new id (undoing a delete) are handled
+     * by [restoreDeletedObjectData] instead.
+     */
+    fun applyHistoryBlockData(
+        pageId: Long,
+        blockData: Map<String, String>,
+        made: List<NoteBlockEntity>
+    ) {
+        if (blockData.isEmpty()) return
+        made.forEach { block ->
+            val data = blockData[block.id] ?: return@forEach
+            if (data != block.data) {
+                viewModel.setBlockData(pageId, block.id, data)
+            }
+        }
+    }
+
     fun undo() {
         if (!blocksReady) return
         val open = page ?: return
-        val back = history?.undo(pageValue()) ?: return
-        rememberObjectsLeaving(back.text)
-        viewModel.rewriteBlocks(open.id, back.text) { made ->
+        val back = history?.undo(pageValue(), currentBlockData()) ?: return
+        rememberObjectsLeaving(back.value.text)
+        if (back.value.text == pageText) {
+            // Data-only step (a style change): no rewrite, just the
+            // block data goes back. The caret stays where it is.
+            applyHistoryBlockData(open.id, back.blockData, blocks)
+            return
+        }
+        viewModel.rewriteBlocks(open.id, back.value.text) { made ->
             restoreDeletedObjectData(open.id, made)
-            restoreCaret(made, back.selection.start) { id, sel ->
+            applyHistoryBlockData(open.id, back.blockData, made)
+            restoreCaret(made, back.value.selection.start) { id, sel ->
                 focusBlockId = id
                 selection = sel
                 focusSelection = sel
@@ -1010,11 +1110,16 @@ fun DocumentEditorScreen(
     fun redo() {
         if (!blocksReady) return
         val open = page ?: return
-        val forward = history?.redo(pageValue()) ?: return
-        rememberObjectsLeaving(forward.text)
-        viewModel.rewriteBlocks(open.id, forward.text) { made ->
+        val forward = history?.redo(pageValue(), currentBlockData()) ?: return
+        rememberObjectsLeaving(forward.value.text)
+        if (forward.value.text == pageText) {
+            applyHistoryBlockData(open.id, forward.blockData, blocks)
+            return
+        }
+        viewModel.rewriteBlocks(open.id, forward.value.text) { made ->
             restoreDeletedObjectData(open.id, made)
-            restoreCaret(made, forward.selection.start) { id, sel ->
+            applyHistoryBlockData(open.id, forward.blockData, made)
+            restoreCaret(made, forward.value.selection.start) { id, sel ->
                 focusBlockId = id
                 selection = sel
                 focusSelection = sel
@@ -1100,14 +1205,18 @@ fun DocumentEditorScreen(
         blocks.flatMap { block -> Mentions.findAll(block.content).map { it.ref } }
             .distinct()
     }
-    LaunchedEffect(pageMentionRefs) {
-        val missing = pageMentionRefs.filter { it.toString() !in mentionLabels }
-        if (missing.isNotEmpty()) {
-            val resolved = missing.associate { ref ->
-                ref.toString() to runCatching { mentionResolver.resolve(ref) }
-                    .getOrNull()?.takeIf { !it.unavailable }?.title
+    LaunchedEffect(pageMentionRefs, notesThemes) {
+        // Re-resolve every reference on the page (not only new ones), so
+        // a target renamed or deleted since the page opened shows its
+        // live title / unavailable state in the inline chip and card.
+        if (pageMentionRefs.isNotEmpty()) {
+            val resolved = pageMentionRefs.associate { ref ->
+                ref.toString() to runCatching { mentionResolver.titleOf(ref) }
+                    .getOrNull()
             }
-            mentionLabels = mentionLabels + resolved
+            if (resolved != mentionLabels) mentionLabels = resolved
+        } else if (mentionLabels.isNotEmpty()) {
+            mentionLabels = emptyMap()
         }
     }
     LaunchedEffect(mentionPreviewRef) {
@@ -1127,7 +1236,7 @@ fun DocumentEditorScreen(
     /** One block edit from a command/mention: history first, caret restored. */
     fun writeBlockEdit(block: NoteBlockEntity, edit: TextEdit) {
         val open = page ?: return
-        history?.record(pageValue(), force = true)
+        history?.record(pageValue(), currentBlockData(), force = true)
         viewModel.setBlockContent(open.id, block.id, edit.text + separatorOf(block))
         focusBlockId = block.id
         selection = TextRange(
@@ -1232,16 +1341,15 @@ fun DocumentEditorScreen(
             }
             "toggle" -> {
                 val (text, caret) = globalCleaned()
-                val existing = com.blife_os.bisto.core.Toggles.blockAt(text, caret)
-                if (existing != null) {
-                    com.blife_os.bisto.core.Toggles
-                        .setCollapsed(text, existing.startLine, !existing.collapsed)
-                        ?.let { applyWhole(it) } ?: commandFailed()
-                } else {
-                    applyWhole(
-                        com.blife_os.bisto.core.Toggles.insert(text, caret, toggleTitle)
-                    )
-                }
+                applyWhole(
+                    com.blife_os.bisto.core.Toggles.toggleAction(text, caret, toggleTitle)
+                )
+            }
+            "indent", "outdent" -> {
+                val (text, caret) = globalCleaned()
+                val edit = com.blife_os.bisto.core.Toggles
+                    .shiftDepth(text, caret, if (def.id == "indent") 1 else -1)
+                if (edit != null) applyWhole(edit) else commandFailed()
             }
             "block" -> {
                 val (text, caret) = globalCleaned()
@@ -1268,6 +1376,9 @@ fun DocumentEditorScreen(
                 triggerText, trigger, Mentions.token(candidate.ref) + " "
             )
         )
+        // The chip reads @Title from the first frame, not after a reload.
+        mentionLabels = mentionLabels +
+            (candidate.ref.toString() to candidate.title)
         mentionKind = null
     }
 
@@ -1282,6 +1393,9 @@ fun DocumentEditorScreen(
             knownUnavailable -> message = context.getString(
                 R.string.editor_mention_unavailable
             )
+            // A theme has no screen of its own to open: Open goes to the
+            // saved-themes popup, where applying uses the existing flow.
+            ref.kind == EntityKind.THEME -> mentionThemesOpen = true
             else -> onOpenRelated.invoke(ref)
         }
     }
@@ -1353,6 +1467,8 @@ fun DocumentEditorScreen(
         // exit writes the saved one back, which is what restores it.
         focusSelection = null
         tempHighlights = com.blife_os.bisto.core.TempHighlights.clear()
+        tempCellHighlights =
+            com.blife_os.bisto.core.TempHighlights.clearCells()
         readingSelection = null
         focusManager.clearFocus()
         keyboardController?.hide()
@@ -1363,6 +1479,8 @@ fun DocumentEditorScreen(
         if (!readingMood) return
         readingMood = false
         tempHighlights = com.blife_os.bisto.core.TempHighlights.clear()
+        tempCellHighlights =
+            com.blife_os.bisto.core.TempHighlights.clearCells()
         readingSelection = null
         focusBlockId = savedFocusBlockId
         selection = savedSelection
@@ -1406,7 +1524,7 @@ fun DocumentEditorScreen(
                 requestBlockFocus(block.id, TextRange(shownOf(block).length))
             }
             is TapInsertion.InsertBlock -> {
-                displayedHistory?.record(pageValue(), force = true)
+                displayedHistory?.record(pageValue(), currentBlockData(), force = true)
                 viewModel.insertBlock(open.id, hit.index, "\n\n") { made ->
                     requestBlockFocus(made, TextRange.Zero)
                 }
@@ -1601,7 +1719,9 @@ fun DocumentEditorScreen(
                 backgroundImage = canvasLook.backgroundImage,
                 alignment = BlockAlign.entries
                     .firstOrNull { it.name == canvasLook.alignment }
-                    ?: BlockAlign.START
+                    ?: BlockAlign.START,
+                lineSpacing = canvasLineSpacing,
+                headingScale = canvasLook.headingScale
             )
             if (pageSnapshots[blocksPageId] != snapshot) {
                 pageSnapshots = pageSnapshots + (blocksPageId to snapshot)
@@ -1612,9 +1732,24 @@ fun DocumentEditorScreen(
     // Export actions shared by the overflow menu and the settings Import/Export category.
     fun exportPageMarkdown() {
         viewModel.flushNow()
-        markdownText = MarkdownFile.export(title, listOf(pageText))
-        val name = DocumentExport.safeName(title.ifBlank { "Blife" })
-        markdownSaver.launch("$name-page-${pageIndex + 1}.md")
+        val exportTitle = title
+        val exportPage = pageText
+        val pageNumber = pageIndex + 1
+        scope.launch {
+            val labels = viewModel.mentionLabelsFor(listOf(exportPage))
+            val colors = viewModel.tableColorsForOpenDocument()
+                .getOrElse(pageNumber - 1) { emptyList() }
+            val merges = viewModel.tableMergesForOpenDocument()
+                .getOrElse(pageNumber - 1) { emptyList() }
+            markdownText = MarkdownFile.export(
+                exportTitle, listOf(exportPage),
+                mentionLabel = { ref -> labels[ref.toString()] },
+                tableColors = listOf(colors),
+                tableMerges = listOf(merges)
+            )
+            val name = DocumentExport.safeName(exportTitle.ifBlank { "Blife" })
+            markdownSaver.launch("$name-page-$pageNumber.md")
+        }
     }
     fun exportPagePdf() {
         viewModel.flushNow()
@@ -1622,8 +1757,11 @@ fun DocumentEditorScreen(
         val exportPage = pageText
         val pageNumber = pageIndex + 1
         scope.launch {
+            val labels = viewModel.mentionLabelsFor(listOf(exportPage))
             pdfBytes = withContext(Dispatchers.IO) {
-                NotePdf.build(context, exportTitle, listOf(exportPage))
+                NotePdf.build(context, exportTitle, listOf(exportPage)) { ref ->
+                    labels[ref.toString()]
+                }
             }
             val name = DocumentExport.safeName(exportTitle.ifBlank { "Blife" })
             pdfSaver.launch("$name-page-$pageNumber.pdf")
@@ -1635,8 +1773,11 @@ fun DocumentEditorScreen(
         val exportTitle = title
         val exportPages = allPageTexts()
         scope.launch {
+            val labels = viewModel.mentionLabelsFor(exportPages)
             pdfBytes = withContext(Dispatchers.IO) {
-                NotePdf.build(context, exportTitle, exportPages)
+                NotePdf.build(context, exportTitle, exportPages) { ref ->
+                    labels[ref.toString()]
+                }
             }
             val name = DocumentExport.safeName(exportTitle.ifBlank { "Blife" })
             pdfSaver.launch("$name.pdf")
@@ -2129,14 +2270,20 @@ fun DocumentEditorScreen(
                     onTable = { tableSheet = true },
                     onToggle = {
                         val caret = globalCaret(blocks, focusBlockId, selection)
-                        val existing = com.blife_os.bisto.core.Toggles.blockAt(pageText, caret)
-                        if (existing != null) {
+                        applyWhole(
                             com.blife_os.bisto.core.Toggles
-                                .setCollapsed(pageText, existing.startLine, !existing.collapsed)
-                                ?.let { applyWhole(it) }
-                        } else {
-                            applyWhole(com.blife_os.bisto.core.Toggles.insert(pageText, caret, toggleTitle))
-                        }
+                                .toggleAction(pageText, caret, toggleTitle)
+                        )
+                    },
+                    onIndent = {
+                        val caret = globalCaret(blocks, focusBlockId, selection)
+                        com.blife_os.bisto.core.Toggles.indent(pageText, caret)
+                            ?.let { applyWhole(it) }
+                    },
+                    onOutdent = {
+                        val caret = globalCaret(blocks, focusBlockId, selection)
+                        com.blife_os.bisto.core.Toggles.outdent(pageText, caret)
+                            ?.let { applyWhole(it) }
                     },
                     onBlock = {
                         val caret = globalCaret(blocks, focusBlockId, selection)
@@ -2254,7 +2401,10 @@ fun DocumentEditorScreen(
                                     font = neighbour?.font,
                                     marginColor = neighbour?.marginColor,
                                     backgroundImage = neighbour?.backgroundImage,
-                                    alignment = neighbour?.alignment
+                                    alignment = neighbour?.alignment,
+                                    lineSpacing = neighbour?.lineSpacing,
+                                    headingScale = neighbour?.headingScale,
+                                    accentColor = neighbour?.accentColor
                                 )
                             )
                             val neighbourTextColor = Color(
@@ -2341,12 +2491,35 @@ fun DocumentEditorScreen(
                                             BlockPage(
                                                 blocks = neighbourBlocks,
                                                 colours = colours.copy(
-                                                    text = neighbourTextColor
+                                                    text = neighbourTextColor,
+                                                    accent = com.blife_os.bisto
+                                                        .core.BlifeColor
+                                                        .argb(neighbourLook.accentColor)
+                                                        ?.let { Color(it) }
+                                                        ?: colours.accent,
+                                                    highlight = (
+                                                        com.blife_os.bisto.core
+                                                            .BlifeColor
+                                                            .argb(
+                                                                neighbourLook
+                                                                    .accentColor
+                                                            )?.let { Color(it) }
+                                                            ?: colours.accent
+                                                        ).copy(alpha = 0.30f)
                                                 ),
                                                 textColor = neighbourTextColor,
                                                 fontSp = neighbourLook.fontSp,
                                                 lettering = neighbourLettering,
-                                                lineSpacing = lineSpacing,
+                                                lineSpacing = PageDefaults
+                                                    .resolveLineSpacing(
+                                                        lineSpacing,
+                                                        PageOverrides(
+                                                            lineSpacing =
+                                                                neighbour?.lineSpacing
+                                                        )
+                                                    ),
+                                                headingScale =
+                                                    neighbourLook.headingScale,
                                                 defaultAlign = BlockAlign.entries
                                                     .firstOrNull {
                                                         it.name ==
@@ -2429,10 +2602,28 @@ fun DocumentEditorScreen(
                                 textColor = canvasTextColor,
                                 fontSp = canvasLook.fontSp,
                                 lettering = canvasLettering,
-                                lineSpacing = lineSpacing,
+                                lineSpacing = canvasLineSpacing,
+                                headingScale = canvasLook.headingScale,
                                 defaultAlign = BlockAlign.entries
                                     .firstOrNull { it.name == canvasLook.alignment }
                                     ?: BlockAlign.START,
+                                onTabKey = { shift ->
+                                    if (readingMood) {
+                                        false
+                                    } else {
+                                        val caret = globalCaret(
+                                            blocks, focusBlockId, selection
+                                        )
+                                        val edit = com.blife_os.bisto.core.Toggles
+                                            .shiftDepth(pageText, caret, if (shift) -1 else 1)
+                                        if (edit != null) {
+                                            applyWhole(edit)
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    }
+                                },
                                 onTextChange = { id, text, sel ->
                                     // Defence in depth: BlockPage cannot
                                     // emit edits while reading, and if it
@@ -2440,7 +2631,7 @@ fun DocumentEditorScreen(
                                     // no history, no autosave, no change.
                                     if (readingMood) return@BlockPage
                                     val open = displayedPage ?: return@BlockPage
-                                    displayedHistory?.record(pageValue())
+                                    displayedHistory?.record(pageValue(), currentBlockData())
                                     focusBlockId = id
                                     selection = sel
                                     // A requested selection is one-shot: once the field
@@ -2465,7 +2656,7 @@ fun DocumentEditorScreen(
                                 },
                                 onEnterAfter = { index ->
                                     val open = displayedPage ?: return@BlockPage
-                                    displayedHistory?.record(pageValue(), force = true)
+                                    displayedHistory?.record(pageValue(), currentBlockData(), force = true)
                                     viewModel.insertBlock(open.id, index + 1, "\n\n") { made ->
                                         requestBlockFocus(made, TextRange.Zero)
                                     }
@@ -2473,7 +2664,7 @@ fun DocumentEditorScreen(
                                 onBackspaceInEmpty = { index ->
                                     val open = displayedPage ?: return@BlockPage
                                     if (blocks.size <= 1) return@BlockPage
-                                    displayedHistory?.record(pageValue(), force = true)
+                                    displayedHistory?.record(pageValue(), currentBlockData(), force = true)
                                     val previous = blocks.getOrNull(index - 1)
                                     blocks.getOrNull(index)?.let { viewModel.deleteBlock(open.id, it.id) }
                                     if (previous != null) {
@@ -2485,7 +2676,7 @@ fun DocumentEditorScreen(
                                 },
                                 onInsertBetween = { index ->
                                     val open = displayedPage ?: return@BlockPage
-                                    displayedHistory?.record(pageValue(), force = true)
+                                    displayedHistory?.record(pageValue(), currentBlockData(), force = true)
                                     viewModel.insertBlock(open.id, index, "\n\n") { made ->
                                         requestBlockFocus(made, TextRange.Zero)
                                     }
@@ -2500,6 +2691,10 @@ fun DocumentEditorScreen(
                                 onImageResize = { index, wider ->
                                     val open = displayedPage ?: return@BlockPage
                                     val block = blocks.getOrNull(index) ?: return@BlockPage
+                                    displayedHistory?.record(
+                                        pageValue(), currentBlockData(),
+                                        force = true
+                                    )
                                     val meta = com.blife_os.bisto.core.ImageSize
                                         .parseMeta(block.data)
                                     viewModel.setBlockData(
@@ -2515,6 +2710,10 @@ fun DocumentEditorScreen(
                                 onImageAlign = { index, align ->
                                     val open = displayedPage ?: return@BlockPage
                                     val block = blocks.getOrNull(index) ?: return@BlockPage
+                                    displayedHistory?.record(
+                                        pageValue(), currentBlockData(),
+                                        force = true
+                                    )
                                     val meta = com.blife_os.bisto.core.ImageSize
                                         .parseMeta(block.data)
                                     viewModel.setBlockData(
@@ -2532,12 +2731,26 @@ fun DocumentEditorScreen(
                                     if (first >= 0) {
                                         lines[first] = com.blife_os.bisto.core.ImageMarkdown
                                             .withAlt(lines[first], alt)
-                                        displayedHistory?.record(pageValue(), force = true)
+                                        displayedHistory?.record(pageValue(), currentBlockData(), force = true)
                                         viewModel.setBlockContent(
                                             open.id, block.id,
                                             lines.joinToString("\n") + separatorOf(block)
                                         )
                                     }
+                                },
+                                onImageCrop = { index, crop ->
+                                    val open = displayedPage ?: return@BlockPage
+                                    val block = blocks.getOrNull(index)
+                                        ?: return@BlockPage
+                                    displayedHistory?.record(
+                                        pageValue(), currentBlockData(),
+                                        force = true
+                                    )
+                                    viewModel.setBlockData(
+                                        open.id, block.id,
+                                        com.blife_os.bisto.core.ImageCrop
+                                            .encode(block.data, crop)
+                                    )
                                 },
                                 onImageRelink = { index ->
                                     relinkIndex = index
@@ -2570,10 +2783,53 @@ fun DocumentEditorScreen(
                                 onReadingSelection = { id, sel ->
                                     readingSelection = id to sel
                                 },
+                                tempCellHighlights = tempCellHighlights,
+                                onReadingCellTap = if (readingMood &&
+                                    readingSettings.tempHighlightEnabled
+                                ) {
+                                    { id, row, column ->
+                                        tempCellHighlights =
+                                            com.blife_os.bisto.core
+                                                .TempHighlights.toggleCell(
+                                                    tempCellHighlights,
+                                                    id, row, column,
+                                                    readingSettings
+                                                        .defaultHighlightColor
+                                                )
+                                    }
+                                } else {
+                                    null
+                                },
                                 onTableDataChange = { index, data ->
                                     val open = displayedPage ?: return@BlockPage
                                     blocks.getOrNull(index)?.let { block ->
-                                        viewModel.setBlockData(open.id, block.id, data)
+                                        if (data != block.data) {
+                                            displayedHistory?.record(
+                                                pageValue(),
+                                                currentBlockData(),
+                                                force = true
+                                            )
+                                            viewModel.setBlockData(
+                                                open.id, block.id, data
+                                            )
+                                        }
+                                    }
+                                },
+                                onTableTextAndDataChange = { index, text, data ->
+                                    // One structural change (row/column
+                                    // plus spans/widths): one undo step.
+                                    val open = displayedPage ?: return@BlockPage
+                                    blocks.getOrNull(index)?.let { block ->
+                                        displayedHistory?.record(
+                                            pageValue(), currentBlockData(),
+                                            force = true
+                                        )
+                                        viewModel.setBlockData(
+                                            open.id, block.id, data
+                                        )
+                                        viewModel.setBlockContent(
+                                            open.id, block.id, text
+                                        )
                                     }
                                 },
                                 onTableTouch = { active -> tableTouchActive = active },
@@ -2582,7 +2838,8 @@ fun DocumentEditorScreen(
                                 onObjectRemove = { index ->
                                     val open = displayedPage ?: return@BlockPage
                                     displayedHistory?.record(
-                                        pageValue(), force = true
+                                        pageValue(), currentBlockData(),
+                                        force = true
                                     )
                                     rememberDeletedObject(index)
                                     blocks.getOrNull(index)?.let {
@@ -2593,13 +2850,13 @@ fun DocumentEditorScreen(
                                     val open = displayedPage ?: return@BlockPage
                                     val to = if (up) index - 1 else index + 1
                                     if (to in blocks.indices) {
-                                        displayedHistory?.record(pageValue(), force = true)
+                                        displayedHistory?.record(pageValue(), currentBlockData(), force = true)
                                         viewModel.moveBlock(open.id, index, to)
                                     }
                                 },
                                 onImageRemove = { index ->
                                     val open = displayedPage ?: return@BlockPage
-                                    displayedHistory?.record(pageValue(), force = true)
+                                    displayedHistory?.record(pageValue(), currentBlockData(), force = true)
                                     rememberDeletedObject(index)
                                     blocks.getOrNull(index)?.let { viewModel.deleteBlock(open.id, it.id) }
                                 }
@@ -2647,7 +2904,8 @@ fun DocumentEditorScreen(
                                                 textColor = snapshot.textColor,
                                                 fontSp = snapshot.fontSp,
                                                 lettering = snapshot.lettering,
-                                                lineSpacing = lineSpacing,
+                                                lineSpacing = snapshot.lineSpacing,
+                                                headingScale = snapshot.headingScale,
                                                 defaultAlign = snapshot.alignment,
                                                 onTextChange = { _, _, _ -> },
                                                 onSelectionChange = { _, _ -> },
@@ -2759,11 +3017,28 @@ fun DocumentEditorScreen(
                         onDismissRequest = { tableSheet = false },
                         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
                     ) {
+                        val sheetTableBlock = blocks.firstOrNull {
+                            it.id == focusBlockId &&
+                                it.kind == com.blife_os.bisto.core.BlockSplit
+                                    .Kind.TABLE.name
+                        } ?: blocks.firstOrNull {
+                            it.kind == com.blife_os.bisto.core.BlockSplit
+                                .Kind.TABLE.name
+                        }
                         TableEditorContent(
                             text = pageText,
                             caret = globalCaret(blocks, focusBlockId, selection),
                             onEdit = { edit, _ -> applyWhole(edit) },
-                            onDismiss = { tableSheet = false }
+                            onDismiss = { tableSheet = false },
+                            tableData = sheetTableBlock?.data.orEmpty(),
+                            onTableData = { data ->
+                                val open = page
+                                if (open != null && sheetTableBlock != null) {
+                                    viewModel.setBlockData(
+                                        open.id, sheetTableBlock.id, data
+                                    )
+                                }
+                            }
                         )
                     }
                 }
@@ -2886,6 +3161,9 @@ fun DocumentEditorScreen(
                 onApplyToDocument = { field, value ->
                     viewModel.applyFieldToDocument(field, value)
                 },
+                documentScopeChanged = documentScopeChanged,
+                onCancelDocumentScope = { viewModel.cancelDocumentScope() },
+                onCommitDocumentScope = { viewModel.commitDocumentScope() },
                 onPickDocumentImage = {
                     pendingBgImage = "document"
                     bgImagePicker.launch("image/*")
@@ -2934,6 +3212,7 @@ fun DocumentEditorScreen(
                 tableDefaultStyle = tableDefaultStyle,
                 onTableDefaultStyle = { viewModel.setTableDefaultStyle(it) },
                 storageCounts = { viewModel.notesStorageCounts() },
+                documentColors = documentColors,
             ),
             onClose = { settingsOpen = false }
         )
@@ -2950,11 +3229,7 @@ fun DocumentEditorScreen(
                     )
                 },
             contrastGround = com.blife_os.bisto.core.BlifeColor.hex(pageGround),
-            sampleColors = listOfNotNull(
-                com.blife_os.bisto.core.BlifeColor.normalize(look.background),
-                look.marginColor,
-                externalColor
-            ),
+            sampleColors = documentColors,
             onDismiss = { customInkPicking = false },
             onDone = { chosen ->
                 customInkPicking = false
@@ -3039,9 +3314,26 @@ fun DocumentEditorScreen(
                 Row {
                     TextButton(onClick = {
                         exportDialog = false
-                        markdownText = MarkdownFile.export(title, exportPages)
-                        val name = DocumentExport.safeName(title.ifBlank { "Blife" })
-                        markdownSaver.launch("$name.md")
+                        val exportTitle = title
+                        scope.launch {
+                            val labels = viewModel
+                                .mentionLabelsFor(exportPages)
+                            val colors = viewModel
+                                .tableColorsForOpenDocument()
+                            val merges = viewModel
+                                .tableMergesForOpenDocument()
+                            markdownText = MarkdownFile.export(
+                                exportTitle, exportPages,
+                                mentionLabel = { ref ->
+                                    labels[ref.toString()]
+                                },
+                                tableColors = colors,
+                                tableMerges = merges
+                            )
+                            val name = DocumentExport
+                                .safeName(exportTitle.ifBlank { "Blife" })
+                            markdownSaver.launch("$name.md")
+                        }
                     }) { Text(stringResource(R.string.export_md_single)) }
                     TextButton(onClick = { exportDialog = false }) {
                         Text(stringResource(R.string.common_cancel))
@@ -3151,7 +3443,9 @@ fun DocumentEditorScreen(
                     scope.launch {
                         val pages = resolveImportedImages(context, preview)
                         viewModel.importAsNewDocument(
-                            preview.document.title, documentGroupId, pages
+                            preview.document.title, documentGroupId, pages,
+                            preview.document.tableColors,
+                            preview.document.tableMerges
                         )
                         message = context.getString(R.string.import_done_new)
                     }
@@ -3163,7 +3457,11 @@ fun DocumentEditorScreen(
                         importPreview = null
                         scope.launch {
                             val pages = resolveImportedImages(context, preview)
-                            viewModel.importPages(documentId, pages)
+                            viewModel.importPages(
+                                documentId, pages,
+                                preview.document.tableColors,
+                                preview.document.tableMerges
+                            )
                             message = context.getString(R.string.import_done_append)
                         }
                     }) { Text(stringResource(R.string.import_append)) }
@@ -3193,17 +3491,66 @@ fun DocumentEditorScreen(
                 preview = mentionPreview,
                 heightFraction = editorAssist.mentionPreviewFraction,
                 onOpenOriginal = if (mentionPreview?.unavailable == false &&
-                    onOpenRelated != null
+                    (onOpenRelated != null || ref.kind == EntityKind.THEME)
                 ) {
                     {
                         mentionPreviewRef = null
-                        onOpenRelated.invoke(ref)
+                        if (ref.kind == EntityKind.THEME) {
+                            mentionThemesOpen = true
+                        } else {
+                            onOpenRelated?.invoke(ref)
+                        }
                     }
                 } else {
                     null
                 }
             )
         }
+    }
+
+    if (mentionThemesOpen) {
+        ThemesPopupDialog(
+            themes = notesThemes,
+            categories = themeCategories,
+            onThemes = { viewModel.setNotesThemes(it) },
+            onCategories = { viewModel.setThemeCategories(it) },
+            currentTheme = { name, category ->
+                com.blife_os.bisto.core.NotesTheme(
+                    name = name,
+                    category = category,
+                    look = defaults.look,
+                    externalColor = externalColor,
+                    topToolbarColor = topToolbarColor,
+                    toolbarColor = toolbarColor,
+                    lineSpacing = lineSpacing
+                )
+            },
+            onApply = { theme ->
+                // Section scope, exactly as in section settings: this
+                // section's defaults and colours only, page overrides
+                // untouched.
+                viewModel.updatePageDefaults { it.copy(look = theme.look) }
+                viewModel.setNotesExternalColor(theme.externalColor)
+                viewModel.setTopToolbarColor(theme.topToolbarColor)
+                viewModel.setToolbarColor(theme.toolbarColor)
+                viewModel.setLineSpacing(
+                    com.blife_os.bisto.core.NotesSettings
+                        .clampLineSpacing(theme.lineSpacing)
+                )
+                mentionThemesOpen = false
+            },
+            onExport = {
+                themesExportText = com.blife_os.bisto.core.NotesThemes
+                    .encodeSaved(notesThemes, themeCategories)
+                themesExportSaver.launch("blife-notes-themes.json")
+            },
+            onImport = {
+                themesImportPicker.launch(
+                    arrayOf("application/json", "text/*")
+                )
+            },
+            onDismiss = { mentionThemesOpen = false }
+        )
     }
 
     linkEditing?.let { edit ->
@@ -3249,7 +3596,7 @@ fun DocumentEditorScreen(
                                 "](" + url.trim() + ")"
                             val next = shown.substring(0, edit.start) + replacement +
                                 shown.substring(edit.end)
-                            history?.record(pageValue(), force = true)
+                            history?.record(pageValue(), currentBlockData(), force = true)
                             viewModel.setBlockContent(
                                 open.id, block.id, next + separatorOf(block)
                             )
@@ -3523,7 +3870,9 @@ private data class PageSnapshot(
     val background: Color,
     val paper: PaperStyle,
     val backgroundImage: String? = null,
-    val alignment: BlockAlign = BlockAlign.START
+    val alignment: BlockAlign = BlockAlign.START,
+    val lineSpacing: Float = 1.5f,
+    val headingScale: Float = 1.0f
 )
 
 private fun separatorOf(block: NoteBlockEntity): String = block.content.takeLastWhile { it == '\n' }

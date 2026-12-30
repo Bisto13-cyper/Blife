@@ -878,8 +878,19 @@ object MarkdownTyping {
         val innerBody = inner.substring(innerLine.prefixLength)
         if (innerBody.isBlank()) {
             // The empty line Return made (or an empty item in the body): leave one
-            // level. The line itself becomes the shallower empty line, so no blank
-            // nested item remains and following content keeps its own level.
+            // level. Mid-body, the exit line moves after the toggle's subtree so
+            // the following body stays attached instead of orphaning as quotes
+            // with no header; on the last body line it dedents in place.
+            Toggles.exitEmptyLine(text, index, depth)?.let { exit ->
+                val shallower = "> ".repeat(depth - 1)
+                return Result(
+                    exit, Action.EXIT,
+                    if (depth > 1) BlockSplit.Kind.TOGGLE else BlockSplit.Kind.TEXT,
+                    if (depth > 1) LineKind.QUOTE else LineKind.TEXT,
+                    marker = shallower, typedMarker = prefix,
+                    contentStart = exit.selectionStart
+                )
+            }
             val shallower = "> ".repeat(depth - 1)
             val next = text.substring(0, start) + shallower + text.substring(end)
             val newCaret = start + shallower.length
@@ -969,7 +980,7 @@ object MarkdownTyping {
      * deleted. Null anywhere else, where the ordinary deletion is already right.
      */
     private fun backspaceToggle(text: String, caret: Int): Result? {
-        val (_, state) = toggleLineAt(text, caret) ?: return null
+        val (index, state) = toggleLineAt(text, caret) ?: return null
         val start = lineStart(text, caret)
         val end = lineEnd(text, caret)
         val line = text.substring(start, end)
@@ -988,6 +999,27 @@ object MarkdownTyping {
         val innerLine = classify(inner)
         if (caret > start + contentOffset + innerLine.prefixLength) return null
         val shallower = "> ".repeat(depth - 1)
+        // Mid-body exits must not orphan the body lines that follow: an empty
+        // line's exit moves after the subtree (following body stays in the
+        // toggle); a line with words steps out together with the rest of
+        // that toggle's body, one level each.
+        val relocated = if (inner.isBlank()) {
+            Toggles.exitEmptyLine(text, index, depth)
+        } else {
+            Toggles.outdentBodyLine(text, index)?.let { edit ->
+                val at = edit.selectionStart + innerLine.prefixLength
+                TextEdit(edit.text, at, at)
+            }
+        }
+        if (relocated != null) {
+            return Result(
+                relocated, Action.EXIT,
+                if (depth > 1) BlockSplit.Kind.TOGGLE else BlockSplit.Kind.TEXT,
+                if (depth > 1) LineKind.QUOTE else LineKind.TEXT,
+                marker = shallower, typedMarker = "> ".repeat(depth),
+                contentStart = relocated.selectionStart
+            )
+        }
         val next = text.substring(0, start) + shallower + inner + text.substring(end)
         val newCaret = start + shallower.length + innerLine.prefixLength
         return Result(

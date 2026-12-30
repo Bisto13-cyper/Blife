@@ -184,7 +184,10 @@ class NotesSettingsSpecTest {
         // Alignment is still always drawn, at its default-strip place.
         val drawn = EditorToolbarModel.editingOnly(listOf(EditorAction.BOLD, EditorAction.UNDO))
         assertEquals(
-            listOf(EditorAction.ALIGN, EditorAction.BOLD, EditorAction.UNDO),
+            listOf(
+                EditorAction.ALIGN, EditorAction.BOLD,
+                EditorAction.INDENT, EditorAction.OUTDENT, EditorAction.UNDO
+            ),
             drawn
         )
     }
@@ -261,6 +264,56 @@ class NotesSettingsSpecTest {
             listOf("Warm", "Cool"),
             NotesThemes.decodeStoredCategories(
                 NotesThemes.encodeCategories(listOf("Warm", "Cool", "warm"))
+            )
+        )
+    }
+
+    @Test
+    fun themeStableIdentitySurvivesRenameDuplicateAndOldFiles() {
+        var counter = 0
+        val mint = { "00000000-0000-4000-8000-%012d".format(++counter) }
+        // Pre-identity themes are minted distinct ids; valid ones kept.
+        val keptId = "11111111-1111-4111-8111-111111111111"
+        val ensured = NotesThemes.ensureIds(
+            listOf(
+                NotesTheme(name = "Sand"),
+                NotesTheme(name = "Sea", stableId = keptId),
+                NotesTheme(name = "Copy", stableId = keptId),
+                NotesTheme(name = "Bad", stableId = "not-a-uuid")
+            ),
+            mint
+        )
+        assertEquals(keptId, ensured[1].stableId)
+        assertEquals(4, ensured.map { it.stableId }.distinct().size)
+        assertTrue(ensured.all { StableIds.isValid(it.stableId) })
+        // Idempotent: ensuring again changes nothing.
+        assertEquals(ensured, NotesThemes.ensureIds(ensured, mint))
+        // Rename keeps identity; duplicate mints a fresh one.
+        val renamed = NotesThemes.renamed(ensured, "Sand", "Dune")
+        assertEquals(ensured[0].stableId, renamed[0].stableId)
+        val duplicated = NotesThemes.duplicated(ensured, "Sand")
+        assertEquals(5, duplicated.size)
+        assertTrue(duplicated.last().stableId != ensured[0].stableId)
+        assertTrue(StableIds.isValid(duplicated.last().stableId))
+        // Save-current over an existing name keeps its identity.
+        val overwritten = NotesThemes.withSaved(
+            ensured, NotesTheme(name = "Sand", category = "Warm")
+        )
+        assertEquals(ensured[0].stableId, overwritten[0].stableId)
+        // Identity round-trips through the saved-list file (and so
+        // through preference backup, which carries the same string).
+        assertEquals(
+            ensured,
+            NotesThemes.decodeSaved(NotesThemes.encodeSaved(ensured))
+        )
+        // An old file without identity decodes blank, then mints on save.
+        val old = "{\"kind\":\"blife.notesThemes\",\"version\":2," +
+            "\"section\":\"notes\",\"themes\":[{\"name\":\"Old\"}]}"
+        val decodedOld = NotesThemes.decodeSaved(old)
+        assertEquals("", decodedOld.single().stableId)
+        assertTrue(
+            StableIds.isValid(
+                NotesThemes.ensureIds(decodedOld, mint).single().stableId
             )
         )
     }

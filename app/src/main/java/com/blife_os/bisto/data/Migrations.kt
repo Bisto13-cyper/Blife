@@ -667,6 +667,14 @@ object BlifeMigrations {
     )
 
     /**
+     * Every table carrying a stableId today (32 -> 33 list plus roadmaps
+     * from 36 -> 37). Backup restore uses this to mint identities for
+     * blank/duplicate ids; the 32 -> 33 migration itself must keep using
+     * [STABLE_ID_TABLES], because roadmaps has no such column yet there.
+     */
+    val STABLE_ID_TABLES_CURRENT: List<String> = STABLE_ID_TABLES + "roadmaps"
+
+    /**
      * The exact DDL of the 32 -> 33 step, as data for the plain unit test.
      * Order matters and is the safety story: columns land blank, the migration
      * backfills a distinct UUID per existing row (see [backfillStableIds]),
@@ -836,10 +844,62 @@ object BlifeMigrations {
         }
     }
 
+    /**
+     * The exact DDL of the 36 -> 37 step, as data for the plain unit
+     * test. Roadmaps gain the stable identity every other linkable
+     * entity already has, so they can be @-mentioned: the column lands
+     * blank, [backfillStableIds] mints a distinct UUID per existing
+     * roadmap, and only then does the unique index arrive. Additive
+     * only; no roadmap, block or item row is otherwise touched. Backup
+     * v2 is generic over tables/columns, so the new column is carried
+     * automatically, and restore mints ids for older backups without it
+     * (see STABLE_ID_TABLES_CURRENT).
+     */
+    val MIGRATION_36_37_SQL: List<String> = listOf(
+        "ALTER TABLE `roadmaps` ADD COLUMN `stableId` TEXT NOT NULL DEFAULT ''",
+        "CREATE UNIQUE INDEX IF NOT EXISTS `index_roadmaps_stableId` " +
+            "ON `roadmaps` (`stableId`)"
+    )
+
+    /** 36 -> 37: roadmap stable identity for @-mentions. Additive only. */
+    val MIGRATION_36_37 = object : Migration(36, 37) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            val (columns, rest) = MIGRATION_36_37_SQL.partition {
+                it.contains(" ADD COLUMN ")
+            }
+            columns.forEach { sql -> db.execSQL(sql) }
+            backfillStableIds(db, "roadmaps")
+            rest.forEach { sql -> db.execSQL(sql) }
+        }
+    }
+
+    /**
+     * The exact DDL of the 37 -> 38 step, as data for the plain unit
+     * test. Pages gain line-spacing, heading-size and accent-colour
+     * overrides (null = inherit, like every other page appearance
+     * field), so those three settings can be scoped per page instead of
+     * only section-wide. Additive only: existing pages inherit exactly
+     * as before. Backup v2 is generic over tables/columns, so the new
+     * columns are carried automatically.
+     */
+    val MIGRATION_37_38_SQL: List<String> = listOf(
+        "ALTER TABLE `note_pages` ADD COLUMN `lineSpacing` REAL",
+        "ALTER TABLE `note_pages` ADD COLUMN `headingScale` REAL",
+        "ALTER TABLE `note_pages` ADD COLUMN `accentColor` TEXT"
+    )
+
+    /** 37 -> 38: per-page line-spacing/heading/accent overrides. Additive. */
+    val MIGRATION_37_38 = object : Migration(37, 38) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            MIGRATION_37_38_SQL.forEach { sql -> db.execSQL(sql) }
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
         MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
         MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32,
-        MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36
+        MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36,
+        MIGRATION_36_37, MIGRATION_37_38
     )
 }

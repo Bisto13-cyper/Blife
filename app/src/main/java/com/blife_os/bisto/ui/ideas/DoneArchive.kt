@@ -70,6 +70,8 @@ import com.blife_os.bisto.ui.components.SettingsSection
 @Composable
 fun DoneArchiveDialog(
     ideas: List<IdeaEntity>,
+    /** Live mention titles, so archive search matches @Title text. */
+    mentionLabels: Map<String, String?> = emptyMap(),
     onOpen: (Long) -> Unit,
     onRestore: (Long) -> Unit,
     onDelete: (Long) -> Unit,
@@ -78,8 +80,10 @@ fun DoneArchiveDialog(
     var query by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf<IdeaEntity?>(null) }
     val byId = remember(ideas) { ideas.associateBy { it.id } }
-    val shown = remember(ideas, query) {
-        IdeaWorkflows.searchArchive(ideas.map { it.toLike() }, query)
+    val shown = remember(ideas, query, mentionLabels) {
+        IdeaWorkflows.searchArchive(ideas.map { it.toLike() }, query) { ref ->
+            mentionLabels[ref.toString()]
+        }
             .mapNotNull { byId[it.id] }
     }
 

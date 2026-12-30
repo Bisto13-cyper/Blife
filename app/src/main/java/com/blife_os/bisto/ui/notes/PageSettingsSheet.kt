@@ -60,10 +60,12 @@ fun CoverIconContent(
     icon: String,
     onPickCover: (() -> Unit)?,
     onClearCover: (() -> Unit)?,
-    onIconChange: ((String) -> Unit)?
+    onIconChange: ((String) -> Unit)?,
+    titleRes: Int = R.string.doc_cover,
+    noteRes: Int = R.string.doc_cover_icon_note
 ) {
-    SettingsSection(title = stringResource(R.string.doc_cover)) {
-    SettingsNote(stringResource(R.string.doc_cover_icon_note))
+    SettingsSection(title = stringResource(titleRes)) {
+    SettingsNote(stringResource(noteRes))
     Spacer(Modifier.size(8.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (coverUri != null) {

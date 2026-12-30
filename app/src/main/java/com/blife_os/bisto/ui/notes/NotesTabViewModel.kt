@@ -49,7 +49,13 @@ class NotesTabViewModel(application: Application) :
     override suspend fun insertDocument(title: String, groupId: Long): Long {
         val position = (notes.value.filter { it.groupId == groupId }
             .maxOfOrNull { it.position } ?: -1) + 1
-        return db.noteDao().insert(NoteEntity(title = title, groupId = groupId, position = position))
+        return db.noteDao().insert(
+            NoteEntity(
+                title = title, groupId = groupId, position = position,
+                icon = prefs.defaultIcon.value,
+                coverUri = prefs.defaultCover.value
+            )
+        )
     }
 
     val notes: StateFlow<List<NoteEntity>> = db.noteDao().observeAll()

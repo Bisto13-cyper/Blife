@@ -124,6 +124,35 @@ fun SheetsScreen(
     val trail = remember(groupRefs, currentGroup) {
         com.blife_os.bisto.core.SheetGroups.path(groupRefs, currentGroup)
     }
+
+    // Back steps up one level inside the tab before the home handler sees
+    // it: clear selection, clear the search query, leave the group for its
+    // parent. Registered after HomeScreen's handler, so the dispatcher
+    // runs this first while enabled; at the shelf it falls through to the
+    // main-tab / exit-confirmation chain.
+    val tabBack = com.blife_os.bisto.core.tabBackAction(
+        selecting = selecting,
+        searchOpen = query.isNotBlank(),
+        inGroup = currentGroup != com.blife_os.bisto.core.SheetGroups.NO_GROUP
+    )
+    androidx.activity.compose.BackHandler(
+        enabled = tabBack != com.blife_os.bisto.core.TabBackAction.NONE
+    ) {
+        when (tabBack) {
+            com.blife_os.bisto.core.TabBackAction.CLEAR_SELECTION -> {
+                selecting = false
+                chosen.clear()
+            }
+            com.blife_os.bisto.core.TabBackAction.CLOSE_SEARCH -> {
+                query = ""
+                viewModel.search("")
+            }
+            com.blife_os.bisto.core.TabBackAction.LEAVE_GROUP ->
+                currentGroup = trail.getOrNull(trail.size - 2)?.id
+                    ?: com.blife_os.bisto.core.SheetGroups.NO_GROUP
+            com.blife_os.bisto.core.TabBackAction.NONE -> Unit
+        }
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var answer by remember { mutableStateOf<String?>(null) }

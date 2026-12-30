@@ -196,7 +196,15 @@ object DocumentExport {
     data class GroupDocument(
         val folderPath: List<String>,
         val title: String,
-        val pages: List<String>
+        val pages: List<String>,
+        /** Live mention titles for [pages]; export renders @Title. */
+        val mentionLabels: Map<String, String?> = emptyMap(),
+        /** Table colours per page, embedded as table-style comments. */
+        val tableColors: List<List<com.blife_os.bisto.core.Tables.TableColors>> =
+            emptyList(),
+        /** Merged-cell spans per page, embedded in the same comments. */
+        val tableMerges: List<List<List<com.blife_os.bisto.core.CellSpan>>> =
+            emptyList()
     )
 
     fun safeName(name: String): String {
@@ -218,7 +226,15 @@ object DocumentExport {
      * written path and is named in [Outcome.missing] — never silently dropped.
      */
     fun exportDocument(
-        context: Context, folder: TreeFolder, title: String, pages: List<String>
+        context: Context,
+        folder: TreeFolder,
+        title: String,
+        pages: List<String>,
+        mentionLabels: Map<String, String?> = emptyMap(),
+        tableColors: List<List<com.blife_os.bisto.core.Tables.TableColors>> =
+            emptyList(),
+        tableMerges: List<List<List<com.blife_os.bisto.core.CellSpan>>> =
+            emptyList()
     ): Outcome {
         val missing = mutableListOf<String>()
         val imageMap = mutableMapOf<String, String>()
@@ -250,9 +266,13 @@ object DocumentExport {
                 }
             }
         }
-        val markdown = MarkdownFile.export(title, pages) { target ->
-            imageMap[target] ?: target
-        }
+        val markdown = MarkdownFile.export(
+            title, pages,
+            mentionLabel = { ref -> mentionLabels[ref.toString()] },
+            tableColors = tableColors,
+            tableMerges = tableMerges,
+            imageRewrite = { target -> imageMap[target] ?: target }
+        )
         val written = folder.writeFile(
             safeName(title) + ".md", "text/markdown", markdown.toByteArray()
         )
@@ -286,7 +306,11 @@ object DocumentExport {
                 failed = true
                 return@forEach
             }
-            val outcome = exportDocument(context, folder, document.title, document.pages)
+            val outcome = exportDocument(
+                context, folder, document.title, document.pages,
+                document.mentionLabels, document.tableColors,
+                document.tableMerges
+            )
             written += outcome.documents
             missing += outcome.missing
             warnings += outcome.warnings
@@ -318,8 +342,16 @@ object NoteAttachments {
     private fun folder(context: Context): File =
         File(context.filesDir, FOLDER).apply { if (!exists()) mkdirs() }
 
-    /** Copies the picked file in; returns the stored target and the name to show. */
-    fun copyInto(context: Context, uri: Uri): Pair<String, String>? = runCatching {
+    /** Why a picked file was not stored, so the screen can say which. */
+    sealed interface CopyResult {
+        data class Stored(val target: String, val displayName: String) : CopyResult
+        /** Over the backup limit; storing it would break every future backup. */
+        data object TooLarge : CopyResult
+        data object Failed : CopyResult
+    }
+
+    /** Copies the picked file in, capped at the whole-app backup limit. */
+    fun copyInto(context: Context, uri: Uri): CopyResult = runCatching {
         var displayName = ""
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { cursor -> if (cursor.moveToFirst()) displayName = cursor.getString(0).orEmpty() }
@@ -330,15 +362,20 @@ object NoteAttachments {
         val safe = displayName.replace(Regex("[/\\\\:*?\"<>|\\[\\]()\\u0000-\\u001F]"), "-")
             .trim().take(80).ifBlank { "attachment" }
         val file = File(folder(context), java.util.UUID.randomUUID().toString() + "-" + safe)
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            file.outputStream().use { output -> input.copyTo(output) }
-        } ?: return null
-        if (!file.exists() || file.length() == 0L) {
-            file.delete()
-            return null
+        val input = context.contentResolver.openInputStream(uri)
+            ?: return CopyResult.Failed
+        val outcome = input.use {
+            com.blife_os.bisto.core.StoredFiles.copyCapped(it, file)
         }
-        (FOLDER + "/" + file.name) to safe
-    }.getOrNull()
+        when (outcome) {
+            com.blife_os.bisto.core.StoredFiles.CopyOutcome.STORED ->
+                CopyResult.Stored(FOLDER + "/" + file.name, safe)
+            com.blife_os.bisto.core.StoredFiles.CopyOutcome.TOO_LARGE ->
+                CopyResult.TooLarge
+            com.blife_os.bisto.core.StoredFiles.CopyOutcome.EMPTY ->
+                CopyResult.Failed
+        }
+    }.getOrElse { CopyResult.Failed }
 
     fun resolve(context: Context, target: String): File? {
         if (!target.startsWith("$FOLDER/")) return null
@@ -365,6 +402,26 @@ object NoteAttachments {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
+            OpenResult.OPENED
+        }.getOrDefault(OpenResult.FAILED)
+    }
+
+    /** Shares the stored copy itself through a read-only FileProvider URI. */
+    fun share(context: Context, target: String, displayName: String): OpenResult {
+        val file = resolve(context, target) ?: return OpenResult.MISSING
+        return runCatching {
+            val uri = FileProvider.getUriForFile(
+                context, context.packageName + ".fileprovider", file
+            )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = DocumentExport.mimeOf(displayName)
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(
+                Intent.createChooser(intent, displayName)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
             OpenResult.OPENED
         }.getOrDefault(OpenResult.FAILED)
     }

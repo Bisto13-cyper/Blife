@@ -236,7 +236,10 @@ class TransferFeatures(
             // WorkManager state does not travel with the package: re-arm every
             // pending idea reminder (imported and pre-existing alike).
             runCatching {
-                IdeaRepository(db).pendingReminders().forEach { idea ->
+                IdeaRepository(db) {
+                    (context.applicationContext as com.blife_os.bisto.BlifeApplication)
+                        .preferences.protectedFilePaths()
+                }.pendingReminders().forEach { idea ->
                     ReminderScheduler.enqueueIdeaReminder(context, idea.id, idea.reminderAt!!)
                 }
             }

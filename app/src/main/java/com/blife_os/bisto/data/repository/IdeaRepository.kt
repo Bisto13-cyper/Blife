@@ -34,10 +34,14 @@ fun IdeaEntity.toLike(): IdeaLike = IdeaLike(
  * reminder decision the caller must apply to WorkManager, so scheduling can never drift
  * from the stored row: edit re-arms, completing or clearing cancels, delete cancels.
  */
-class IdeaRepository(private val db: BlifeDatabase) {
+class IdeaRepository(
+    private val db: BlifeDatabase,
+    /** Settings-held file paths deletion must never take; see [FileDeletionGuard]. */
+    protectedPaths: () -> Set<String>
+) {
 
     private val ideas = db.ideaDao()
-    private val blocks = NoteBlockRepository(db)
+    private val blocks = NoteBlockRepository(db, protectedPaths)
 
     suspend fun byId(id: Long): IdeaEntity? = ideas.byId(id)
 
@@ -46,7 +50,10 @@ class IdeaRepository(private val db: BlifeDatabase) {
      * scheduling, no file work — the document pages are materialised lazily by
      * ensureDocument when (and if) the idea is promoted and opened. Returns 0 for blank.
      */
-    suspend fun captureOneLine(text: String, groupId: Long = 0L): Long {
+    suspend fun captureOneLine(
+        text: String, groupId: Long = 0L,
+        icon: String = "", coverUri: String? = null
+    ): Long {
         val capture = IdeaWorkflows.parseCapture(text) ?: return 0L
         val position = (ideas.maxPositionInGroup(groupId) ?: -1) + 1
         return ideas.insert(
@@ -55,23 +62,37 @@ class IdeaRepository(private val db: BlifeDatabase) {
                 notes = capture.body,
                 kind = capture.kind,
                 groupId = groupId,
-                position = position
+                position = position,
+                icon = icon,
+                coverUri = coverUri
             )
         )
     }
 
-    suspend fun createFull(title: String = "", groupId: Long = 0L): Long {
+    suspend fun createFull(
+        title: String = "", groupId: Long = 0L,
+        icon: String = "", coverUri: String? = null
+    ): Long {
         val position = (ideas.maxPositionInGroup(groupId) ?: -1) + 1
         return ideas.insert(
-            IdeaEntity(title = title, kind = IdeaKind.FULL, groupId = groupId, position = position)
+            IdeaEntity(
+                title = title, kind = IdeaKind.FULL, groupId = groupId,
+                position = position, icon = icon, coverUri = coverUri
+            )
         )
     }
 
     /** A to-do idea: kind TODO explicitly, so it never depends on the legacy guess. */
-    suspend fun createTodo(title: String = "", groupId: Long = 0L): Long {
+    suspend fun createTodo(
+        title: String = "", groupId: Long = 0L,
+        icon: String = "", coverUri: String? = null
+    ): Long {
         val position = (ideas.maxPositionInGroup(groupId) ?: -1) + 1
         return ideas.insert(
-            IdeaEntity(title = title, kind = IdeaKind.TODO, groupId = groupId, position = position)
+            IdeaEntity(
+                title = title, kind = IdeaKind.TODO, groupId = groupId,
+                position = position, icon = icon, coverUri = coverUri
+            )
         )
     }
 

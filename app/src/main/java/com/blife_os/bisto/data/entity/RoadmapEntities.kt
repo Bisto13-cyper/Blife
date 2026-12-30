@@ -1,14 +1,25 @@
 package com.blife_os.bisto.data.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /** A map the user builds: a name, a cover, a tag, and a stack of steps. */
-@Entity(tableName = "roadmaps")
+@Entity(
+    tableName = "roadmaps",
+    indices = [Index(value = ["stableId"], unique = true)]
+)
 data class RoadmapEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val name: String,
+    /**
+     * Stable identity for @-mentions and relations (schema v37), beside
+     * the Long row id like every other linkable entity: renaming the
+     * roadmap never breaks a reference to it.
+     */
+    @ColumnInfo(defaultValue = "''")
+    val stableId: String = com.blife_os.bisto.core.StableIds.newId(),
     val tag: String = "",
     val coverUri: String? = null,
     val note: String = "",

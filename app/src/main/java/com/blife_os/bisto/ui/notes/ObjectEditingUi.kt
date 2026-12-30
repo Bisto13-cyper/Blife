@@ -32,18 +32,21 @@ import androidx.compose.ui.res.stringResource
  * exactly as before, a drag past touch slop (page scroll, table
  * scroll, column resize) cancels, and text selection inside a cell
  * only loses to a genuine stationary long-press, which then consumes
- * the rest of that gesture so the cell does not also select. The
- * duration is the system long-press timeout — Compose offers no
- * reliable per-gesture override, so none is promised in Settings.
+ * the rest of that gesture so the cell does not also select. The hold
+ * duration is the writer's Interactions choice: null follows the
+ * system long-press timeout, a custom value times this detector's own
+ * press wait (it already observes the press, so the timer is exact).
+ * The accessible alternative below never depends on the duration.
  */
 @Composable
 fun Modifier.objectLongPress(
     enabled: Boolean,
+    durationMs: Long? = null,
     onLongPress: () -> Unit
 ): Modifier {
     val latestOnLongPress by rememberUpdatedState(onLongPress)
     if (!enabled) return this
-    return this.pointerInput(enabled) {
+    return this.pointerInput(enabled, durationMs) {
         awaitPointerEventScope {
             while (true) {
                 val down = awaitPointerEvent(PointerEventPass.Initial)
@@ -52,7 +55,7 @@ fun Modifier.objectLongPress(
                 var cancelled = false
                 var released = false
                 val waited = withTimeoutOrNull(
-                    viewConfiguration.longPressTimeoutMillis
+                    durationMs ?: viewConfiguration.longPressTimeoutMillis
                 ) {
                     while (!cancelled && !released) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)

@@ -59,7 +59,7 @@ abstract class DocumentTabViewModel(
 
     protected val db = (application as BlifeApplication).database
     protected val prefs = (application as BlifeApplication).preferences
-    protected val blockRepo = NoteBlockRepository(db)
+    protected val blockRepo = NoteBlockRepository(db) { prefs.protectedFilePaths() }
     protected val groupRepo = DocumentGroupRepository(db)
     protected val historyRepo = com.blife_os.bisto.data.history.HistoryRepository(
         db, (application as BlifeApplication).filesDir
@@ -508,10 +508,19 @@ abstract class DocumentTabViewModel(
         }
     }
 
-    fun importPages(documentId: Long, texts: List<String>) {
+    fun importPages(
+        documentId: Long,
+        texts: List<String>,
+        tableColors: List<List<com.blife_os.bisto.core.Tables.TableColors>> =
+            emptyList(),
+        tableMerges: List<List<List<com.blife_os.bisto.core.CellSpan>>> =
+            emptyList()
+    ) {
         if (texts.isEmpty()) return
         runSave {
-            val firstImported = blockRepo.importPages(ownerKind, documentId, texts)
+            val firstImported = blockRepo.importPages(
+                ownerKind, documentId, texts, tableColors, tableMerges
+            )
             refreshPagesLocked()
             if (firstImported >= 0) {
                 _pageIndex.value = firstImported.coerceAtMost(_pages.value.lastIndex)
@@ -531,6 +540,11 @@ abstract class DocumentTabViewModel(
                 PageField.MARGIN_COLOR -> page.copy(marginColor = value)
                 PageField.BACKGROUND_IMAGE -> page.copy(backgroundImage = value)
                 PageField.ALIGNMENT -> page.copy(alignment = value)
+                PageField.LINE_SPACING ->
+                    page.copy(lineSpacing = value?.toFloatOrNull())
+                PageField.HEADING_SIZE ->
+                    page.copy(headingScale = value?.toFloatOrNull())
+                PageField.ACCENT_COLOR -> page.copy(accentColor = value)
             }
         }
         viewModelScope.launch {
@@ -545,6 +559,11 @@ abstract class DocumentTabViewModel(
                     PageField.MARGIN_COLOR -> dao.setMarginColor(pageId, value)
                     PageField.BACKGROUND_IMAGE -> dao.setBackgroundImage(pageId, value)
                     PageField.ALIGNMENT -> dao.setAlignment(pageId, value)
+                    PageField.LINE_SPACING ->
+                        dao.setLineSpacing(pageId, value?.toFloatOrNull())
+                    PageField.HEADING_SIZE ->
+                        dao.setHeadingScale(pageId, value?.toFloatOrNull())
+                    PageField.ACCENT_COLOR -> dao.setAccentColor(pageId, value)
                 }
             }.onFailure { failure ->
                 _saveError.value = failure.message
@@ -575,6 +594,11 @@ abstract class DocumentTabViewModel(
                 PageField.MARGIN_COLOR -> page.copy(marginColor = value)
                 PageField.BACKGROUND_IMAGE -> page.copy(backgroundImage = value)
                 PageField.ALIGNMENT -> page.copy(alignment = value)
+                PageField.LINE_SPACING ->
+                    page.copy(lineSpacing = value?.toFloatOrNull())
+                PageField.HEADING_SIZE ->
+                    page.copy(headingScale = value?.toFloatOrNull())
+                PageField.ACCENT_COLOR -> page.copy(accentColor = value)
             }
         }
         runSave {
@@ -589,6 +613,11 @@ abstract class DocumentTabViewModel(
                     PageField.MARGIN_COLOR -> dao.setMarginColor(page.id, value)
                     PageField.BACKGROUND_IMAGE -> dao.setBackgroundImage(page.id, value)
                     PageField.ALIGNMENT -> dao.setAlignment(page.id, value)
+                    PageField.LINE_SPACING ->
+                        dao.setLineSpacing(page.id, value?.toFloatOrNull())
+                    PageField.HEADING_SIZE ->
+                        dao.setHeadingScale(page.id, value?.toFloatOrNull())
+                    PageField.ACCENT_COLOR -> dao.setAccentColor(page.id, value)
                 }
             }
             refreshPagesLocked()
@@ -603,19 +632,67 @@ abstract class DocumentTabViewModel(
         paper = page.paper, background = page.background, ink = page.ink,
         fontSp = page.fontSp, font = page.font,
         marginColor = page.marginColor, backgroundImage = page.backgroundImage,
-        alignment = page.alignment
+        alignment = page.alignment, lineSpacing = page.lineSpacing,
+        headingScale = page.headingScale, accentColor = page.accentColor
     )
+
+    // ---- cancellable document-scope applies (settings session) ----
+
+    private val documentScopeUndo = com.blife_os.bisto.core.DocumentScopeUndo()
+    private var documentScopeDocumentId: Long? = null
+    private val _hasDocumentScopeUndo = MutableStateFlow(false)
+
+    /** True once this session wrote to all pages; makes the session dirty. */
+    val hasDocumentScopeUndo: StateFlow<Boolean> = _hasDocumentScopeUndo.asStateFlow()
 
     /**
      * "All pages in this document" scope: writes one field to every page
      * of the open document (bulk ALL), leaving other documents and the
-     * section defaults untouched.
+     * section defaults untouched. The first such write in a settings
+     * session snapshots every page's style fields first, so the
+     * session's Cancel can undo it (theme applies included: they are
+     * eight of these writes). Page-overview bulk edits are not session
+     * edits and never enter this snapshot.
      */
     fun applyFieldToDocument(field: PageField, value: String?) {
+        if (documentScopeDocumentId != openDocumentId) {
+            documentScopeUndo.clear()
+            documentScopeDocumentId = openDocumentId
+        }
+        documentScopeUndo.recordBeforeWrite(
+            _pages.value.map { it.id to overridesOf(it) }
+        )
+        _hasDocumentScopeUndo.value = true
         applyBulk(
             openDocumentId, _pages.value.map { it.id }, field, value,
             PageDefaults.BulkMode.ALL
         )
+    }
+
+    /**
+     * Settings Cancel: write back every page style field the session's
+     * document-scope applies changed, then drop the snapshot. Runs
+     * before the session snapshot restore, so the current page ends at
+     * its session-opening values even if it was edited on its own first.
+     */
+    fun cancelDocumentScope() {
+        if (!documentScopeUndo.hasSnapshot) return
+        val writes = documentScopeUndo.restoreWrites(
+            _pages.value.map { it.id to overridesOf(it) }
+        )
+        documentScopeUndo.clear()
+        documentScopeDocumentId = null
+        _hasDocumentScopeUndo.value = false
+        writes.forEach { (pageId, field, value) ->
+            setPageOverride(openDocumentId, pageId, field, value)
+        }
+    }
+
+    /** Settings Done: the document-scope changes stand; drop the snapshot. */
+    fun commitDocumentScope() {
+        documentScopeUndo.clear()
+        documentScopeDocumentId = null
+        _hasDocumentScopeUndo.value = false
     }
 
     /** The bottom bar back to this section's own default tool set. */
@@ -646,7 +723,8 @@ abstract class DocumentTabViewModel(
         _pages.value = _pages.value.map { page ->
             if (page.id != pageId) page else page.copy(
                 paper = null, background = null, ink = null, fontSp = null, font = null,
-                marginColor = null, backgroundImage = null, alignment = null
+                marginColor = null, backgroundImage = null, alignment = null,
+                lineSpacing = null, headingScale = null, accentColor = null
             )
         }
         viewModelScope.launch {
@@ -660,6 +738,9 @@ abstract class DocumentTabViewModel(
                 dao.setMarginColor(pageId, null)
                 dao.setBackgroundImage(pageId, null)
                 dao.setAlignment(pageId, null)
+                dao.setLineSpacing(pageId, null)
+                dao.setHeadingScale(pageId, null)
+                dao.setAccentColor(pageId, null)
             }.onFailure { failure ->
                 _saveError.value = failure.message
                 _saveState.value = SaveState.FAILED
@@ -728,6 +809,13 @@ abstract class DocumentTabViewModel(
     val pageTemplate = prefs.pageTemplateFor(section)
     fun setPageTemplate(template: com.blife_os.bisto.core.PageTemplate) =
         prefs.setPageTemplateFor(section, template)
+
+    /** Icon/cover new documents in this section start with. */
+    val defaultIcon = prefs.defaultIconFor(section)
+    fun setDefaultIcon(icon: String) = prefs.setDefaultIconFor(section, icon)
+
+    val defaultCover = prefs.defaultCoverFor(section)
+    fun setDefaultCover(path: String?) = prefs.setDefaultCoverFor(section, path)
 
     /** Saved themes are global: one store shared by Notes and Ideas. */
     val notesThemes = prefs.notesThemes
@@ -853,6 +941,16 @@ abstract class DocumentTabViewModel(
 
     // ---------- import / export helpers ----------
 
+    /**
+     * Live mention titles for [texts] (`kind:stableId` -> title, null =
+     * unavailable), so export/PDF/search render `@Title` and never the
+     * raw token. Themes resolve from preferences, the rest from tables.
+     */
+    suspend fun mentionLabelsFor(texts: List<String>): Map<String, String?> =
+        com.blife_os.bisto.data.relation.MentionRepository(db) {
+            prefs.notesThemes.value
+        }.labelsFor(texts)
+
     /** Every page's text for a document that may not be open (group export). */
     suspend fun pagesTexts(documentId: Long): List<String> {
         val pages = blockRepo.pagesFor(ownerKind, documentId)
@@ -862,17 +960,146 @@ abstract class DocumentTabViewModel(
     }
 
     /**
-     * Every note with its pages, for "Export all notes" (spec §2.6). Notes
-     * only, whichever tab asks; a note with no page rows exports its body.
+     * Table colours aligned with a page's tables in order, read from the
+     * table blocks' data. A table that is not a table block (typed into
+     * a text block, inside a toggle) aligns as empty colours.
      */
-    suspend fun allNotesForExport(): List<Pair<String, List<String>>> =
+    private fun tableColorsOf(
+        blocks: List<NoteBlockEntity>
+    ): List<com.blife_os.bisto.core.Tables.TableColors> {
+        val colors = mutableListOf<com.blife_os.bisto.core.Tables.TableColors>()
+        blocks.forEach { block ->
+            val tablesHere =
+                com.blife_os.bisto.core.Tables.tables(block.content).size
+            repeat(tablesHere) { index ->
+                colors += if (index == 0 &&
+                    block.kind ==
+                    com.blife_os.bisto.core.BlockSplit.Kind.TABLE.name
+                ) {
+                    com.blife_os.bisto.core.Tables.parseColors(block.data)
+                } else {
+                    com.blife_os.bisto.core.Tables.TableColors()
+                }
+            }
+        }
+        return colors
+    }
+
+    /**
+     * The open document's table colours, one list per page aligned with
+     * [pages]. The open page reads its in-memory blocks (exact, even
+     * before autosave lands); other pages read their stored blocks.
+     */
+    suspend fun tableColorsForOpenDocument():
+        List<List<com.blife_os.bisto.core.Tables.TableColors>> =
+        _pages.value.map { page ->
+            val pageBlocks = if (page.id == _blocksPageId.value) {
+                _blocks.value
+            } else {
+                blockRepo.forPage(page.id)
+            }
+            tableColorsOf(pageBlocks)
+        }
+
+    /**
+     * Every colour the open document already uses, for the colour
+     * picker's eyedropper: ink in the text, table colours, page
+     * choices, section defaults, external/toolbar colours and saved
+     * themes. Read fresh each call; nothing is stored for this.
+     */
+    suspend fun documentColors(): List<String> {
+        val pages = _pages.value
+        val defaults = pageDefaults.value.look
+        return com.blife_os.bisto.core.DocumentColors.collect(
+            pageTexts = pages.map { it.text },
+            tableColors = tableColorsForOpenDocument().flatten(),
+            pageOverrides = pages.map { overridesOf(it) },
+            extra = listOf(
+                defaults.background, defaults.marginColor,
+                defaults.accentColor,
+                com.blife_os.bisto.core.BlifeColor.normalize(defaults.ink),
+                notesExternalColor.value, topToolbarColor.value,
+                toolbarColor.value
+            ) + com.blife_os.bisto.core.DocumentColors
+                .ofThemes(notesThemes.value)
+        )
+    }
+
+    /** Table colours for a document that may not be open (group export). */
+    suspend fun tableColorsForDocument(documentId: Long):
+        List<List<com.blife_os.bisto.core.Tables.TableColors>> =
+        blockRepo.pagesFor(ownerKind, documentId).map { page ->
+            tableColorsOf(blockRepo.forPage(page.id))
+        }
+
+    /** Merged-cell spans aligned like [tableColorsOf]. */
+    private fun tableMergesOf(
+        blocks: List<NoteBlockEntity>
+    ): List<List<com.blife_os.bisto.core.CellSpan>> {
+        val merges = mutableListOf<List<com.blife_os.bisto.core.CellSpan>>()
+        blocks.forEach { block ->
+            val tablesHere =
+                com.blife_os.bisto.core.Tables.tables(block.content).size
+            repeat(tablesHere) { index ->
+                merges += if (index == 0 &&
+                    block.kind ==
+                    com.blife_os.bisto.core.BlockSplit.Kind.TABLE.name
+                ) {
+                    com.blife_os.bisto.core.TableMerge.parse(block.data)
+                } else {
+                    emptyList()
+                }
+            }
+        }
+        return merges
+    }
+
+    /** The open document's merged-cell spans, aligned like its colours. */
+    suspend fun tableMergesForOpenDocument():
+        List<List<List<com.blife_os.bisto.core.CellSpan>>> =
+        _pages.value.map { page ->
+            val pageBlocks = if (page.id == _blocksPageId.value) {
+                _blocks.value
+            } else {
+                blockRepo.forPage(page.id)
+            }
+            tableMergesOf(pageBlocks)
+        }
+
+    /** Merged-cell spans for a document that may not be open. */
+    suspend fun tableMergesForDocument(documentId: Long):
+        List<List<List<com.blife_os.bisto.core.CellSpan>>> =
+        blockRepo.pagesFor(ownerKind, documentId).map { page ->
+            tableMergesOf(blockRepo.forPage(page.id))
+        }
+
+    /**
+     * Every note with its pages and table colours, for "Export all
+     * notes" (spec §2.6). Notes only, whichever tab asks; a note with no
+     * page rows exports its body.
+     */
+    /** One note ready for Markdown export, colours and merges aligned. */
+    data class ExportNote(
+        val title: String,
+        val pages: List<String>,
+        val tableColors: List<List<com.blife_os.bisto.core.Tables.TableColors>>,
+        val tableMerges: List<List<List<com.blife_os.bisto.core.CellSpan>>>
+    )
+
+    suspend fun allNotesForExport(): List<ExportNote> =
         db.noteDao().listAll().map { note ->
             val pages = blockRepo.pagesFor(NotePageEntity.OWNER_NOTE, note.id)
-            note.title to if (pages.isNotEmpty()) {
-                pages.map { it.text }
-            } else {
-                listOf(note.bodyMarkdown)
-            }
+            val pageBlocks = pages.map { page -> blockRepo.forPage(page.id) }
+            ExportNote(
+                note.title,
+                if (pages.isNotEmpty()) {
+                    pages.map { it.text }
+                } else {
+                    listOf(note.bodyMarkdown)
+                },
+                pageBlocks.map { tableColorsOf(it) },
+                pageBlocks.map { tableMergesOf(it) }
+            )
         }
 
     /** Markdown import as a brand new document in [groupId]; [onCreated] gets its id. */
@@ -880,11 +1107,19 @@ abstract class DocumentTabViewModel(
         title: String,
         groupId: Long,
         texts: List<String>,
+        tableColors: List<List<com.blife_os.bisto.core.Tables.TableColors>> =
+            emptyList(),
+        tableMerges: List<List<List<com.blife_os.bisto.core.CellSpan>>> =
+            emptyList(),
         onCreated: (Long) -> Unit = {}
     ) {
         runSave {
             val id = insertDocument(title, groupId)
-            if (texts.isNotEmpty()) blockRepo.importPages(ownerKind, id, texts)
+            if (texts.isNotEmpty()) {
+                blockRepo.importPages(
+                    ownerKind, id, texts, tableColors, tableMerges
+                )
+            }
             onCreated(id)
         }
     }
@@ -1091,8 +1326,19 @@ abstract class DocumentTabViewModel(
     /** Only app-relative image copies are ever deleted, and only once unreferenced. */
     protected suspend fun deleteImageFiles(targets: Set<String>) {
         if (targets.isEmpty()) return
+        // Undo/redo snapshots of this document's pages may still reference
+        // a candidate (deleting a block records its text first); those
+        // files survive until the snapshot is evicted. History versions,
+        // settings and live covers were already checked by the repository
+        // guard before these targets reached here.
+        val undoReferenced = com.blife_os.bisto.core.FileReferences.referencedAmong(
+            targets,
+            histories.values.flatMap { it.snapshotTexts() }
+        )
+        val deletable = targets - undoReferenced
+        if (deletable.isEmpty()) return
         withContext(Dispatchers.IO) {
-            targets.forEach { target ->
+            deletable.forEach { target ->
                 if ((target.startsWith("images/") || target.startsWith("attachments/")) &&
                     ".." !in target
                 ) {

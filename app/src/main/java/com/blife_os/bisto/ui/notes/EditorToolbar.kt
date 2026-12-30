@@ -57,6 +57,8 @@ fun EditorToolbar(
     onDivider: () -> Unit,
     onTable: () -> Unit,
     onToggle: () -> Unit,
+    onIndent: () -> Unit = {},
+    onOutdent: () -> Unit = {},
     onBlock: () -> Unit,
     onImage: () -> Unit,
     actions: List<com.blife_os.bisto.core.EditorAction> = com.blife_os.bisto.core.EditorToolbarModel.notesDefault,
@@ -121,6 +123,8 @@ fun EditorToolbar(
                 com.blife_os.bisto.core.EditorAction.DIVIDER -> ToolButton(action.glyph, glyphSp = iconSizeSp ?: if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onDivider)
                 com.blife_os.bisto.core.EditorAction.TABLE -> ToolButton(action.glyph, glyphSp = iconSizeSp ?: if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onTable)
                 com.blife_os.bisto.core.EditorAction.TOGGLE -> ToolButton(action.glyph, glyphSp = iconSizeSp ?: if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onToggle)
+                com.blife_os.bisto.core.EditorAction.INDENT -> ToolButton(action.glyph, glyphSp = iconSizeSp ?: if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onIndent)
+                com.blife_os.bisto.core.EditorAction.OUTDENT -> ToolButton(action.glyph, glyphSp = iconSizeSp ?: if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onOutdent)
                 com.blife_os.bisto.core.EditorAction.BLOCK -> ToolButton(action.glyph, glyphSp = iconSizeSp ?: if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onBlock)
                 com.blife_os.bisto.core.EditorAction.IMAGE -> ToolButton(action.glyph, glyphSp = iconSizeSp ?: if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onImage)
                 com.blife_os.bisto.core.EditorAction.UNDO -> ToolButton(action.glyph, glyphSp = iconSizeSp ?: if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onUndo, enabled = canUndo)
@@ -201,6 +205,8 @@ private fun actionDescription(action: com.blife_os.bisto.core.EditorAction): Str
             com.blife_os.bisto.core.EditorAction.DIVIDER -> R.string.a11y_editor_divider
             com.blife_os.bisto.core.EditorAction.TABLE -> R.string.a11y_editor_table
             com.blife_os.bisto.core.EditorAction.TOGGLE -> R.string.a11y_editor_toggle
+            com.blife_os.bisto.core.EditorAction.INDENT -> R.string.a11y_editor_indent
+            com.blife_os.bisto.core.EditorAction.OUTDENT -> R.string.a11y_editor_outdent
             com.blife_os.bisto.core.EditorAction.BLOCK -> R.string.a11y_editor_block
             com.blife_os.bisto.core.EditorAction.IMAGE -> R.string.a11y_editor_image
             com.blife_os.bisto.core.EditorAction.PREV -> R.string.a11y_editor_prev

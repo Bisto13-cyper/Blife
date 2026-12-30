@@ -27,11 +27,16 @@ object NotePdf {
     private const val MAX_IMAGE_HEIGHT = 340f
 
     /** All pages of a document, with images resolved against the app's own copies. */
-    fun build(context: Context, title: String, pages: List<String>): ByteArray {
+    fun build(
+        context: Context,
+        title: String,
+        pages: List<String>,
+        mentionLabel: (com.blife_os.bisto.core.EntityRef) -> String? = { null }
+    ): ByteArray {
         val usable = PAGE_WIDTH - MARGIN * 2
         val paints = Paints()
         val rows = mutableListOf<PdfLayout.Row>()
-        PdfLayout.assemble(title, pages).forEach { row ->
+        PdfLayout.assemble(title, pages, mentionLabel).forEach { row ->
             when (row.kind) {
                 PdfRowKind.PAGE_BREAK -> rows += row
                 PdfRowKind.IMAGE -> {
@@ -73,11 +78,15 @@ object NotePdf {
     }
 
     /** One markdown text as a PDF, for callers that have no page list. */
-    fun build(title: String, markdown: String): ByteArray {
+    fun build(
+        title: String,
+        markdown: String,
+        mentionLabel: (com.blife_os.bisto.core.EntityRef) -> String? = { null }
+    ): ByteArray {
         val paints = Paints()
         val usable = PAGE_WIDTH - MARGIN * 2
         val rows = mutableListOf<PdfLayout.Row>()
-        PdfLayout.assemble(title, listOf(markdown)).forEach { row ->
+        PdfLayout.assemble(title, listOf(markdown), mentionLabel).forEach { row ->
             if (row.kind == PdfRowKind.BLANK || row.kind == PdfRowKind.DIVIDER ||
                 row.kind == PdfRowKind.PAGE_BREAK
             ) {

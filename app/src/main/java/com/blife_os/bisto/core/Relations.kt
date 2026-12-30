@@ -30,7 +30,10 @@ enum class EntityKind(val wire: String) {
 
     /** Reserved for the deferred modules: they join without a schema change. */
     TASK("task"),
-    ROADMAP("roadmap");
+    ROADMAP("roadmap"),
+
+    /** A saved Notes theme; its stable id lives in preferences with it. */
+    THEME("theme");
 
     companion object {
         fun fromWire(wire: String): EntityKind? =

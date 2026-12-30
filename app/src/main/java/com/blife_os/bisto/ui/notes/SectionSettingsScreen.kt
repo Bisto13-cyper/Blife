@@ -102,6 +102,11 @@ class SectionSettingsExtras(
     val onConfirmDelete: (Boolean) -> Unit,
     val pageTemplate: PageTemplate,
     val onPageTemplate: (PageTemplate) -> Unit,
+    /** Icon/cover new documents in this section start with. */
+    val defaultIcon: String,
+    val onDefaultIcon: (String) -> Unit,
+    val defaultCover: String?,
+    val onDefaultCover: (String?) -> Unit,
     /** Saved themes are global, shared by both sections. */
     val themes: List<NotesTheme>,
     val themeCategories: List<String>,
@@ -178,7 +183,9 @@ fun SectionSettingsDialog(
         toolbarCompact = extras.toolbarCompact,
         toolbarIconSize = extras.toolbarIconSize,
         confirmDelete = extras.confirmDelete,
-        pageTemplate = extras.pageTemplate
+        pageTemplate = extras.pageTemplate,
+        defaultIcon = extras.defaultIcon,
+        defaultCover = extras.defaultCover
     )
     val snapshot = remember { bundle }
     val dirty = bundle != snapshot
@@ -222,6 +229,12 @@ fun SectionSettingsDialog(
         }
         if (extras.pageTemplate != s.pageTemplate) {
             extras.onPageTemplate(s.pageTemplate)
+        }
+        if (extras.defaultIcon != s.defaultIcon) {
+            extras.onDefaultIcon(s.defaultIcon)
+        }
+        if (extras.defaultCover != s.defaultCover) {
+            extras.onDefaultCover(s.defaultCover)
         }
     }
 
@@ -287,9 +300,23 @@ fun SectionSettingsDialog(
         SettingsRowKind.OTHER,
         extras.lineSpacing != NotesSettings.DEFAULT_LINE_SPACING
     )
+    val showHeadingSize = visible(
+        groupAppearance, stringResource(R.string.settings_heading_size),
+        SettingsRowKind.OTHER,
+        look.headingScale != defaultLook.headingScale
+    )
+    val showAccent = visible(
+        groupAppearance, stringResource(R.string.settings_accent_color),
+        SettingsRowKind.COLOR, look.accentColor != null
+    )
     val showThemes = visible(
         groupAppearance, stringResource(R.string.settings_themes),
         SettingsRowKind.OTHER, false
+    )
+    val showDefaultIconCover = visible(
+        groupLook, stringResource(R.string.settings_default_icon_cover),
+        SettingsRowKind.OTHER,
+        extras.defaultIcon.isNotBlank() || extras.defaultCover != null
     )
     val showExternal = visible(
         groupLook, stringResource(R.string.settings_external_color),
@@ -375,7 +402,8 @@ fun SectionSettingsDialog(
     val anyVisible = listOf(
         showPageBg, showMargin, showTopToolbar, showBottomToolbar,
         showTextColor, showPaper, showAlignment, showTextSize,
-        showLineSpacing, showThemes, showExternal, showMoving,
+        showLineSpacing, showHeadingSize, showAccent, showThemes,
+        showExternal, showDefaultIconCover, showMoving,
         showDirection, showMarginDp, showSeparator, showAnimations,
         showTransition, showTransitionSpeed, showIconSize, showDensity,
         showTemplate, showConfirmDelete, showBackup, showRestore,
@@ -446,7 +474,8 @@ fun SectionSettingsDialog(
 
             if (showPageBg || showMargin || showTopToolbar ||
                 showBottomToolbar || showTextColor || showPaper ||
-                showAlignment || showTextSize || showLineSpacing || showThemes
+                showAlignment || showTextSize || showLineSpacing ||
+                showHeadingSize || showAccent || showThemes
             ) {
                 SettingsSection(groupAppearance, scopeLabel) {
                     SettingsNote(
@@ -633,6 +662,75 @@ fun SectionSettingsDialog(
                             }
                         }
                     }
+                    if (showHeadingSize) {
+                        SettingsDivider()
+                        SettingsLabelledContent(
+                            title = stringResource(
+                                R.string.settings_heading_size
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.horizontalScroll(
+                                    rememberScrollState()
+                                ),
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(6.dp)
+                            ) {
+                                NotesSettings.headingScaleChoices
+                                    .forEach { scale ->
+                                        FilterChip(
+                                            selected = look.headingScale == scale,
+                                            onClick = {
+                                                updateLook {
+                                                    it.copy(headingScale = scale)
+                                                }
+                                            },
+                                            label = {
+                                                Text(
+                                                    stringResource(
+                                                        when (scale) {
+                                                            0.85f -> R.string
+                                                                .settings_heading_compact
+                                                            1.15f -> R.string
+                                                                .settings_heading_large
+                                                            1.3f -> R.string
+                                                                .settings_heading_extra
+                                                            else -> R.string
+                                                                .settings_heading_default
+                                                        }
+                                                    )
+                                                )
+                                            }
+                                        )
+                                    }
+                            }
+                        }
+                    }
+                    if (showAccent) {
+                        SettingsDivider()
+                        SettingsColorRow(
+                            title = stringResource(
+                                R.string.settings_accent_color
+                            ),
+                            body = stringResource(
+                                R.string.settings_accent_color_body
+                            ),
+                            value = look.accentColor,
+                            valueLabel = look.accentColor
+                                ?: stringResource(R.string.settings_value_auto),
+                            allowClear = true,
+                            clearLabel = stringResource(
+                                R.string.settings_value_auto
+                            ),
+                            sampleColors = listOfNotNull(
+                                look.background, look.marginColor,
+                                externalColor, toolbarColor, topToolbarColor
+                            ),
+                            onValueChange = {
+                                updateLook { l -> l.copy(accentColor = it) }
+                            }
+                        )
+                    }
                     if (showThemes) {
                         SettingsDivider()
                         SettingsActionRow(
@@ -659,6 +757,32 @@ fun SectionSettingsDialog(
                         onValueChange = onExternalColor
                     )
                 }
+            }
+
+            if (showDefaultIconCover) {
+                val coverContext = LocalContext.current
+                val coverScope = rememberCoroutineScope()
+                val pickDefaultCover = rememberLauncherForActivityResult(
+                    ActivityResultContracts.OpenDocument()
+                ) { uri ->
+                    if (uri != null) {
+                        coverScope.launch {
+                            val copied = withContext(Dispatchers.IO) {
+                                NoteImages.copyInto(coverContext, uri)
+                            }
+                            if (copied != null) extras.onDefaultCover(copied)
+                        }
+                    }
+                }
+                CoverIconContent(
+                    coverUri = extras.defaultCover,
+                    icon = extras.defaultIcon,
+                    onPickCover = { pickDefaultCover.launch(arrayOf("image/*")) },
+                    onClearCover = { extras.onDefaultCover(null) },
+                    onIconChange = extras.onDefaultIcon,
+                    titleRes = R.string.settings_default_icon_cover,
+                    noteRes = R.string.settings_default_icon_cover_note
+                )
             }
 
             if (showMoving || showDirection || showMarginDp || showSeparator ||
@@ -1140,7 +1264,9 @@ private data class SectionBundle(
     val toolbarCompact: Boolean,
     val toolbarIconSize: ToolbarIconSize,
     val confirmDelete: Boolean,
-    val pageTemplate: PageTemplate
+    val pageTemplate: PageTemplate,
+    val defaultIcon: String,
+    val defaultCover: String?
 )
 
 /**

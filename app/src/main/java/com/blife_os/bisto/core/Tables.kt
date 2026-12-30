@@ -417,9 +417,9 @@ object Tables {
      * Stored in the block's data field beside the column widths, so changing
      * a colour never rebuilds the table, touches its cells or dimensions,
      * and backup carries it with the data field it already carries.
-     * Markdown export stays pipe text (colours do not travel in .md), as
-     * widths already do; the app's own backup/import carries the data field
-     * verbatim, so styles survive there.
+     * Markdown export embeds the colours in a `blife:table-style` HTML
+     * comment above the plain pipe table (see MarkdownFile) and import
+     * restores them into the block data; column widths stay app-only.
      *
      * Versioned structure: `tableStyleV=1` marks the Phase 3 fields.
      * Legacy keys keep their meaning — `tableBg` (table background, also

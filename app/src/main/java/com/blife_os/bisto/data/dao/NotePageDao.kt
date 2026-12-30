@@ -75,6 +75,15 @@ interface NotePageDao {
     @Query("UPDATE note_pages SET alignment = :alignment WHERE id = :id")
     suspend fun setAlignment(id: Long, alignment: String?)
 
+    @Query("UPDATE note_pages SET lineSpacing = :lineSpacing WHERE id = :id")
+    suspend fun setLineSpacing(id: Long, lineSpacing: Float?)
+
+    @Query("UPDATE note_pages SET headingScale = :headingScale WHERE id = :id")
+    suspend fun setHeadingScale(id: Long, headingScale: Float?)
+
+    @Query("UPDATE note_pages SET accentColor = :accentColor WHERE id = :id")
+    suspend fun setAccentColor(id: Long, accentColor: String?)
+
     /** Every page of one owner kind, for the Storage category's real numbers. */
     @Query("SELECT COUNT(*) FROM note_pages WHERE ownerKind = :kind")
     suspend fun countForKind(kind: String): Int

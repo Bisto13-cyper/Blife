@@ -2,7 +2,10 @@ package com.blife_os.bisto.data.history
 
 import androidx.room.withTransaction
 import com.blife_os.bisto.core.DocumentDerived
+import com.blife_os.bisto.core.FileReferences
 import com.blife_os.bisto.core.HistoryCore
+import com.blife_os.bisto.core.SheetHistory
+import com.blife_os.bisto.core.SheetType
 import com.blife_os.bisto.core.StableIds
 import com.blife_os.bisto.data.BlifeDatabase
 import com.blife_os.bisto.data.entity.HistoryBlobEntity
@@ -13,7 +16,9 @@ import kotlinx.coroutines.flow.Flow
 import java.io.File
 
 /**
- * Bounded local version history for Notes/Ideas documents (Phase 8).
+ * Bounded local version history for Notes/Ideas documents (Phase 8)
+ * and Sheets, which reuse the same blob/manifest store with
+ * ownerKind "sheet" (see [SheetHistory]).
  *
  * Capture reads the live document (metadata row + pages + blocks) and
  * stores a complete manifest plus only the block blobs that are not
@@ -82,6 +87,8 @@ class HistoryRepository(
         label: String = "",
         now: Long = System.currentTimeMillis()
     ): CaptureResult {
+        // Sheets have their own capture path; never snapshot one as a note.
+        if (kind == SheetHistory.OWNER_KIND) return CaptureResult.DocumentMissing
         val snapshot = snapshotOf(kind, documentId) ?: return CaptureResult.DocumentMissing
         val (stableId, manifest, blockSnapshots) = snapshot
         if (!HistoryCore.shouldCapture(
@@ -160,7 +167,13 @@ class HistoryRepository(
                 fontSp = page.fontSp,
                 font = page.font,
                 blocks = pageBlocks.map { it.id to it.hash },
-                title = page.title
+                title = page.title,
+                marginColor = page.marginColor,
+                backgroundImage = page.backgroundImage,
+                alignment = page.alignment,
+                lineSpacing = page.lineSpacing,
+                headingScale = page.headingScale,
+                accentColor = page.accentColor
             )
         }
         val manifest = HistoryCore.Manifest(
@@ -225,6 +238,198 @@ class HistoryRepository(
             }
         }
 
+
+    // -----------------------------------------------------------------
+    // Sheets: same store, ownerKind "sheet". Retention, pinning, usage
+    // and cleanup already cover these versions because a sheet version
+    // is an ordinary manifest whose blobs are its rows.
+    // -----------------------------------------------------------------
+
+    /** The sheet's current state as a snapshot, or null if it is gone. */
+    suspend fun snapshotSheet(sheetId: Long): SheetHistory.SheetSnapshot? {
+        val sheet = db.sheetDao().byId(sheetId) ?: return null
+        return SheetHistory.SheetSnapshot(
+            stableId = sheet.stableId,
+            title = sheet.title,
+            type = sheet.type.name,
+            coverUri = sheet.coverUri,
+            columnsJson = sheet.columnsJson,
+            bandsJson = sheet.bandsJson,
+            restrictScores = sheet.restrictScores,
+            tint = sheet.tint,
+            groupId = sheet.groupId,
+            themeJson = sheet.themeJson,
+            note = sheet.note,
+            specialRowsJson = sheet.specialRowsJson,
+            sourceModelId = sheet.sourceModelId,
+            rulesJson = sheet.rulesJson,
+            rows = db.sheetRowDao().forSheet(sheetId).map { row ->
+                SheetHistory.RowSnapshot(
+                    stableId = row.stableId,
+                    position = row.position,
+                    cellsJson = row.cellsJson,
+                    createdAt = row.createdAt,
+                    updatedAt = row.updatedAt
+                )
+            },
+            views = db.sheetViewDao().forSheet(sheetId).map { view ->
+                SheetHistory.ViewSnapshot(
+                    name = view.name,
+                    kind = view.kind,
+                    configJson = view.configJson,
+                    position = view.position,
+                    createdAt = view.createdAt,
+                    updatedAt = view.updatedAt
+                )
+            }
+        )
+    }
+
+    /** Capture the sheet's current state as a version. */
+    suspend fun captureSheet(
+        sheetId: Long,
+        policy: HistoryCore.Policy,
+        trigger: HistoryCore.Trigger,
+        label: String = "",
+        now: Long = System.currentTimeMillis()
+    ): CaptureResult {
+        val snapshot = snapshotSheet(sheetId)
+            ?: return CaptureResult.DocumentMissing
+        if (!HistoryCore.shouldCapture(
+                policy, trigger,
+                lastCaptureAt(SheetHistory.OWNER_KIND, snapshot.stableId), now
+            )
+        ) {
+            return CaptureResult.Disabled
+        }
+        val (manifest, blobs) = SheetHistory.toManifest(snapshot)
+        return store(
+            SheetHistory.OWNER_KIND, snapshot.stableId, manifest, blobs,
+            label, now
+        )
+    }
+
+    /**
+     * Restore a sheet version: safety-capture the current sheet first,
+     * then replace its fields, rows and saved views in one transaction.
+     * The sheet keeps its id and stableId; row identities are reused
+     * where still free. Null when the version is not a sheet version,
+     * the sheet is gone, or a row blob is damaged (nothing applied).
+     */
+    suspend fun restoreSheet(
+        versionId: Long,
+        policy: HistoryCore.Policy,
+        now: Long = System.currentTimeMillis()
+    ): RestoreResult? {
+        val version = history.version(versionId) ?: return null
+        if (version.ownerKind != SheetHistory.OWNER_KIND) return null
+        val manifest = HistoryCore.decodeManifest(version.manifestJson)
+            ?: return null
+        val sheet = db.sheetDao().byStableId(version.ownerStableId)
+            ?: return null
+        val blobMap = loadBlobs(manifest.blobHashes)
+        val snapshot = SheetHistory.fromManifest(manifest) { hash ->
+            blobMap[hash]?.let { bytes ->
+                HistoryCore.blockFromCanonical("", bytes)
+            }
+        } ?: return null
+
+        val safety = captureSheet(
+            sheet.id, policy, HistoryCore.Trigger.RESTORE_SAFETY,
+            label = SAFETY_LABEL, now = now
+        )
+        val safetyId = (safety as? CaptureResult.Saved)?.versionId
+
+        val missing = mutableListOf<String>()
+        if (filesDir != null) {
+            val referenced = snapshot.rows.flatMap { row ->
+                FileReferences.extract(row.cellsJson)
+            } + listOfNotNull(snapshot.coverUri)
+            referenced.forEach { path ->
+                if ((path.startsWith("images/") ||
+                        path.startsWith("attachments/")) &&
+                    !File(filesDir, path).exists()
+                ) {
+                    missing += path
+                }
+            }
+        }
+        db.withTransaction {
+            db.sheetDao().update(
+                sheet.copy(
+                    title = snapshot.title,
+                    type = runCatching { SheetType.valueOf(snapshot.type) }
+                        .getOrDefault(sheet.type),
+                    coverUri = snapshot.coverUri,
+                    columnsJson = snapshot.columnsJson,
+                    bandsJson = snapshot.bandsJson,
+                    restrictScores = snapshot.restrictScores,
+                    tint = snapshot.tint,
+                    groupId = snapshot.groupId,
+                    themeJson = snapshot.themeJson,
+                    note = snapshot.note,
+                    specialRowsJson = snapshot.specialRowsJson,
+                    sourceModelId = snapshot.sourceModelId,
+                    rulesJson = snapshot.rulesJson,
+                    updatedAt = now
+                )
+            )
+            db.sheetRowDao().deleteForSheet(sheet.id)
+            val restoredRows = snapshot.rows.map { row ->
+                val stableId = row.stableId.takeIf {
+                    it.isNotBlank() && db.sheetRowDao().byStableId(it) == null
+                } ?: StableIds.newId()
+                com.blife_os.bisto.data.entity.SheetRowEntity(
+                    sheetId = sheet.id,
+                    position = row.position,
+                    cellsJson = row.cellsJson,
+                    createdAt = row.createdAt,
+                    updatedAt = row.updatedAt,
+                    stableId = stableId
+                )
+            }
+            if (restoredRows.isNotEmpty()) {
+                db.sheetRowDao().insertAll(restoredRows)
+            }
+            db.sheetViewDao().deleteForSheet(sheet.id)
+            val restoredViews = snapshot.views.map { view ->
+                com.blife_os.bisto.data.entity.SheetViewEntity(
+                    sheetId = sheet.id,
+                    name = view.name,
+                    kind = view.kind,
+                    configJson = view.configJson,
+                    position = view.position,
+                    createdAt = view.createdAt,
+                    updatedAt = view.updatedAt
+                )
+            }
+            if (restoredViews.isNotEmpty()) {
+                db.sheetViewDao().insertAll(restoredViews)
+            }
+        }
+        return RestoreResult(safetyId, missing.distinct(), damagedBlocks = 0)
+    }
+
+    /** Row-level summary of a sheet version against the sheet now. */
+    suspend fun compareSheetWithCurrent(
+        versionId: Long
+    ): SheetHistory.SheetCompare? {
+        val version = history.version(versionId) ?: return null
+        if (version.ownerKind != SheetHistory.OWNER_KIND) return null
+        val manifest = HistoryCore.decodeManifest(version.manifestJson)
+            ?: return null
+        val sheet = db.sheetDao().byStableId(version.ownerStableId)
+            ?: return null
+        val blobMap = loadBlobs(manifest.blobHashes)
+        val before = SheetHistory.fromManifest(manifest) { hash ->
+            blobMap[hash]?.let { bytes ->
+                HistoryCore.blockFromCanonical("", bytes)
+            }
+        } ?: return null
+        val now = snapshotSheet(sheet.id) ?: return null
+        return SheetHistory.compare(before, now)
+    }
+
     suspend fun setPinned(versionId: Long, pinned: Boolean) = history.setPinned(versionId, pinned)
 
     suspend fun setLabel(versionId: Long, label: String) = history.setLabel(versionId, label)
@@ -249,6 +454,7 @@ class HistoryRepository(
         now: Long = System.currentTimeMillis()
     ): RestoreResult? {
         val version = history.version(versionId) ?: return null
+        if (version.ownerKind == SheetHistory.OWNER_KIND) return null
         val manifest = HistoryCore.decodeManifest(version.manifestJson) ?: return null
         val documentId = documentIdOf(version.ownerKind, version.ownerStableId) ?: return null
 
@@ -261,6 +467,15 @@ class HistoryRepository(
         val blobMap = loadBlobs(manifest.blobHashes)
         var damaged = 0
         val missing = mutableListOf<String>()
+        if (filesDir != null) {
+            // Cover and page backgrounds are applied from the manifest too;
+            // a missing one is reported like a missing block image.
+            val metaPaths = listOfNotNull(manifest.coverUri) +
+                manifest.pages.mapNotNull { it.backgroundImage }
+            metaPaths.filter { FileReferences.isAppFile(it) }.forEach { path ->
+                if (!File(filesDir, path).exists()) missing += path
+            }
+        }
         db.withTransaction {
             // Pages/blocks of the live document are replaced wholesale;
             // identities are reused where still free (they are, for this
@@ -287,7 +502,13 @@ class HistoryRepository(
                         fontSp = pageSnapshot.fontSp,
                         font = pageSnapshot.font,
                         stableId = pageStableId,
-                        title = pageSnapshot.title
+                        title = pageSnapshot.title,
+                        marginColor = pageSnapshot.marginColor,
+                        backgroundImage = pageSnapshot.backgroundImage,
+                        alignment = pageSnapshot.alignment,
+                        lineSpacing = pageSnapshot.lineSpacing,
+                        headingScale = pageSnapshot.headingScale,
+                        accentColor = pageSnapshot.accentColor
                     )
                 )
                 val restoredBlocks = pageSnapshot.blocks.mapIndexed { blockIndex, (id, hash) ->
@@ -340,12 +561,10 @@ class HistoryRepository(
         missing: MutableList<String>
     ) {
         if (block == null || filesDir == null) return
-        // Image/attachment blocks reference app files (images/…, files/…).
+        // Image/attachment blocks reference app files (images/…,
+        // attachments/…); names may contain spaces or Arabic.
         val candidates = listOf(block.data, block.content)
-            .flatMap { text ->
-                Regex("""(?:images|files)/[A-Za-z0-9._\-/]+""").findAll(text)
-                    .map { it.value }.toList()
-            }
+            .flatMap { text -> FileReferences.extract(text) }
         candidates.forEach { path ->
             if (!File(filesDir, path).exists()) missing += path
         }
@@ -409,6 +628,7 @@ class HistoryRepository(
     /** Compare a stored version against the document's current state. */
     suspend fun compareWithCurrent(versionId: Long): HistoryCore.Comparison? {
         val version = history.version(versionId) ?: return null
+        if (version.ownerKind == SheetHistory.OWNER_KIND) return null
         val before = HistoryCore.decodeManifest(version.manifestJson) ?: return null
         val documentId = documentIdOf(version.ownerKind, version.ownerStableId) ?: return null
         val current = snapshotOf(version.ownerKind, documentId) ?: return null
@@ -431,6 +651,57 @@ class HistoryRepository(
                     ?.takeIf { HistoryCore.sha256Hex(it) == blob.hash }
                     ?.let { blob.hash to it }
             }.toMap()
+    }
+
+    /**
+     * The subset of [candidates] still referenced by any surviving history
+     * version, so file deletion never takes a file a restore would need.
+     *
+     * Manifests are searched as text first (cover and page-background paths
+     * live there in clear text); block/row content lives in compressed
+     * blobs, so unresolved candidates are then searched in the decompressed
+     * canonical text of every blob a surviving manifest references.
+     * Substring matching throughout: stored names may contain spaces or
+     * Arabic, which regex extraction would truncate.
+     *
+     * Fails closed: an undecodable manifest, or a referenced blob that is
+     * missing or fails decompress/hash verification, means the reference
+     * set is not fully known, so every candidate is reported referenced
+     * (a leaked file, never a lost one). Orphan blobs no manifest
+     * references do not protect anything; cleanup reclaims them.
+     */
+    suspend fun referencedAmong(candidates: Set<String>): Set<String> {
+        if (candidates.isEmpty()) return emptySet()
+        val versions = history.allVersions()
+        if (versions.isEmpty()) return emptySet()
+        val found = FileReferences.referencedAmong(
+            candidates, versions.map { it.manifestJson }
+        ).toMutableSet()
+        var remaining = candidates - found
+        if (remaining.isEmpty()) return found
+        val blobHashes = mutableSetOf<String>()
+        for (version in versions) {
+            val manifest = HistoryCore.decodeManifest(version.manifestJson)
+                ?: return candidates
+            blobHashes += manifest.blobHashes
+        }
+        for (chunk in blobHashes.chunked(500)) {
+            if (remaining.isEmpty()) break
+            val blobs = history.blobs(chunk)
+            if (blobs.size != chunk.size) return candidates
+            for (blob in blobs) {
+                if (remaining.isEmpty()) break
+                val bytes = HistoryCore.decompress(blob.content)
+                    ?.takeIf { HistoryCore.sha256Hex(it) == blob.hash }
+                    ?: return candidates
+                val hit = FileReferences.referencedAmong(
+                    remaining, listOf(String(bytes, Charsets.UTF_8))
+                )
+                found += hit
+                remaining -= hit
+            }
+        }
+        return found
     }
 
     suspend fun usage(): Usage {

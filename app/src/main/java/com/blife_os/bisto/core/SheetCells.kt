@@ -23,7 +23,11 @@ enum class CellType(val wire: String) {
     RATING("rating"), URL("url"), EMAIL("email"), PHONE("phone"),
     IMAGE("image"), PERSON("person"), RELATION("relation"), FORMULA("formula"),
     CREATED_TIME("created-time"), LAST_MODIFIED("last-modified"),
-    /** Reserved by the envelope; file cells are deferred (PLAN open question 5). */
+    /**
+     * An attached file: [TypedCell.value] is the stored copy
+     * (`attachments/…`, copied in through SAF like note attachments),
+     * [TypedCell.label] the original file name shown in the grid.
+     */
     FILE("file");
 
     companion object {
@@ -292,6 +296,10 @@ object SheetTypes {
                 "★".repeat(full) + "☆".repeat(5 - full)
             }
             CellType.DATETIME -> cell.value.replace('T', ' ')
+            // A file cell shows its name, never the stored-copy path.
+            CellType.FILE -> cell.label.ifBlank {
+                cell.value.substringAfterLast('/')
+            }
             CellType.PERSON, CellType.RELATION -> cell.label.ifBlank { cell.value }
             else -> cell.value
         }
@@ -322,6 +330,7 @@ object SheetTypes {
 
     /** Numeric reading of a cell, for formulas, footers and conditional rules. */
     fun numeric(cell: TypedCell): Double? = when {
+        cell.type == CellType.FILE || cell.type == CellType.IMAGE -> null
         cell.unknown -> SheetMath.parseNumber(cell.value)
         cell.type == CellType.BOOLEAN || cell.type == CellType.CHECKBOX ->
             when (cell.value) { "true" -> 1.0; "false" -> 0.0; else -> null }

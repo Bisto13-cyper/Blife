@@ -1381,7 +1381,7 @@
       },
       {
         "tableName": "sheets",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `type` TEXT NOT NULL, `coverUri` TEXT, `columnsJson` TEXT NOT NULL, `bandsJson` TEXT NOT NULL, `restrictScores` INTEGER NOT NULL, `tint` TEXT NOT NULL, `groupId` INTEGER NOT NULL, `themeJson` TEXT NOT NULL, `note` TEXT NOT NULL, `position` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `specialRowsJson` TEXT NOT NULL DEFAULT '', `sourceModelId` INTEGER)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `type` TEXT NOT NULL, `coverUri` TEXT, `columnsJson` TEXT NOT NULL, `bandsJson` TEXT NOT NULL, `restrictScores` INTEGER NOT NULL, `tint` TEXT NOT NULL, `groupId` INTEGER NOT NULL, `themeJson` TEXT NOT NULL, `note` TEXT NOT NULL, `position` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `specialRowsJson` TEXT NOT NULL, `sourceModelId` INTEGER)",
         "fields": [
           {
             "fieldPath": "id",
@@ -1539,7 +1539,7 @@
       },
       {
         "tableName": "sheet_models",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `columnsJson` TEXT NOT NULL, `bandsJson` TEXT NOT NULL, `restrictScores` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `description` TEXT NOT NULL, `specialRowsJson` TEXT NOT NULL, `themeJson` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL DEFAULT 0)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `columnsJson` TEXT NOT NULL, `bandsJson` TEXT NOT NULL, `restrictScores` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `description` TEXT NOT NULL, `specialRowsJson` TEXT NOT NULL, `themeJson` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",

@@ -85,12 +85,14 @@ class ObjectEditingTest {
 
     @Test
     fun only_supported_actions_are_offered() {
-        // No merge (pipe-table model cannot), no crop (not supported).
+        // Merge and crop are real now (spans/crop window in block data).
         assertEquals(
             listOf(
                 ObjectAction.ADD_ROW, ObjectAction.ADD_COLUMN,
                 ObjectAction.REMOVE_ROW, ObjectAction.REMOVE_COLUMN,
                 ObjectAction.ALIGN_COLUMN, ObjectAction.TABLE_COLORS,
+                ObjectAction.MERGE_RIGHT, ObjectAction.MERGE_DOWN,
+                ObjectAction.UNMERGE,
                 ObjectAction.MOVE_UP, ObjectAction.MOVE_DOWN,
                 ObjectAction.DELETE
             ),
@@ -102,6 +104,7 @@ class ObjectEditingTest {
                 ObjectAction.RESIZE_NARROWER, ObjectAction.RESIZE_WIDER,
                 ObjectAction.ALIGN_START, ObjectAction.ALIGN_CENTER,
                 ObjectAction.ALIGN_END, ObjectAction.EDIT_DESCRIPTION,
+                ObjectAction.CROP_IMAGE,
                 ObjectAction.MOVE_UP, ObjectAction.MOVE_DOWN,
                 ObjectAction.DELETE
             ),
@@ -243,6 +246,48 @@ class ObjectEditingTest {
                 remembered.copy(data = ""),
                 listOf(DeletedObjectData.Candidate("t", "TABLE", "| a |\n\n", ""))
             )
+        )
+    }
+
+    @Test
+    fun merge_and_crop_are_offered_in_contextual_toolbars() {
+        assertTrue(ObjectAction.MERGE_RIGHT in ObjectActions.table)
+        assertTrue(ObjectAction.MERGE_DOWN in ObjectActions.table)
+        assertTrue(ObjectAction.UNMERGE in ObjectActions.table)
+        assertTrue(ObjectAction.CROP_IMAGE in ObjectActions.image)
+        assertFalse(ObjectAction.CROP_IMAGE in ObjectActions.table)
+        assertFalse(ObjectAction.MERGE_RIGHT in ObjectActions.image)
+    }
+
+    @Test
+    fun long_press_duration_defaults_to_system_and_round_trips() {
+        // Default and pre-duration stored values: system timeout.
+        assertEquals(
+            InteractionSettings.SYSTEM_DURATION,
+            InteractionSettings().longPressDurationMs
+        )
+        assertNull(InteractionSettings().customLongPressMs)
+        assertEquals(
+            InteractionSettings.SYSTEM_DURATION,
+            InteractionSettings.decode("1|0|1").longPressDurationMs
+        )
+        val custom = InteractionSettings(longPressDurationMs = 250)
+        assertEquals(250L, custom.customLongPressMs)
+        assertEquals(custom, InteractionSettings.decode(custom.encode()))
+        // Nonsense durations fall back to system, flags still read.
+        val decoded = InteractionSettings.decode("0|1|1|99999")
+        assertFalse(decoded.longPressEnabled)
+        assertEquals(
+            InteractionSettings.SYSTEM_DURATION, decoded.longPressDurationMs
+        )
+        assertEquals(
+            InteractionSettings.SYSTEM_DURATION,
+            InteractionSettings.decode("1|1|1|abc").longPressDurationMs
+        )
+        // Restore returns to system.
+        assertEquals(
+            InteractionSettings.SYSTEM_DURATION,
+            custom.restored().longPressDurationMs
         )
     }
 }

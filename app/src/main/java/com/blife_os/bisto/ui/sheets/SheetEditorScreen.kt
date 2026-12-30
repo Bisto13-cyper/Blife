@@ -121,6 +121,7 @@ private val PICKER_TYPES = setOf(
     com.blife_os.bisto.core.CellType.PERSON,
     com.blife_os.bisto.core.CellType.RELATION,
     com.blife_os.bisto.core.CellType.IMAGE,
+    com.blife_os.bisto.core.CellType.FILE,
     com.blife_os.bisto.core.CellType.DATE,
     com.blife_os.bisto.core.CellType.TIME,
     com.blife_os.bisto.core.CellType.DATETIME,
@@ -182,6 +183,7 @@ private fun widthFor(column: SheetColumn): Dp =
  * sideways together, ten rows to start with, an add-row bar at the bottom, and drag on a row
  * number or a column header to move it. Settings live behind the gear, not above the grid.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun SheetEditorScreen(
     sheetId: Long,
@@ -203,6 +205,7 @@ fun SheetEditorScreen(
     val people by viewModel.people.collectAsStateWithLifecycle()
     val referenceTargets by viewModel.referenceTargets.collectAsStateWithLifecycle()
     var relatedOpen by remember { mutableStateOf(false) }
+    var historyOpen by remember { mutableStateOf(false) }
     var rowRelatedStableId by remember { mutableStateOf<String?>(null) }
     var activeViewId by remember { mutableStateOf<Long?>(null) }
     var editingView by remember { mutableStateOf<com.blife_os.bisto.core.SheetViewDef?>(null) }
@@ -211,6 +214,11 @@ fun SheetEditorScreen(
     var exportWarning by remember { mutableStateOf<com.blife_os.bisto.core.SheetExchange.Kind?>(null) }
 
     LaunchedEffect(sheetId) { viewModel.load(sheetId) }
+    // Leaving the sheet saves a version, per the shared history policy
+    // (identical states are deduped, so this costs nothing when idle).
+    androidx.compose.runtime.DisposableEffect(sheetId) {
+        onDispose { viewModel.captureHistoryOnClose() }
+    }
 
     val current = sheet
     val columns = remember(current?.columnsJson) { SheetCodec.decodeColumns(current?.columnsJson) }
@@ -292,7 +300,10 @@ fun SheetEditorScreen(
         val typedRows = rows.map { row -> SheetCodec.decodeCells(row.cellsJson) }
         val imagePaths = (
             typedRows.flatten()
-                .filter { it.type == com.blife_os.bisto.core.CellType.IMAGE }
+                .filter {
+                    it.type == com.blife_os.bisto.core.CellType.IMAGE ||
+                        it.type == com.blife_os.bisto.core.CellType.FILE
+                }
                 .map { it.value } + listOfNotNull(sheet?.coverUri)
             ).filter {
                 com.blife_os.bisto.core.SheetExchange.isSafeAssetPath(it)
@@ -313,7 +324,8 @@ fun SheetEditorScreen(
                             "png" -> "image/png"
                             "webp" -> "image/webp"
                             "gif" -> "image/gif"
-                            else -> ""
+                            else -> com.blife_os.bisto.ui.notes
+                                .DocumentExport.mimeOf(path)
                         }
                     )
                 }.getOrNull()
@@ -469,6 +481,15 @@ fun SheetEditorScreen(
                                 onClick = {
                                     menu = false
                                     relatedOpen = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(stringResource(R.string.history_title))
+                                },
+                                onClick = {
+                                    menu = false
+                                    historyOpen = true
                                 }
                             )
                         }
@@ -1115,6 +1136,21 @@ fun SheetEditorScreen(
             )
         }
     }
+    if (historyOpen) {
+        androidx.compose.material3.ModalBottomSheet(
+            onDismissRequest = { historyOpen = false },
+            sheetState = androidx.compose.material3
+                .rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ) {
+            SheetHistorySheetContent(
+                viewModel = viewModel,
+                onMessage = { text ->
+                    scope.launch { snackbarHost.showSnackbar(text) }
+                },
+                onClose = { historyOpen = false }
+            )
+        }
+    }
     if (relatedOpen && current != null) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { relatedOpen = false },
@@ -1273,7 +1309,6 @@ private fun ColumnSettingsDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     com.blife_os.bisto.core.CellType.entries
-                        .filter { it != com.blife_os.bisto.core.CellType.FILE }
                         .forEach { option ->
                             FilterChip(
                                 selected = cellType == option,

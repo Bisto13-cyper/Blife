@@ -130,4 +130,160 @@ class PageDefaultsTest {
         assertEquals("b", look.ink)
         assertEquals(19f, look.fontSp, 0.001f)
     }
+
+    // ---- cancellable All-pages applies (settings session) ----
+
+    @Test
+    fun documentScopeCancelRestoresEveryPageTheSessionTouched() {
+        val undo = DocumentScopeUndo()
+        val before = listOf(
+            1L to PageOverrides(background = "#111111"),
+            2L to PageOverrides(),
+            3L to PageOverrides(background = "#333333", ink = "r")
+        )
+        undo.recordBeforeWrite(before)
+        // All-pages background, then a theme's ink+size on top.
+        val after = before.map { (id, o) ->
+            id to o.copy(background = "#ABCDEF", ink = "b", fontSp = 20f)
+        }
+        undo.recordBeforeWrite(after) // later writes keep the first snapshot
+        val writes = undo.restoreWrites(after)
+        assertEquals(
+            setOf(
+                Triple(1L, PageField.BACKGROUND, "#111111"),
+                Triple(1L, PageField.INK, null),
+                Triple(1L, PageField.SIZE, null),
+                Triple(2L, PageField.BACKGROUND, null),
+                Triple(2L, PageField.INK, null),
+                Triple(2L, PageField.SIZE, null),
+                Triple(3L, PageField.BACKGROUND, "#333333"),
+                Triple(3L, PageField.INK, "r"),
+                Triple(3L, PageField.SIZE, null)
+            ),
+            writes.toSet()
+        )
+    }
+
+    @Test
+    fun documentScopeDoneAndUnchangedFieldsWriteNothingBack() {
+        val undo = DocumentScopeUndo()
+        assertTrue(undo.restoreWrites(listOf(1L to PageOverrides())).isEmpty())
+        val pages = listOf(1L to PageOverrides(background = "#111111"))
+        undo.recordBeforeWrite(pages)
+        // Writing the value a page already has is not a change to undo.
+        assertTrue(undo.restoreWrites(pages).isEmpty())
+        undo.clear() // Done
+        assertFalse(undo.hasSnapshot)
+        assertTrue(
+            undo.restoreWrites(
+                listOf(1L to PageOverrides(background = "#999999"))
+            ).isEmpty()
+        )
+    }
+
+    @Test
+    fun documentScopeCancelSkipsPagesDeletedSinceTheSnapshot() {
+        val undo = DocumentScopeUndo()
+        undo.recordBeforeWrite(
+            listOf(
+                1L to PageOverrides(background = "#111111"),
+                2L to PageOverrides(background = "#222222")
+            )
+        )
+        val writes = undo.restoreWrites(
+            listOf(1L to PageOverrides(background = "#ABCDEF"))
+        )
+        assertEquals(
+            listOf(Triple(1L, PageField.BACKGROUND, "#111111")),
+            writes
+        )
+    }
+
+    @Test
+    fun lineSpacingOverrideWinsOverSectionDefaultAndInheritsOtherwise() {
+        assertEquals(
+            1.5f,
+            PageDefaults.resolveLineSpacing(1.5f, PageOverrides()),
+            0.001f
+        )
+        assertEquals(
+            2.0f,
+            PageDefaults.resolveLineSpacing(
+                1.5f, PageOverrides(lineSpacing = 2.0f)
+            ),
+            0.001f
+        )
+        // A stored value between choices snaps to a real choice.
+        assertEquals(
+            1.25f,
+            PageDefaults.resolveLineSpacing(
+                1.5f, PageOverrides(lineSpacing = 1.3f)
+            ),
+            0.001f
+        )
+        // Nonsense falls back to the historic spacing, never breaks layout.
+        assertEquals(
+            NotesSettings.DEFAULT_LINE_SPACING,
+            PageDefaults.resolveLineSpacing(Float.NaN, PageOverrides()),
+            0.001f
+        )
+    }
+
+    @Test
+    fun headingAndAccentResolvePageOverDefaultAndResetToInherit() {
+        val withDefaults = defaults.copy(
+            headingScale = 1.15f, accentColor = "#112233"
+        )
+        val inherited = PageDefaults.resolve(withDefaults, PageOverrides())
+        assertEquals(1.15f, inherited.headingScale, 0.001f)
+        assertEquals("#112233", inherited.accentColor)
+        val page = PageOverrides(headingScale = 0.85f, accentColor = "#445566")
+        val own = PageDefaults.resolve(withDefaults, page)
+        assertEquals(0.85f, own.headingScale, 0.001f)
+        assertEquals("#445566", own.accentColor)
+        assertEquals(
+            setOf(PageField.HEADING_SIZE, PageField.ACCENT_COLOR),
+            PageDefaults.overridden(page)
+        )
+        val reset = PageDefaults.reset(
+            PageDefaults.reset(page, PageField.HEADING_SIZE),
+            PageField.ACCENT_COLOR
+        )
+        assertFalse(reset.any)
+        // Default look is the historic rendering: scale 1, no accent.
+        assertEquals(1.0f, PageLook().headingScale, 0.001f)
+        assertNull(PageLook().accentColor)
+        assertEquals(26f, NotesSettings.headingSp(1, 1.0f), 0.001f)
+        assertEquals(22f * 1.3f, NotesSettings.headingSp(2, 1.3f), 0.001f)
+        assertEquals(
+            NotesSettings.DEFAULT_HEADING_SCALE,
+            NotesSettings.clampHeadingScale(Float.NaN),
+            0.001f
+        )
+    }
+
+    @Test
+    fun documentScopeUndoCoversTheNewPageFields() {
+        val undo = DocumentScopeUndo()
+        undo.recordBeforeWrite(
+            listOf(1L to PageOverrides(lineSpacing = 1.25f))
+        )
+        val writes = undo.restoreWrites(
+            listOf(
+                1L to PageOverrides(
+                    lineSpacing = 2.0f,
+                    headingScale = 1.3f,
+                    accentColor = "#000000"
+                )
+            )
+        )
+        assertEquals(
+            setOf(
+                Triple(1L, PageField.LINE_SPACING, "1.25"),
+                Triple(1L, PageField.HEADING_SIZE, null),
+                Triple(1L, PageField.ACCENT_COLOR, null)
+            ),
+            writes.toSet()
+        )
+    }
 }

@@ -48,6 +48,30 @@ object NotesSettings {
             ?: DEFAULT_LINE_SPACING
 
     /**
+     * Heading-size scales over the historic heading sizes (H1 26sp,
+     * H2 22sp, H3 19sp). 1.0 is exactly what the editor always drew, so
+     * it stays the default and old pages render unchanged.
+     */
+    val headingScaleChoices: List<Float> = listOf(0.85f, 1.0f, 1.15f, 1.3f)
+    const val DEFAULT_HEADING_SCALE = 1.0f
+
+    /** A stored heading scale snapped to the nearest offered choice. */
+    fun clampHeadingScale(stored: Float): Float =
+        if (!stored.isFinite() || stored <= 0f) DEFAULT_HEADING_SCALE
+        else headingScaleChoices.minByOrNull { kotlin.math.abs(it - stored) }
+            ?: DEFAULT_HEADING_SCALE
+
+    /** The drawn size of a heading [level] (1..3) at [scale], in sp. */
+    fun headingSp(level: Int, scale: Float): Float {
+        val base = when (level) {
+            1 -> 26f
+            2 -> 22f
+            else -> 19f
+        }
+        return base * clampHeadingScale(scale)
+    }
+
+    /**
      * Human storage size for the Storage/Media section: B, KB, MB or GB with one decimal
      * (none for whole bytes). Negative input is shown as zero — a size is never negative.
      */

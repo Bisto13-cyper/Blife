@@ -124,6 +124,9 @@ fun BlifeApp() {
                     db.personDao().byStableId(ref.stableId)?.let { Routes.person(it.id) }
                 com.blife_os.bisto.core.EntityKind.PROJECT ->
                     db.projectDao().byStableId(ref.stableId)?.let { Routes.project(it.id) }
+                com.blife_os.bisto.core.EntityKind.ROADMAP ->
+                    db.roadmapDao().byStableId(ref.stableId)
+                        ?.let { Routes.roadmapMap(it.id) }
                 com.blife_os.bisto.core.EntityKind.SHEET_ROW ->
                     db.sheetRowDao().byStableId(ref.stableId)?.let { Routes.sheet(it.sheetId) }
                 com.blife_os.bisto.core.EntityKind.NOTE_PAGE ->

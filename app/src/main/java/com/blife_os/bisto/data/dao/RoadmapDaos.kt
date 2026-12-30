@@ -19,6 +19,12 @@ interface RoadmapDao {
     @Query("SELECT * FROM roadmaps WHERE id = :id")
     suspend fun byId(id: Long): RoadmapEntity?
 
+    @Query("SELECT * FROM roadmaps WHERE stableId = :stableId")
+    suspend fun byStableId(stableId: String): RoadmapEntity?
+
+    @Query("SELECT * FROM roadmaps WHERE stableId = :stableId")
+    fun observeByStableId(stableId: String): Flow<RoadmapEntity?>
+
     @Query("SELECT * FROM roadmaps ORDER BY id ASC")
     suspend fun listAll(): List<RoadmapEntity>
 

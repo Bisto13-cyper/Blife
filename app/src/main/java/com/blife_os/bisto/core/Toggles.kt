@@ -245,15 +245,122 @@ object Toggles {
         return TextEdit(next, caret, caret)
     }
 
-    /** A toggle with an empty body, written at the caret and opened. */
-    fun insert(text: String, offset: Int, title: String): TextEdit {
+    /** Deepest toggle the indent tools will create; deeper typed nesting still works. */
+    const val MAX_DEPTH = 6
+
+    /**
+     * A toggle with an empty body, written at the caret and opened. [depth] is
+     * the quote depth of its header: 1 at the top, 2 nested inside another
+     * toggle's body, and so on — the toolbar passes the enclosing toggle's
+     * depth + 1 when the caret sits in a body, which is how a nested toggle
+     * is created without typing quote markers by hand.
+     */
+    fun insert(text: String, offset: Int, title: String, depth: Int = 1): TextEdit {
         val at = offset.coerceIn(0, text.length)
         val lineStart = offsetOfLineStart(text, lineOfOffset(text, at))
         val needsBreak = lineStart > 0 && !text.substring(lineStart, at).isBlank()
         val prefix = if (needsBreak) "\n" else ""
-        val block = prefix + "> " + MARKER + OPEN + " " + title.trim().ifBlank { "…" } + "\n> "
+        val quote = "> ".repeat(depth.coerceIn(1, MAX_DEPTH))
+        val block = prefix + quote + MARKER + OPEN + " " + title.trim().ifBlank { "…" } +
+            "\n" + quote
         val next = text.substring(0, at) + block + text.substring(at)
         val caret = at + block.length
+        return TextEdit(next, caret, caret)
+    }
+
+    /**
+     * The one toggle tool, by where the caret is: on a header it folds or
+     * unfolds that toggle; in a toggle's body it creates a nested toggle
+     * one level deeper at the caret; anywhere else it inserts a top-level
+     * toggle. This is the create-nested path — no quote markers by hand.
+     */
+    fun toggleAction(text: String, offset: Int, title: String): TextEdit {
+        val block = blockAt(text, offset)
+            ?: return insert(text, offset, title, depth = 1)
+        val caretLine = lineOfOffset(text, offset)
+        return if (caretLine == block.startLine) {
+            setCollapsed(text, block.startLine, !block.collapsed)
+                ?: insert(text, offset, title, depth = 1)
+        } else {
+            insert(text, offset, title, depth = block.depth + 1)
+        }
+    }
+
+    /**
+     * Moves the toggle at the caret (the deepest one owning the caret's line,
+     * header or body) one level deeper ([delta] +1) or shallower (-1): every
+     * line of its subtree gains or loses one quote marker, so children keep
+     * their relative depth and open/closed state. Null when the caret is not
+     * in a toggle, when outdenting a top-level toggle (leaving a toggle is
+     * Backspace/Return's job, not a silent unwrap), or past [MAX_DEPTH].
+     */
+    fun shiftDepth(text: String, offset: Int, delta: Int): TextEdit? {
+        if (delta != 1 && delta != -1) return null
+        val block = blockAt(text, offset) ?: return null
+        if (block.depth + delta !in 1..MAX_DEPTH) return null
+        val all = lines(text).toMutableList()
+        for (index in block.startLine..block.endLine) {
+            all[index] = if (delta > 0) {
+                "> " + all[index]
+            } else {
+                all[index].replaceFirst(Regex("^\\s*> ?"), "")
+            }
+        }
+        val next = all.joinToString("\n")
+        val caretLine = lineOfOffset(text, offset)
+        val caret = (offset + delta * 2 * (caretLine - block.startLine + 1))
+            .coerceIn(0, next.length)
+        return TextEdit(next, caret, caret)
+    }
+
+    fun indent(text: String, offset: Int): TextEdit? = shiftDepth(text, offset, 1)
+
+    fun outdent(text: String, offset: Int): TextEdit? = shiftDepth(text, offset, -1)
+
+    /**
+     * Leaving a toggle from an empty body line that is not its last line.
+     * Dedenting that line in place would strand the body lines after it as
+     * orphan quotes (no header above them any more), so the empty exit line
+     * moves to just after the toggle's subtree instead, one level shallower:
+     * the following body stays attached to its toggle exactly as it was, and
+     * the caret lands outside (or in the parent's body, when nested). Null
+     * when the line is the toggle's last, where dedenting in place is right.
+     */
+    fun exitEmptyLine(text: String, lineIndex: Int, depth: Int): TextEdit? {
+        val block = blocks(text)
+            .filter { lineIndex in it.startLine..it.endLine }
+            .maxByOrNull { it.depth } ?: return null
+        if (lineIndex >= block.endLine || depth != block.depth) return null
+        val all = lines(text).toMutableList()
+        all.removeAt(lineIndex)
+        // After the removal the subtree's last line sits at endLine - 1.
+        all.add(block.endLine, "> ".repeat((depth - 1).coerceAtLeast(0)).trimEnd()
+            .let { if (it.isEmpty()) it else "$it " })
+        val next = all.joinToString("\n")
+        val caret = offsetOfLineStart(next, block.endLine) +
+            "> ".repeat((depth - 1).coerceAtLeast(0)).length
+        return TextEdit(next, caret, caret)
+    }
+
+    /**
+     * Stepping one body line out of its toggle with Backspace. The lines of
+     * the same toggle that follow it step out with it — one level each,
+     * relative structure kept — instead of being left as orphan quotes
+     * behind a plain line. Undo restores the whole move as one edit.
+     */
+    fun outdentBodyLine(text: String, lineIndex: Int): TextEdit? {
+        val block = blocks(text)
+            .filter { lineIndex in it.startLine..it.endLine }
+            .maxByOrNull { it.depth } ?: return null
+        if (lineIndex == block.startLine) return null
+        if (quoteDepth(lines(text)[lineIndex]) != block.depth) return null
+        val all = lines(text).toMutableList()
+        for (index in lineIndex..block.endLine) {
+            all[index] = all[index].replaceFirst(Regex("^\\s*> ?"), "")
+        }
+        val next = all.joinToString("\n")
+        val caret = offsetOfLineStart(next, lineIndex) +
+            quoteContentStart(all[lineIndex])
         return TextEdit(next, caret, caret)
     }
 

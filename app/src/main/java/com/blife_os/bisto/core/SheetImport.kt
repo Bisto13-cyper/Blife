@@ -206,7 +206,8 @@ object SheetImport {
 
     /**
      * Remaps every embedded asset to a content-addressed app path
-     * (`images/<sha256>.<ext>`) and rewrites the image cells and cover that pointed
+     * (`images/<sha256>.<ext>`, or `attachments/<sha256>.<ext>` for file
+     * cells) and rewrites the image/file cells and cover that pointed
      * at the file's logical paths. Identical content already on disk is reused, a
      * crafted path can never overwrite an existing file, and two different images
      * that shared a name in the file stay two different images here.
@@ -220,10 +221,17 @@ object SheetImport {
                 .filter { it.isLetterOrDigit() }
                 .take(8)
                 .ifBlank { "img" }
-            asset.path to "images/$hash.$extension"
+            val folder = if (asset.path.startsWith("attachments/")) {
+                "attachments"
+            } else {
+                "images"
+            }
+            asset.path to "$folder/$hash.$extension"
         }
         fun rewrite(cell: TypedCell): TypedCell =
-            if (cell.type == CellType.IMAGE && cell.value in pathMap) {
+            if ((cell.type == CellType.IMAGE ||
+                    cell.type == CellType.FILE) && cell.value in pathMap
+            ) {
                 cell.copy(value = pathMap.getValue(cell.value))
             } else {
                 cell

@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -83,11 +85,15 @@ import com.blife_os.bisto.core.Palettes
  * colour. Cancel (or back) closes without applying and records nothing;
  * Done applies and only then is the colour added to Recently Used.
  *
- * The eyedropper samples colours already on the calling screen (passed as
- * [sampleColors]). Sampling arbitrary screen pixels would need the
- * MediaProjection screen-capture permission, which Blife does not
- * request; the panel says so plainly instead of faking it.
+ * The eyedropper samples colours already in use: the calling screen
+ * passes its document's colours as [sampleColors] (ink, table colours,
+ * page/margin/toolbar, themes), and the panel adds recently used,
+ * saved colours and every palette. Sampling arbitrary screen pixels
+ * would need the MediaProjection screen-capture permission, which
+ * Blife does not request; the panel says so plainly instead of
+ * faking it.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BlifeColorPickerDialog(
     title: String,
@@ -199,16 +205,36 @@ fun BlifeColorPickerDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    val samples = (sampleColors + recent)
+                    val samples = (
+                        sampleColors + recent +
+                            saved.map { it.hex } +
+                            palettes.flatMap { it.colors }
+                        )
                         .mapNotNull { BlifeColor.normalize(it) }
                         .distinct()
+                    Spacer(Modifier.size(4.dp))
+                    Text(
+                        text = if (samples.isEmpty()) {
+                            stringResource(R.string.color_eyedropper_empty)
+                        } else {
+                            stringResource(
+                                R.string.color_eyedropper_count, samples.size
+                            )
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     if (samples.isNotEmpty()) {
                         Spacer(Modifier.size(8.dp))
-                        Row(
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 168.dp)
+                                .verticalScroll(rememberScrollState())
                         ) {
-                            samples.take(8).forEach { sample ->
+                            samples.forEach { sample ->
                                 ColorDot(
                                     hex = sample,
                                     selected = !cleared && selected == sample,

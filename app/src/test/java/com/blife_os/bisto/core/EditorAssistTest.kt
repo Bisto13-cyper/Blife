@@ -286,12 +286,58 @@ class EditorAssistTest {
     }
 
     @Test
+    fun mentionRendersLiveTitleInlineWithObjectCaretMapping() {
+        val ref = EntityRef(EntityKind.NOTE, "abc-123")
+        val source = "see ${Mentions.token(ref)} now"
+        val rendered = RichText.render(source) { "My Plan" }
+        // The live title sits in the text flow, not @kind and not the token.
+        assertEquals("see @My Plan now", rendered.text)
+        val span = rendered.spans.first { it.kind == SpanKind.MENTION }
+        assertEquals("@My Plan", rendered.text.substring(span.start, span.end))
+        // Caret mapping: token start -> chip start, token end -> chip end,
+        // every chip offset maps back inside the token (one object), and
+        // both maps stay monotonic whatever the title length.
+        val tokenStart = source.indexOf("[[")
+        val tokenEnd = tokenStart + Mentions.token(ref).length
+        assertEquals(span.start, rendered.origToVisible[tokenStart])
+        assertEquals(span.end, rendered.origToVisible[tokenEnd])
+        for (visible in span.start until span.end) {
+            assertTrue(rendered.visibleToOrig[visible] in tokenStart..tokenEnd)
+        }
+        for (i in 1..source.length) {
+            assertTrue(rendered.origToVisible[i] >= rendered.origToVisible[i - 1])
+        }
+        for (i in 1 until rendered.visibleToOrig.size) {
+            assertTrue(rendered.visibleToOrig[i] >= rendered.visibleToOrig[i - 1])
+        }
+        // A longer title only widens the chip; text after it still maps
+        // to the same stored offsets.
+        val longer = RichText.render(source) { "A much longer title here" }
+        val nowAt = longer.text.indexOf("now")
+        assertEquals(source.indexOf("now"), longer.visibleToOrig[nowAt])
+        // Unresolved / blank titles fall back to @kind, never the token.
+        assertEquals("see @note now", RichText.render(source) { null }.text)
+        assertEquals("see @note now", RichText.render(source) { "  " }.text)
+    }
+
+    @Test
     fun mentionableKindsAreTheStableOnes() {
         assertTrue(Mentions.isMentionable(EntityKind.PERSON))
         assertTrue(Mentions.isMentionable(EntityKind.NOTE))
-        // No stable identity: honestly absent.
-        assertFalse(Mentions.isMentionable(EntityKind.ROADMAP))
+        // Roadmaps (stableId column, schema v37) and saved themes
+        // (stable id in preferences) joined once they had identity.
+        assertTrue(Mentions.isMentionable(EntityKind.ROADMAP))
+        assertTrue(Mentions.isMentionable(EntityKind.THEME))
         assertFalse(Mentions.isMentionable(EntityKind.TASK))
+        // Related Items keeps its narrower set; mentions are wider.
+        assertFalse(EntityKind.ROADMAP in EntityKind.linkable)
+        assertFalse(EntityKind.THEME in EntityKind.linkable)
+        // Tokens for the new kinds round-trip like any other.
+        val theme = EntityRef(EntityKind.THEME, "abc-123")
+        assertEquals(
+            theme,
+            Mentions.findAll("try ${Mentions.token(theme)}").single().ref
+        )
     }
 
     // ---- link tool removal + auto-recognition ----

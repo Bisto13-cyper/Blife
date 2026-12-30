@@ -155,21 +155,40 @@ fun IdeasTabScreen(
         tag = filterTag
     )
     val searching = ideaFilter.isActive
-    val searchResults = remember(activeNotes, ideaFilter, scopeAll, currentGroupId, refs) {
+    // Mentions search as live @Title text, never the raw token.
+    var mentionLabels by remember {
+        mutableStateOf<Map<String, String?>>(emptyMap())
+    }
+    LaunchedEffect(notes) {
+        mentionLabels = viewModel.mentionLabelsFor(notes.map { it.notes })
+    }
+    val searchResults = remember(
+        activeNotes, ideaFilter, scopeAll, currentGroupId, refs, mentionLabels
+    ) {
         if (!searching) emptyList()
         else {
             val scope = if (scopeAll) null else DocumentGroups.scopeIds(refs, currentGroupId)
             val scoped = ideaFilter.copy(groupScope = scope)
-            activeNotes.filter { IdeaWorkflows.matches(it.toLike(), scoped) }
+            activeNotes.filter {
+                IdeaWorkflows.matches(it.toLike(), scoped) { ref ->
+                    mentionLabels[ref.toString()]
+                }
+            }
                 .sortedWith(
                     compareBy<IdeaEntity> { it.position }.thenByDescending { it.updatedAt }
                 )
         }
     }
-    val boardIdeas = remember(activeNotes, ideaFilter, scopeAll, currentGroupId, refs) {
+    val boardIdeas = remember(
+        activeNotes, ideaFilter, scopeAll, currentGroupId, refs, mentionLabels
+    ) {
         val scope = if (scopeAll) null else DocumentGroups.scopeIds(refs, currentGroupId)
         val scoped = ideaFilter.copy(groupScope = scope)
-        activeNotes.filter { IdeaWorkflows.matches(it.toLike(), scoped) }
+        activeNotes.filter {
+            IdeaWorkflows.matches(it.toLike(), scoped) { ref ->
+                mentionLabels[ref.toString()]
+            }
+        }
     }
     val topTags = remember(activeNotes) {
         IdeaWorkflows.tagCounts(activeNotes.map { it.toLike() }).take(8)
@@ -182,6 +201,34 @@ fun IdeasTabScreen(
 
     var selecting by remember { mutableStateOf(false) }
     val chosen = remember { mutableStateListOf<Long>() }
+
+    // Back steps up one level inside the tab before the home handler sees
+    // it: clear selection, close search, leave the group for its parent.
+    // Registered after HomeScreen's handler, so the dispatcher runs this
+    // first while enabled; disabled at the shelf, Back falls through to
+    // the main-tab / exit-confirmation chain.
+    val tabBack = com.blife_os.bisto.core.tabBackAction(
+        selecting = selecting,
+        searchOpen = searchOpen,
+        inGroup = currentGroupId != 0L
+    )
+    androidx.activity.compose.BackHandler(
+        enabled = tabBack != com.blife_os.bisto.core.TabBackAction.NONE
+    ) {
+        when (tabBack) {
+            com.blife_os.bisto.core.TabBackAction.CLEAR_SELECTION -> {
+                selecting = false
+                chosen.clear()
+            }
+            com.blife_os.bisto.core.TabBackAction.CLOSE_SEARCH -> {
+                searchOpen = false
+                query = ""
+            }
+            com.blife_os.bisto.core.TabBackAction.LEAVE_GROUP ->
+                currentGroupId = path.getOrNull(path.size - 2)?.id ?: 0L
+            com.blife_os.bisto.core.TabBackAction.NONE -> Unit
+        }
+    }
     var confirmingDelete by remember { mutableStateOf(false) }
     var deleteHistoryCount by remember { mutableStateOf(0) }
     LaunchedEffect(confirmingDelete) {
@@ -232,6 +279,8 @@ fun IdeasTabScreen(
     val sectionConfirmDelete by
         viewModel.confirmDelete.collectAsStateWithLifecycle()
     val sectionPageTemplate by viewModel.pageTemplate.collectAsStateWithLifecycle()
+    val sectionDefaultIcon by viewModel.defaultIcon.collectAsStateWithLifecycle()
+    val sectionDefaultCover by viewModel.defaultCover.collectAsStateWithLifecycle()
     val sectionThemes by viewModel.notesThemes.collectAsStateWithLifecycle()
     val sectionThemeCategories by
         viewModel.themeCategories.collectAsStateWithLifecycle()
@@ -877,10 +926,16 @@ fun IdeasTabScreen(
                             .dropWhile { it.id != group.id }
                             .drop(1)
                             .map { it.name }
+                        val pages = viewModel.pagesTexts(note.id)
                         DocumentExport.GroupDocument(
                             folderPath = notePath,
                             title = note.title.ifBlank { "Untitled" },
-                            pages = viewModel.pagesTexts(note.id)
+                            pages = pages,
+                            mentionLabels = viewModel.mentionLabelsFor(pages),
+                            tableColors = viewModel
+                                .tableColorsForDocument(note.id),
+                            tableMerges = viewModel
+                                .tableMergesForDocument(note.id)
                         )
                     }
             },
@@ -954,6 +1009,10 @@ if (sectionSettingsOpen) {
                 onConfirmDelete = { viewModel.setConfirmDelete(it) },
                 pageTemplate = sectionPageTemplate,
                 onPageTemplate = { viewModel.setPageTemplate(it) },
+                defaultIcon = sectionDefaultIcon,
+                onDefaultIcon = { viewModel.setDefaultIcon(it) },
+                defaultCover = sectionDefaultCover,
+                onDefaultCover = { viewModel.setDefaultCover(it) },
                 themes = sectionThemes,
                 themeCategories = sectionThemeCategories,
                 onThemes = { viewModel.setNotesThemes(it) },
@@ -987,6 +1046,7 @@ if (sectionSettingsOpen) {
     if (archiveOpen) {
         DoneArchiveDialog(
             ideas = notes,
+            mentionLabels = mentionLabels,
             onOpen = { id ->
                 archiveOpen = false
                 onOpenIdea(id)

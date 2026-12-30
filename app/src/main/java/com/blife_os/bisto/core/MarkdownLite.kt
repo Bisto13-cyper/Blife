@@ -74,7 +74,7 @@ object MarkdownLite {
     }
 
     /** Plain text without the Markdown furniture, for previews and search snippets. */
-    fun plainText(source: String): String = parse(source)
+    fun plainText(source: String): String = parse(Mentions.plainText(source))
         .joinToString(" ") { block ->
             when (block) {
                 is MarkdownBlock.Heading -> block.text

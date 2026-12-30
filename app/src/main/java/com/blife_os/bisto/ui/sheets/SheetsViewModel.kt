@@ -33,6 +33,12 @@ class SheetsViewModel(application: Application) : AndroidViewModel(application) 
 
     private val db = (application as BlifeApplication).database
     private val prefs = (application as BlifeApplication).preferences
+    private val historyRepo =
+        com.blife_os.bisto.data.history.HistoryRepository(db)
+    private val fileGuard =
+        com.blife_os.bisto.data.repository.FileDeletionGuard(db) {
+            prefs.protectedFilePaths()
+        }
 
     val sheets: StateFlow<List<SheetEntity>> = db.sheetDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -227,7 +233,10 @@ class SheetsViewModel(application: Application) : AndroidViewModel(application) 
         val oldImages = if (mode == com.blife_os.bisto.core.ConflictMode.REPLACE) {
             db.sheetRowDao().forSheet(target!!.id).flatMap { row ->
                 SheetCodec.decodeCells(row.cellsJson)
-                    .filter { it.type == com.blife_os.bisto.core.CellType.IMAGE }
+                    .filter {
+                        it.type == com.blife_os.bisto.core.CellType.IMAGE ||
+                            it.type == com.blife_os.bisto.core.CellType.FILE
+                    }
                     .map { it.value }
             } + listOfNotNull(target.coverUri)
         } else {
@@ -826,7 +835,10 @@ class SheetsViewModel(application: Application) : AndroidViewModel(application) 
             val images = ids.flatMap { id ->
                 db.sheetRowDao().forSheet(id).flatMap { row ->
                     SheetCodec.decodeCells(row.cellsJson)
-                        .filter { it.type == com.blife_os.bisto.core.CellType.IMAGE }
+                        .filter {
+                        it.type == com.blife_os.bisto.core.CellType.IMAGE ||
+                            it.type == com.blife_os.bisto.core.CellType.FILE
+                    }
                         .map { it.value }
                 }
             }
@@ -840,6 +852,10 @@ class SheetsViewModel(application: Application) : AndroidViewModel(application) 
                         db.sheetRowDao().deleteForSheet(sheet.id)
                         db.sheetDao().delete(sheet)
                         db.relationDao().deleteForEntity("sheet", sheet.stableId)
+                        historyRepo.deleteForDocument(
+                            com.blife_os.bisto.core.SheetHistory.OWNER_KIND,
+                            sheet.stableId
+                        )
                     }
                 }
             }
@@ -890,7 +906,10 @@ class SheetsViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val images = db.sheetRowDao().forSheet(sheet.id).flatMap { row ->
                 SheetCodec.decodeCells(row.cellsJson)
-                    .filter { it.type == com.blife_os.bisto.core.CellType.IMAGE }
+                    .filter {
+                        it.type == com.blife_os.bisto.core.CellType.IMAGE ||
+                            it.type == com.blife_os.bisto.core.CellType.FILE
+                    }
                     .map { it.value }
             }
             db.withTransaction {
@@ -901,6 +920,10 @@ class SheetsViewModel(application: Application) : AndroidViewModel(application) 
                 db.sheetRowDao().deleteForSheet(sheet.id)
                 db.sheetDao().delete(sheet)
                 db.relationDao().deleteForEntity("sheet", sheet.stableId)
+                historyRepo.deleteForDocument(
+                    com.blife_os.bisto.core.SheetHistory.OWNER_KIND,
+                    sheet.stableId
+                )
             }
             deleteUnreferencedImages(images)
         }
@@ -909,14 +932,18 @@ class SheetsViewModel(application: Application) : AndroidViewModel(application) 
     /** Image-cell files go only when no remaining row anywhere references them. */
     private suspend fun deleteUnreferencedImages(paths: List<String>) {
         val wanted = paths.filter {
-            it.startsWith("images/") && !it.contains("..")
+            (it.startsWith("images/") || it.startsWith("attachments/")) &&
+                !it.contains("..")
         }.toSet()
         if (wanted.isEmpty()) return
         val stillUsed = db.sheetRowDao().listAll().flatMap { row ->
             SheetCodec.decodeCells(row.cellsJson).map { it.value }
         }.toSet()
         val app = getApplication<Application>()
-        (wanted - stillUsed).forEach { path ->
+        // REPLACE keeps the sheet's history, and settings/live covers may
+        // reference a candidate too (see FileDeletionGuard); a failed
+        // import's cleanup goes through the same check.
+        fileGuard.unreferenced(wanted - stillUsed).forEach { path ->
             runCatching { java.io.File(app.filesDir, path).delete() }
         }
     }

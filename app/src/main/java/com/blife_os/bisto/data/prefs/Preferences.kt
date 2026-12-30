@@ -508,6 +508,56 @@ class Preferences(context: Context) {
         _ideasPageTemplate.value = template
     }
 
+    /**
+     * Default icon/cover a newly created document in this section starts
+     * with. Empty/null is the historic blank start. Changing the default
+     * never rewrites existing documents; the cover is an app copy under
+     * images/…, so whole-app backup carries it with the other images.
+     */
+    private val _defaultIcon = MutableStateFlow(
+        prefs.getString(KEY_DEFAULT_ICON, null).orEmpty()
+    )
+    val defaultIcon: StateFlow<String> = _defaultIcon.asStateFlow()
+
+    fun setDefaultIcon(icon: String) {
+        val clean = icon.trim().take(8)
+        prefs.edit().putString(KEY_DEFAULT_ICON, clean).apply()
+        _defaultIcon.value = clean
+    }
+
+    private val _ideasDefaultIcon = MutableStateFlow(
+        prefs.getString(KEY_IDEAS_DEFAULT_ICON, null).orEmpty()
+    )
+    val ideasDefaultIcon: StateFlow<String> = _ideasDefaultIcon.asStateFlow()
+
+    fun setIdeasDefaultIcon(icon: String) {
+        val clean = icon.trim().take(8)
+        prefs.edit().putString(KEY_IDEAS_DEFAULT_ICON, clean).apply()
+        _ideasDefaultIcon.value = clean
+    }
+
+    private val _defaultCover = MutableStateFlow(
+        prefs.getString(KEY_DEFAULT_COVER, null)?.takeIf { it.isNotBlank() }
+    )
+    val defaultCover: StateFlow<String?> = _defaultCover.asStateFlow()
+
+    fun setDefaultCover(path: String?) {
+        val clean = path?.takeIf { it.isNotBlank() }
+        prefs.edit().putString(KEY_DEFAULT_COVER, clean.orEmpty()).apply()
+        _defaultCover.value = clean
+    }
+
+    private val _ideasDefaultCover = MutableStateFlow(
+        prefs.getString(KEY_IDEAS_DEFAULT_COVER, null)?.takeIf { it.isNotBlank() }
+    )
+    val ideasDefaultCover: StateFlow<String?> = _ideasDefaultCover.asStateFlow()
+
+    fun setIdeasDefaultCover(path: String?) {
+        val clean = path?.takeIf { it.isNotBlank() }
+        prefs.edit().putString(KEY_IDEAS_DEFAULT_COVER, clean.orEmpty()).apply()
+        _ideasDefaultCover.value = clean
+    }
+
     // Shared Color Picker collections (spec §5.2G): recent and saved are
     // separate stores, both persisted, both in backup via exportAll.
     private val _colorRecent = MutableStateFlow(
@@ -620,18 +670,39 @@ class Preferences(context: Context) {
         _savedTableStyles.value = clean
     }
 
-    /** Saved Notes section themes; global themes are the app Looks, kept apart. */
-    private val _notesThemes = MutableStateFlow(
-        com.blife_os.bisto.core.NotesThemes.decodeSaved(prefs.getString(KEY_NOTES_THEMES, null))
-    )
+    /**
+     * Saved Notes section themes; global themes are the app Looks, kept
+     * apart. Each theme carries a stable id for @-mentions inside the
+     * same preference value, so backup (generic over preferences)
+     * carries identity with the theme and no schema change is needed.
+     * Themes saved before identity existed are minted ids on first read
+     * and written back, so the id is stable from then on.
+     */
+    private val _notesThemes = MutableStateFlow(readNotesThemes())
     val notesThemes: StateFlow<List<com.blife_os.bisto.core.NotesTheme>> =
         _notesThemes.asStateFlow()
 
+    private fun readNotesThemes(): List<com.blife_os.bisto.core.NotesTheme> {
+        val stored = com.blife_os.bisto.core.NotesThemes
+            .decodeSaved(prefs.getString(KEY_NOTES_THEMES, null))
+        val ensured = com.blife_os.bisto.core.NotesThemes.ensureIds(stored)
+        if (ensured != stored) {
+            prefs.edit()
+                .putString(
+                    KEY_NOTES_THEMES,
+                    com.blife_os.bisto.core.NotesThemes.encodeSaved(ensured)
+                )
+                .apply()
+        }
+        return ensured
+    }
+
     fun setNotesThemes(themes: List<com.blife_os.bisto.core.NotesTheme>) {
+        val ensured = com.blife_os.bisto.core.NotesThemes.ensureIds(themes)
         prefs.edit()
-            .putString(KEY_NOTES_THEMES, com.blife_os.bisto.core.NotesThemes.encodeSaved(themes))
+            .putString(KEY_NOTES_THEMES, com.blife_os.bisto.core.NotesThemes.encodeSaved(ensured))
             .apply()
-        _notesThemes.value = themes
+        _notesThemes.value = ensured
     }
 
     /**
@@ -858,6 +929,15 @@ class Preferences(context: Context) {
                 if (ideas) KEY_IDEAS_PAGE_ALIGNMENT else KEY_PAGE_ALIGNMENT,
                 next.look.alignment
             )
+            .putFloat(
+                if (ideas) KEY_IDEAS_PAGE_HEADING_SCALE else KEY_PAGE_HEADING_SCALE,
+                com.blife_os.bisto.core.NotesSettings
+                    .clampHeadingScale(next.look.headingScale)
+            )
+            .putString(
+                if (ideas) KEY_IDEAS_PAGE_ACCENT else KEY_PAGE_ACCENT,
+                next.look.accentColor.orEmpty()
+            )
             .putString(if (ideas) KEY_IDEAS_PAGE_NAV else KEY_PAGE_NAV, next.nav.name)
             .putString(
                 if (ideas) KEY_IDEAS_PAGE_SEPARATOR else KEY_PAGE_SEPARATOR,
@@ -895,7 +975,19 @@ class Preferences(context: Context) {
                 if (ideas) KEY_IDEAS_PAGE_ALIGNMENT else KEY_PAGE_ALIGNMENT, null
             )?.takeIf { a ->
                 com.blife_os.bisto.core.BlockAlign.entries.any { it.name == a }
-            } ?: com.blife_os.bisto.core.BlockAlign.START.name
+            } ?: com.blife_os.bisto.core.BlockAlign.START.name,
+            headingScale = com.blife_os.bisto.core.NotesSettings
+                .clampHeadingScale(
+                    floatPref(
+                        if (ideas) KEY_IDEAS_PAGE_HEADING_SCALE
+                        else KEY_PAGE_HEADING_SCALE,
+                        com.blife_os.bisto.core.NotesSettings
+                            .DEFAULT_HEADING_SCALE
+                    )
+                ),
+            accentColor = prefs.getString(
+                if (ideas) KEY_IDEAS_PAGE_ACCENT else KEY_PAGE_ACCENT, null
+            )?.let { com.blife_os.bisto.core.BlifeColor.normalize(it) }
         )
         val nav = runCatching {
             com.blife_os.bisto.core.PageNav.valueOf(
@@ -1379,6 +1471,44 @@ class Preferences(context: Context) {
         }
     }
 
+    fun defaultIconFor(
+        section: com.blife_os.bisto.core.DocumentSection
+    ): StateFlow<String> =
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            ideasDefaultIcon
+        } else {
+            defaultIcon
+        }
+
+    fun setDefaultIconFor(
+        section: com.blife_os.bisto.core.DocumentSection, icon: String
+    ) {
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            setIdeasDefaultIcon(icon)
+        } else {
+            setDefaultIcon(icon)
+        }
+    }
+
+    fun defaultCoverFor(
+        section: com.blife_os.bisto.core.DocumentSection
+    ): StateFlow<String?> =
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            ideasDefaultCover
+        } else {
+            defaultCover
+        }
+
+    fun setDefaultCoverFor(
+        section: com.blife_os.bisto.core.DocumentSection, path: String?
+    ) {
+        if (section == com.blife_os.bisto.core.DocumentSection.IDEAS) {
+            setIdeasDefaultCover(path)
+        } else {
+            setDefaultCover(path)
+        }
+    }
+
     fun pageSwipeEnabledFor(
         section: com.blife_os.bisto.core.DocumentSection
     ): StateFlow<Boolean> =
@@ -1593,6 +1723,41 @@ class Preferences(context: Context) {
      * ready for the backup file. Nothing is filtered out: a setting this build does not know
      * still round-trips through a backup.
      */
+    /**
+     * App-file paths (`images/…`, `attachments/…`) that settings still point
+     * at: the Notes/Ideas default covers (shared by path with every document
+     * created from them), external section backgrounds, page-default
+     * background images, saved-theme backgrounds, and any future key of the
+     * same kind. File deletion must never take one of these, even when the
+     * last document using it is deleted.
+     *
+     * Scans every stored string value rather than naming keys, so nested
+     * values (a theme's background inside its JSON) and keys added later are
+     * covered without updating this list. A path merely mentioned in a
+     * setting is kept — a leaked file, never a broken default.
+     */
+    fun protectedFilePaths(): Set<String> {
+        val found = mutableSetOf<String>()
+        fun collect(text: String) {
+            // A value that IS a path (default cover, background) is kept
+            // whole, spaces and all; extraction covers paths nested inside
+            // a larger value (a saved theme's JSON).
+            val trimmed = text.trim()
+            if (com.blife_os.bisto.core.FileReferences.isAppFile(trimmed)) {
+                found += trimmed
+            }
+            found += com.blife_os.bisto.core.FileReferences.extract(text)
+        }
+        prefs.all.values.forEach { value ->
+            when (value) {
+                is String -> collect(value)
+                is Set<*> -> value.filterIsInstance<String>().forEach { collect(it) }
+                else -> Unit
+            }
+        }
+        return found
+    }
+
     fun exportAll(): Map<String, Any?> =
         prefs.all.entries.mapNotNull { (key, value) ->
             when (value) {
@@ -1694,6 +1859,9 @@ class Preferences(context: Context) {
         _confirmDelete.value = prefs.getBoolean(KEY_CONFIRM_DELETE, true)
         _pageTemplate.value =
             com.blife_os.bisto.core.PageTemplate.fromKey(prefs.getString(KEY_PAGE_TEMPLATE, null))
+        _defaultIcon.value = prefs.getString(KEY_DEFAULT_ICON, null).orEmpty()
+        _defaultCover.value =
+            prefs.getString(KEY_DEFAULT_COVER, null)?.takeIf { it.isNotBlank() }
         _colorRecent.value =
             com.blife_os.bisto.core.BlifeColor.decodeRecent(prefs.getString(KEY_COLOR_RECENT, null))
         _colorSaved.value =
@@ -1707,8 +1875,7 @@ class Preferences(context: Context) {
         _savedTableStyles.value = com.blife_os.bisto.core.Tables.decodeTableStyles(
             prefs.getString(KEY_TABLE_SAVED_STYLES, null)
         )
-        _notesThemes.value =
-            com.blife_os.bisto.core.NotesThemes.decodeSaved(prefs.getString(KEY_NOTES_THEMES, null))
+        _notesThemes.value = readNotesThemes()
         _todoDefaults.value =
             com.blife_os.bisto.core.TodoDefaultsCodec.decode(prefs.getString(KEY_TODO_DEFAULTS, null))
         _todoLists.value =
@@ -1773,6 +1940,11 @@ class Preferences(context: Context) {
             com.blife_os.bisto.core.PageTemplate.fromKey(
                 prefs.getString(KEY_IDEAS_PAGE_TEMPLATE, null)
             )
+        _ideasDefaultIcon.value =
+            prefs.getString(KEY_IDEAS_DEFAULT_ICON, null).orEmpty()
+        _ideasDefaultCover.value =
+            prefs.getString(KEY_IDEAS_DEFAULT_COVER, null)
+                ?.takeIf { it.isNotBlank() }
         _notesEditorAssist.value =
             com.blife_os.bisto.core.EditorAssistSettings.decode(
                 prefs.getString(KEY_NOTES_EDITOR_ASSIST, null)
@@ -1953,7 +2125,8 @@ class Preferences(context: Context) {
         /** Settings keys read as Float / Int, for restore type coercion. */
         val FLOAT_SETTINGS_KEYS: Set<String> = setOf(
             "page_default_size", "ideas_page_default_size",
-            "notes_line_spacing", "ideas_line_spacing"
+            "notes_line_spacing", "ideas_line_spacing",
+            "page_default_heading_scale", "ideas_page_default_heading_scale"
         )
         val INT_SETTINGS_KEYS: Set<String> = setOf(
             "notes_page_margin_dp", "ideas_page_margin_dp"
@@ -1964,12 +2137,15 @@ class Preferences(context: Context) {
             "page_default_paper", "page_default_background", "page_default_ink",
             "page_default_size", "page_default_font", "page_default_margin_color",
             "page_default_bg_image", "page_default_alignment",
+            "page_default_heading_scale", "page_default_accent_color",
             "page_nav", "page_separator", "page_swipe_enabled",
             "notes_page_margin_dp", "notes_line_spacing", "notes_toolbar_compact",
             "notes_page_animations", "notes_page_moving", "notes_transition_style",
             "notes_transition_speed", "notes_external_color", "notes_external_image",
             "notes_toolbar_color", "notes_top_toolbar_color", "notes_toolbar_icon_size", "notes_confirm_delete",
             "notes_page_template", "notes_bar", "ideas_bar", "todo_defaults",
+            "notes_default_icon", "notes_default_cover",
+            "ideas_default_icon", "ideas_default_cover",
             "notes_editor_assist", "ideas_editor_assist",
             "notes_interactions", "ideas_interactions",
             "notes_reading_mood", "ideas_reading_mood",
@@ -1977,6 +2153,7 @@ class Preferences(context: Context) {
             "ideas_page_default_ink", "ideas_page_default_size",
             "ideas_page_default_font", "ideas_page_default_margin_color",
             "ideas_page_default_bg_image", "ideas_page_default_alignment",
+            "ideas_page_default_heading_scale", "ideas_page_default_accent_color",
             "ideas_page_nav", "ideas_page_separator", "ideas_page_swipe_enabled",
             "ideas_page_margin_dp", "ideas_line_spacing",
             "ideas_toolbar_compact", "ideas_page_animations",
@@ -1999,6 +2176,8 @@ class Preferences(context: Context) {
             "page_default_margin_color" to "ideas_page_default_margin_color",
             "page_default_bg_image" to "ideas_page_default_bg_image",
             "page_default_alignment" to "ideas_page_default_alignment",
+            "page_default_heading_scale" to "ideas_page_default_heading_scale",
+            "page_default_accent_color" to "ideas_page_default_accent_color",
             "page_nav" to "ideas_page_nav",
             "page_separator" to "ideas_page_separator",
             "page_swipe_enabled" to "ideas_page_swipe_enabled",
@@ -2016,6 +2195,8 @@ class Preferences(context: Context) {
             "notes_toolbar_icon_size" to "ideas_toolbar_icon_size",
             "notes_confirm_delete" to "ideas_confirm_delete",
             "notes_page_template" to "ideas_page_template",
+            "notes_default_icon" to "ideas_default_icon",
+            "notes_default_cover" to "ideas_default_cover",
             "notes_editor_assist" to "ideas_editor_assist",
             "notes_interactions" to "ideas_interactions",
             "notes_reading_mood" to "ideas_reading_mood"
@@ -2074,6 +2255,8 @@ class Preferences(context: Context) {
     private const val KEY_PAGE_MARGIN_COLOR = "page_default_margin_color"
     private const val KEY_PAGE_BG_IMAGE = "page_default_bg_image"
     private const val KEY_PAGE_ALIGNMENT = "page_default_alignment"
+    private const val KEY_PAGE_HEADING_SCALE = "page_default_heading_scale"
+    private const val KEY_PAGE_ACCENT = "page_default_accent_color"
     private const val KEY_PAGE_MOVING = "notes_page_moving"
     private const val KEY_TRANSITION_STYLE = "notes_transition_style"
     private const val KEY_TRANSITION_SPEED = "notes_transition_speed"
@@ -2084,6 +2267,8 @@ class Preferences(context: Context) {
     private const val KEY_TOOLBAR_ICON_SIZE = "notes_toolbar_icon_size"
     private const val KEY_CONFIRM_DELETE = "notes_confirm_delete"
     private const val KEY_PAGE_TEMPLATE = "notes_page_template"
+    private const val KEY_DEFAULT_ICON = "notes_default_icon"
+    private const val KEY_DEFAULT_COVER = "notes_default_cover"
     private const val KEY_COLOR_RECENT = "color_recent"
     private const val KEY_COLOR_SAVED = "color_saved"
     private const val KEY_COLOR_PALETTES = "color_palettes"
@@ -2108,6 +2293,9 @@ class Preferences(context: Context) {
         "ideas_page_default_margin_color"
     private const val KEY_IDEAS_PAGE_BG_IMAGE = "ideas_page_default_bg_image"
     private const val KEY_IDEAS_PAGE_ALIGNMENT = "ideas_page_default_alignment"
+    private const val KEY_IDEAS_PAGE_HEADING_SCALE =
+        "ideas_page_default_heading_scale"
+    private const val KEY_IDEAS_PAGE_ACCENT = "ideas_page_default_accent_color"
     private const val KEY_IDEAS_PAGE_NAV = "ideas_page_nav"
     private const val KEY_IDEAS_PAGE_SEPARATOR = "ideas_page_separator"
     private const val KEY_IDEAS_PAGE_SWIPE = "ideas_page_swipe_enabled"
@@ -2125,6 +2313,8 @@ class Preferences(context: Context) {
     private const val KEY_IDEAS_TOOLBAR_ICON_SIZE = "ideas_toolbar_icon_size"
     private const val KEY_IDEAS_CONFIRM_DELETE = "ideas_confirm_delete"
     private const val KEY_IDEAS_PAGE_TEMPLATE = "ideas_page_template"
+    private const val KEY_IDEAS_DEFAULT_ICON = "ideas_default_icon"
+    private const val KEY_IDEAS_DEFAULT_COVER = "ideas_default_cover"
     private const val KEY_NOTES_EDITOR_ASSIST = "notes_editor_assist"
     private const val KEY_IDEAS_EDITOR_ASSIST = "ideas_editor_assist"
     private const val KEY_NOTES_INTERACTIONS = "notes_interactions"

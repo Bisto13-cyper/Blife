@@ -160,6 +160,12 @@ class NotesSettingsExtras(
     val onThemeCategories: (List<String>) -> Unit,
     /** "All pages in this document" scope: one field to every page. */
     val onApplyToDocument: (PageField, String?) -> Unit,
+    /** This session wrote to all pages (snapshot held for Cancel). */
+    val documentScopeChanged: Boolean = false,
+    /** Cancel: undo this session's All-pages writes. */
+    val onCancelDocumentScope: () -> Unit = {},
+    /** Done: keep them, drop the snapshot. */
+    val onCommitDocumentScope: () -> Unit = {},
     val onPickDocumentImage: () -> Unit,
     val savedLooks: List<Look>,
     val currentLook: Look,
@@ -195,6 +201,8 @@ class NotesSettingsExtras(
         (com.blife_os.bisto.core.Tables.TableColors) -> Unit,
     /** Real Notes totals: page count to text bytes. */
     val storageCounts: suspend () -> Pair<Int, Long>,
+    /** Colours already used in this document, for the eyedropper. */
+    val documentColors: List<String> = emptyList(),
 )
 
 /** Which level a settings category belongs to, for the Filter criteria. */
@@ -220,7 +228,8 @@ private enum class SettingsCategory(
             R.string.settings_bottom_toolbar_color,
             R.string.settings_font_style, R.string.page_paper,
             R.string.settings_text_size, R.string.settings_text_alignment,
-            R.string.notes_line_spacing, R.string.settings_themes
+            R.string.notes_line_spacing, R.string.settings_heading_size,
+            R.string.settings_accent_color, R.string.settings_themes
         )
     ),
     LOOK(
@@ -283,6 +292,7 @@ private enum class SettingsCategory(
         listOf(
             R.string.settings_interactions_group,
             R.string.settings_interactions_long_press,
+            R.string.settings_interactions_duration,
             R.string.settings_interactions_dismiss_scroll,
             R.string.settings_interactions_dismiss_edit
         )
@@ -326,7 +336,10 @@ private enum class SettingsCategory(
  * Live Preview session (spec §7): every change applies immediately — the
  * editor behind and the Appearance preview show it at once. Done keeps
  * the session's changes; Cancel, or Back with uncommitted changes after
- * confirming, restores the exact values the session opened with. Theme
+ * confirming, restores the exact values the session opened with —
+ * including undoing "All pages in this document" writes (a theme
+ * applied to all pages too), whose pre-write page styles are
+ * snapshotted on the first such write. Theme
  * save/rename/duplicate/delete, imports/exports and cache clearing are
  * actions with their own confirmations, not session edits, and are not
  * undone by Cancel.
@@ -417,7 +430,9 @@ fun NotesSettingsScreen(
         tableDefaultStyle = extras.tableDefaultStyle
     )
     val snapshot = remember { bundle }
-    val dirty = bundle != snapshot
+    // An All-pages write can change only other pages, leaving the bundle
+    // untouched; it still makes the session dirty, so Cancel/Back ask.
+    val dirty = bundle != snapshot || extras.documentScopeChanged
 
     fun restoreSnapshot() {
         val s = snapshot
@@ -430,6 +445,9 @@ fun NotesSettingsScreen(
             onOverride(PageField.MARGIN_COLOR, s.overrides.marginColor)
             onOverride(PageField.BACKGROUND_IMAGE, s.overrides.backgroundImage)
             onOverride(PageField.ALIGNMENT, s.overrides.alignment)
+            onOverride(PageField.LINE_SPACING, s.overrides.lineSpacing?.toString())
+            onOverride(PageField.HEADING_SIZE, s.overrides.headingScale?.toString())
+            onOverride(PageField.ACCENT_COLOR, s.overrides.accentColor)
         }
         if (defaults != s.defaults) onDefaults { s.defaults }
         if (swipeEnabled != s.swipeEnabled) onSwipeEnabled(s.swipeEnabled)
@@ -540,11 +558,15 @@ fun NotesSettingsScreen(
             )
             TextButton(onClick = {
                 if (dirty) {
+                    extras.onCancelDocumentScope()
                     restoreSnapshot()
                 }
                 onClose()
             }) { Text(stringResource(R.string.common_cancel)) }
-            TextButton(onClick = onClose) {
+            TextButton(onClick = {
+                extras.onCommitDocumentScope()
+                onClose()
+            }) {
                 Text(
                     stringResource(R.string.common_done),
                     fontWeight = FontWeight.SemiBold
@@ -662,6 +684,7 @@ fun NotesSettingsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     confirmingDiscard = false
+                    extras.onCancelDocumentScope()
                     restoreSnapshot()
                     onClose()
                 }) {
@@ -678,6 +701,7 @@ fun NotesSettingsScreen(
                     }
                     TextButton(onClick = {
                         confirmingDiscard = false
+                        extras.onCommitDocumentScope()
                         onClose()
                     }) { Text(stringResource(R.string.common_done)) }
                 }
@@ -803,8 +827,9 @@ private fun SettingsOverview(
  * is written until Apply; Cancel applies nothing, and only the edited
  * setting is affected. The layers are never silently merged. Top and
  * Bottom Toolbar Colours live here in Appearance (beside Margin Colour),
- * each colouring its actual bar; they are section settings, as is line
- * spacing, and are labelled as such.
+ * each colouring its actual bar; they are section settings and are
+ * labelled as such. Line spacing, heading size and accent colour are
+ * page fields like the rest: per-page override over the section default.
  */
 @Composable
 private fun AppearanceCategory(
@@ -857,7 +882,7 @@ private fun AppearanceCategory(
     ) {
         AppearancePreview(
             look = resolved,
-            lineSpacing = lineSpacing,
+            lineSpacing = PageDefaults.resolveLineSpacing(lineSpacing, overrides),
             ground = ground,
             externalColor = extras.externalColor,
             externalImage = extras.externalImage
@@ -886,12 +911,7 @@ private fun AppearanceCategory(
                         (it.value shr 32).toLong()
                     } ?: ground
                 ),
-                sampleColors = listOfNotNull(
-                    BlifeColor.normalize(resolved.background),
-                    resolved.marginColor,
-                    extras.externalColor,
-                    extras.toolbarColor
-                ),
+                sampleColors = extras.documentColors,
                 onValueChange = { chosen ->
                     val value = chosen ?: "auto"
                     request(textColorTitle, PageField.INK, value) {
@@ -914,11 +934,7 @@ private fun AppearanceCategory(
                     ?: stringResource(R.string.page_background_none),
                 allowClear = true,
                 clearLabel = stringResource(R.string.page_background_none),
-                sampleColors = listOfNotNull(
-                    inkPickerHex(resolved.ink, ground),
-                    resolved.marginColor,
-                    extras.externalColor
-                ),
+                sampleColors = extras.documentColors,
                 onValueChange = { chosen ->
                     request(pageColorTitle, PageField.BACKGROUND, chosen) {
                         it.copy(background = chosen)
@@ -971,10 +987,7 @@ private fun AppearanceCategory(
                     ?: stringResource(R.string.page_background_none),
                 allowClear = true,
                 clearLabel = stringResource(R.string.page_background_none),
-                sampleColors = listOfNotNull(
-                    BlifeColor.normalize(resolved.background),
-                    extras.externalColor
-                ),
+                sampleColors = extras.documentColors,
                 onValueChange = { chosen ->
                     request(marginTitle, PageField.MARGIN_COLOR, chosen) {
                         it.copy(marginColor = chosen)
@@ -994,6 +1007,7 @@ private fun AppearanceCategory(
                 ?: stringResource(R.string.page_background_none),
             allowClear = true,
             clearLabel = stringResource(R.string.page_background_none),
+            sampleColors = extras.documentColors,
             onValueChange = extras.onTopToolbarColor
         )
         SettingsDivider()
@@ -1006,6 +1020,7 @@ private fun AppearanceCategory(
                 ?: stringResource(R.string.page_background_none),
             allowClear = true,
             clearLabel = stringResource(R.string.page_background_none),
+            sampleColors = extras.documentColors,
             onValueChange = extras.onToolbarColor
         )
         SettingsDivider()
@@ -1115,23 +1130,110 @@ private fun AppearanceCategory(
             }
         }
         SettingsDivider()
-        // Line Spacing: section-wide (no per-page store), labelled so.
-        SettingsLabelledContent(
-            title = stringResource(R.string.notes_line_spacing),
-            body = stringResource(R.string.notes_scope_wide)
+        // Line Spacing: per-page override over the section default, with
+        // the same three scopes as every other page field. "New pages"
+        // writes the section default the other scopes inherit from.
+        val spacingTitle = stringResource(R.string.notes_line_spacing)
+        ScopeRow(
+            title = spacingTitle,
+            inherited = PageField.LINE_SPACING !in overridden,
+            onReset = { onOverride(PageField.LINE_SPACING, null) }
         ) {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                NotesSettings.lineSpacingChoices.forEach { spacing ->
-                    FilterChip(
-                        selected = lineSpacing == spacing,
-                        onClick = { onLineSpacing(spacing) },
-                        label = { Text(spacing.toString()) }
-                    )
+            SettingsLabelledContent(title = spacingTitle) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val resolvedSpacing = PageDefaults
+                        .resolveLineSpacing(lineSpacing, overrides)
+                    NotesSettings.lineSpacingChoices.forEach { spacing ->
+                        FilterChip(
+                            selected = resolvedSpacing == spacing,
+                            onClick = {
+                                pending = PendingScopeChange(spacingTitle) { scope ->
+                                    when (scope) {
+                                        PageSettingScope.THIS_PAGE -> onOverride(
+                                            PageField.LINE_SPACING,
+                                            spacing.toString()
+                                        )
+                                        PageSettingScope.ALL_PAGES_IN_DOCUMENT ->
+                                            extras.onApplyToDocument(
+                                                PageField.LINE_SPACING,
+                                                spacing.toString()
+                                            )
+                                        PageSettingScope.NEW_PAGES ->
+                                            onLineSpacing(spacing)
+                                    }
+                                }
+                            },
+                            label = { Text(spacing.toString()) }
+                        )
+                    }
                 }
             }
+        }
+        SettingsDivider()
+        val headingTitle = stringResource(R.string.settings_heading_size)
+        ScopeRow(
+            title = headingTitle,
+            inherited = PageField.HEADING_SIZE !in overridden,
+            onReset = { onOverride(PageField.HEADING_SIZE, null) }
+        ) {
+            SettingsLabelledContent(title = headingTitle) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    NotesSettings.headingScaleChoices.forEach { scale ->
+                        FilterChip(
+                            selected = resolved.headingScale == scale,
+                            onClick = {
+                                request(
+                                    headingTitle, PageField.HEADING_SIZE,
+                                    scale.toString()
+                                ) { it.copy(headingScale = scale) }
+                            },
+                            label = {
+                                Text(
+                                    stringResource(
+                                        when (scale) {
+                                            0.85f ->
+                                                R.string.settings_heading_compact
+                                            1.15f -> R.string.settings_heading_large
+                                            1.3f -> R.string.settings_heading_extra
+                                            else ->
+                                                R.string.settings_heading_default
+                                        }
+                                    )
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        SettingsDivider()
+        val accentTitle = stringResource(R.string.settings_accent_color)
+        ScopeRow(
+            title = accentTitle,
+            inherited = PageField.ACCENT_COLOR !in overridden,
+            onReset = { onOverride(PageField.ACCENT_COLOR, null) }
+        ) {
+            SettingsColorRow(
+                title = accentTitle,
+                body = stringResource(R.string.settings_accent_color_body),
+                value = resolved.accentColor,
+                valueLabel = resolved.accentColor
+                    ?: stringResource(R.string.settings_value_auto),
+                allowClear = true,
+                clearLabel = stringResource(R.string.settings_value_auto),
+                sampleColors = extras.documentColors,
+                onValueChange = { chosen ->
+                    request(accentTitle, PageField.ACCENT_COLOR, chosen) {
+                        it.copy(accentColor = chosen)
+                    }
+                }
+            )
         }
         // Resets: each layer's own, explicitly labelled.
         if (overrides.any) {
@@ -1477,7 +1579,10 @@ private fun ThemesSection(
             PageField.FONT to theme.look.font,
             PageField.MARGIN_COLOR to theme.look.marginColor,
             PageField.BACKGROUND_IMAGE to theme.look.backgroundImage,
-            PageField.ALIGNMENT to theme.look.alignment
+            PageField.ALIGNMENT to theme.look.alignment,
+            PageField.LINE_SPACING to theme.lineSpacing.toString(),
+            PageField.HEADING_SIZE to theme.look.headingScale.toString(),
+            PageField.ACCENT_COLOR to theme.look.accentColor
         )
         when (scope) {
             PageSettingScope.THIS_PAGE ->
@@ -1635,6 +1740,7 @@ private fun LookCategory(
                 ?: stringResource(R.string.page_background_none),
             allowClear = true,
             clearLabel = stringResource(R.string.page_background_none),
+            sampleColors = extras.documentColors,
             onValueChange = extras.onExternalColor
         )
         SettingsDivider()
@@ -2256,10 +2362,11 @@ private fun CommandsCategory(extras: NotesSettingsExtras) {
  * tables and images. Long-press selects an object and shows only its
  * toolbar; a normal tap never opens it. Turning long-press off keeps
  * the menu button on each object (and the TalkBack custom action), so
- * editing is never removed. There is no duration row: the long-press
- * time is the system's and Compose offers no reliable override, which
- * the long-press row says plainly. Every row writes the section's
- * InteractionSettings immediately; Cancel restores the snapshot.
+ * editing is never removed. The duration row chooses the hold time:
+ * System (the default) follows the device timeout, a custom value is
+ * timed by the object detector's own press wait. Every row writes the
+ * section's InteractionSettings immediately; Cancel restores the
+ * snapshot.
  */
 @Composable
 private fun InteractionsCategory(extras: NotesSettingsExtras) {
@@ -2280,6 +2387,50 @@ private fun InteractionsCategory(extras: NotesSettingsExtras) {
                 )
             }
         )
+        SettingsDivider()
+        SettingsLabelledContent(
+            title = stringResource(
+                R.string.settings_interactions_duration
+            ),
+            body = stringResource(
+                R.string.settings_interactions_duration_body
+            )
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                InteractionSettings.DURATION_CHOICES.forEach { duration ->
+                    FilterChip(
+                        selected = interactions.longPressDurationMs ==
+                            duration,
+                        enabled = interactions.longPressEnabled,
+                        onClick = {
+                            extras.onInteractions(
+                                interactions.copy(
+                                    longPressDurationMs = duration
+                                )
+                            )
+                        },
+                        label = {
+                            Text(
+                                if (duration ==
+                                    InteractionSettings.SYSTEM_DURATION
+                                ) {
+                                    stringResource(
+                                        R.string
+                                            .settings_interactions_duration_system
+                                    )
+                                } else {
+                                    stringResource(
+                                        R.string
+                                            .settings_interactions_duration_ms,
+                                        duration
+                                    )
+                                }
+                            )
+                        }
+                    )
+                }
+            }
+        }
         SettingsDivider()
         SettingsSwitchRow(
             title = stringResource(
@@ -2607,6 +2758,8 @@ private fun settingsActionLabel(action: EditorAction): Int = when (action) {
     EditorAction.DIVIDER -> R.string.action_divider
     EditorAction.TABLE -> R.string.action_table
     EditorAction.TOGGLE -> R.string.action_toggle
+    EditorAction.INDENT -> R.string.action_indent
+    EditorAction.OUTDENT -> R.string.action_outdent
     EditorAction.BLOCK -> R.string.action_block
     EditorAction.IMAGE -> R.string.action_image
     EditorAction.PREV -> R.string.action_prev

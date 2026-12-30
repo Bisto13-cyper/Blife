@@ -98,10 +98,14 @@ object IdeaWorkflows {
             )
 
     /** Search inside the archive: title, body and tags, as on the shelf. */
-    fun searchArchive(ideas: List<IdeaLike>, query: String): List<IdeaLike> {
+    fun searchArchive(
+        ideas: List<IdeaLike>,
+        query: String,
+        mentionLabel: (EntityRef) -> String? = { null }
+    ): List<IdeaLike> {
         val all = archived(ideas)
         if (query.isBlank()) return all
-        return all.filter { matches(it, Filter(query = query)) }
+        return all.filter { matches(it, Filter(query = query), mentionLabel) }
     }
 
     /**
@@ -155,7 +159,11 @@ object IdeaWorkflows {
                 kinds.isNotEmpty() || tag.isNotBlank()
     }
 
-    fun matches(idea: IdeaLike, filter: Filter): Boolean {
+    fun matches(
+        idea: IdeaLike,
+        filter: Filter,
+        mentionLabel: (EntityRef) -> String? = { null }
+    ): Boolean {
         if (filter.groupScope != null && idea.groupId !in filter.groupScope) return false
         if (filter.statuses.isNotEmpty() && idea.status !in filter.statuses) return false
         if (filter.priorities.isNotEmpty() && idea.priority !in filter.priorities) return false
@@ -168,15 +176,21 @@ object IdeaWorkflows {
         val query = filter.query.trim()
         if (query.isNotEmpty()) {
             val inTitle = idea.title.contains(query, ignoreCase = true)
-            val inBody = idea.body.contains(query, ignoreCase = true)
+            // Mentions search as their live @Title text, never the raw
+            // [[ref:…]] token (which would match stable ids, not words).
+            val inBody = Mentions.plainText(idea.body, mentionLabel)
+                .contains(query, ignoreCase = true)
             val inTags = Tags.parse(idea.tags).any { it.contains(query, ignoreCase = true) }
             if (!inTitle && !inBody && !inTags) return false
         }
         return true
     }
 
-    fun applyFilter(ideas: List<IdeaLike>, filter: Filter): List<IdeaLike> =
-        ideas.filter { matches(it, filter) }
+    fun applyFilter(
+        ideas: List<IdeaLike>,
+        filter: Filter,
+        mentionLabel: (EntityRef) -> String? = { null }
+    ): List<IdeaLike> = ideas.filter { matches(it, filter, mentionLabel) }
 
     /** Every tag in use, most-used first then alphabetical — the filter chips' source. */
     fun tagCounts(ideas: List<IdeaLike>): List<Pair<String, Int>> {

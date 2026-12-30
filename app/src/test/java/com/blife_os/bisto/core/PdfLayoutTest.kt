@@ -105,6 +105,16 @@ class PdfLayoutTest {
     }
 
     @Test
+    fun assemble_renders_mentions_as_live_title_never_the_raw_token() {
+        val ref = EntityRef(EntityKind.NOTE, "abc-123")
+        val page = "see ${Mentions.token(ref)} now"
+        val row = PdfLayout.assemble("", listOf(page)) { "Plan" }.single()
+        assertEquals("see @Plan now", row.text)
+        val unresolved = PdfLayout.assemble("", listOf(page)).single()
+        assertEquals("see @note now", unresolved.text)
+    }
+
+    @Test
     fun assemble_expands_a_toggle_and_honours_an_inner_page_break() {
         val page = "> [!toggle]- Physics\n> speed\n\n--- page ---\n\nafter"
         val rows = PdfLayout.assemble("", listOf(page))

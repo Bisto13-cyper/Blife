@@ -45,7 +45,13 @@ data class NotePageEntity(
      */
     val backgroundImage: String? = null,
     /** Default paragraph alignment override (BlockAlign name); null inherits. */
-    val alignment: String? = null
+    val alignment: String? = null,
+    /** Line-spacing override (a NotesSettings choice); null inherits the section default. */
+    val lineSpacing: Float? = null,
+    /** Heading-size scale override (a NotesSettings choice); null inherits. */
+    val headingScale: Float? = null,
+    /** Accent colour override (#RRGGBB) for links/mentions/highlights; null inherits. */
+    val accentColor: String? = null
 ) {
     companion object {
         const val OWNER_NOTE = "note"

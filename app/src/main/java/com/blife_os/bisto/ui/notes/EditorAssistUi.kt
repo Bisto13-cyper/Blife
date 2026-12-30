@@ -1,11 +1,15 @@
 package com.blife_os.bisto.ui.notes
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,6 +22,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -104,6 +111,8 @@ fun mentionKindLabel(kind: EntityKind): String = stringResource(
         EntityKind.SHEET -> R.string.related_kind_sheet
         EntityKind.PERSON -> R.string.related_kind_person
         EntityKind.PROJECT -> R.string.related_kind_project
+        EntityKind.ROADMAP -> R.string.related_kind_roadmap
+        EntityKind.THEME -> R.string.related_kind_theme
         else -> R.string.editor_mention_title
     }
 )
@@ -381,6 +390,39 @@ fun MentionPreviewContent(
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
         ) {
+            if (preview.colors.isNotEmpty()) {
+                // A theme preview shows its actual colours as swatches
+                // with hex values, in paint order.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    preview.colors.forEach { hex ->
+                        val argb = com.blife_os.bisto.core.BlifeColor
+                            .argb(hex)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(
+                                Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (argb != null) Color(argb)
+                                        else MaterialTheme.colorScheme.surfaceVariant
+                                    )
+                                    .border(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant,
+                                        RoundedCornerShape(8.dp)
+                                    )
+                            )
+                            Text(
+                                text = hex,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme
+                                    .colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.size(10.dp))
+            }
             if (preview.body.isNotBlank()) {
                 Text(
                     text = preview.body,
@@ -390,7 +432,15 @@ fun MentionPreviewContent(
         }
         if (onOpenOriginal != null) {
             TextButton(onClick = onOpenOriginal) {
-                Text(stringResource(R.string.editor_mention_open_original))
+                Text(
+                    stringResource(
+                        if (preview.ref.kind == EntityKind.THEME) {
+                            R.string.editor_mention_open_theme
+                        } else {
+                            R.string.editor_mention_open_original
+                        }
+                    )
+                )
             }
         }
     }

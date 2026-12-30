@@ -103,7 +103,7 @@ internal fun cellTypeLabel(type: CellType): String = stringResource(
         CellType.FORMULA -> R.string.sheet_type_formula
         CellType.CREATED_TIME -> R.string.sheet_type_created
         CellType.LAST_MODIFIED -> R.string.sheet_type_modified
-        CellType.FILE -> R.string.sheet_type_image
+        CellType.FILE -> R.string.sheet_type_file
     }
 )
 
@@ -931,6 +931,30 @@ internal fun TypedCellDialog(
             }
         }
     }
+    // Null, or the string resource explaining why the picked file was refused.
+    var fileProblem by remember { mutableStateOf<Int?>(null) }
+    val pickFile = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                when (val copied = withContext(Dispatchers.IO) {
+                    com.blife_os.bisto.ui.notes.NoteAttachments
+                        .copyInto(context, uri)
+                }) {
+                    is com.blife_os.bisto.ui.notes.NoteAttachments.CopyResult.Stored -> {
+                        value = copied.target
+                        label = copied.displayName
+                        fileProblem = null
+                    }
+                    com.blife_os.bisto.ui.notes.NoteAttachments.CopyResult.TooLarge ->
+                        fileProblem = R.string.attach_too_large
+                    com.blife_os.bisto.ui.notes.NoteAttachments.CopyResult.Failed ->
+                        fileProblem = R.string.sheet_file_attach_failed
+                }
+            }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1115,6 +1139,110 @@ internal fun TypedCellDialog(
                         }
                         TextButton(onClick = { pickImage.launch(arrayOf("image/*")) }) {
                             Text(stringResource(R.string.sheet_image_pick))
+                        }
+                    }
+                    CellType.FILE -> {
+                        val stored = value.takeIf { it.isNotBlank() }
+                        val exists = stored != null &&
+                            com.blife_os.bisto.ui.notes.NoteAttachments
+                                .resolve(context, stored) != null
+                        if (stored != null) {
+                            Text(
+                                text = label.ifBlank {
+                                    stored.substringAfterLast('/')
+                                },
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            if (!exists) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.sheet_file_missing
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            Row {
+                                TextButton(
+                                    enabled = exists,
+                                    onClick = {
+                                        val result = com.blife_os.bisto
+                                            .ui.notes.NoteAttachments.open(
+                                                context, stored,
+                                                label.ifBlank { stored }
+                                            )
+                                        fileProblem = if (
+                                            result == com.blife_os.bisto.ui.notes
+                                                .NoteAttachments.OpenResult.OPENED
+                                        ) {
+                                            null
+                                        } else {
+                                            R.string.sheet_file_open_failed
+                                        }
+                                    }
+                                ) {
+                                    Text(
+                                        stringResource(R.string.sheet_file_open)
+                                    )
+                                }
+                                TextButton(
+                                    enabled = exists,
+                                    onClick = {
+                                        val result = com.blife_os.bisto
+                                            .ui.notes.NoteAttachments.share(
+                                                context, stored,
+                                                label.ifBlank { stored }
+                                            )
+                                        fileProblem = if (
+                                            result == com.blife_os.bisto.ui.notes
+                                                .NoteAttachments.OpenResult.OPENED
+                                        ) {
+                                            null
+                                        } else {
+                                            R.string.sheet_file_open_failed
+                                        }
+                                    }
+                                ) {
+                                    Text(
+                                        stringResource(
+                                            R.string.sheet_file_share
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                        TextButton(
+                            onClick = { pickFile.launch(arrayOf("*/*")) }
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (stored == null) {
+                                        R.string.sheet_file_pick
+                                    } else {
+                                        R.string.sheet_file_replace
+                                    }
+                                )
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.sheet_file_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        fileProblem?.let { problem ->
+                            Text(
+                                text = if (problem == R.string.attach_too_large) {
+                                    stringResource(
+                                        problem,
+                                        com.blife_os.bisto.core.BackupFormat
+                                            .MAX_ASSET_BYTES / (1024 * 1024)
+                                    )
+                                } else {
+                                    stringResource(problem)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
                         }
                     }
                     else -> {

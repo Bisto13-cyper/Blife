@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -57,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blife_os.bisto.R
 import com.blife_os.bisto.core.BlifeColor
+import com.blife_os.bisto.core.TableMerge
 import com.blife_os.bisto.core.Tables
 import kotlin.math.roundToInt
 
@@ -80,6 +83,14 @@ import kotlin.math.roundToInt
  * row/column. Dragging a header cell's right edge resizes that column.
  * While a finger is on the grid, [onTouchActive] tells the canvas not to turn
  * the page, so scrolling a wide table or resizing a column cannot flip pages.
+ *
+ * Merged cells (TableMerge) are spans in the block data: the anchor cell
+ * is drawn across its region and covered cells are not drawn, but their
+ * words stay in the pipe text and unmerging brings them back. Rows have
+ * a uniform height (cells are single-line), which is what lets a
+ * row-spanning anchor line up with the rows beside it. While reading,
+ * tapping a cell toggles its session-only temporary highlight instead
+ * of editing it.
  */
 @Composable
 fun TableBlock(
@@ -105,7 +116,27 @@ fun TableBlock(
     onMoveUp: () -> Unit = {},
     onMoveDown: () -> Unit = {},
     /** Cell focus/typing started, for dismiss-on-edit. */
-    onEditStart: () -> Unit = {}
+    onEditStart: () -> Unit = {},
+    /** Custom long-press hold time, or null for the system timeout. */
+    longPressDurationMs: Long? = null,
+    /**
+     * Text and data changed together (add/remove row/column also
+     * moves merge spans and widths): one callback so the editor
+     * records one undo step, not two.
+     */
+    onTextAndDataChange: (String, String) -> Unit = { text, nextData ->
+        onDataChange(nextData)
+        onTextChange(text)
+    },
+    /** Reading Mood: this table's session-only cell highlights. */
+    readingCellHighlights: List<com.blife_os.bisto.core.TempCellHighlight> =
+        emptyList(),
+    /**
+     * Reading Mood: tapping a cell toggles its temporary highlight.
+     * Null when not reading (or highlighting is off), and cells then
+     * behave exactly as before.
+     */
+    onReadingCellTap: ((Int, Int) -> Unit)? = null
 ) {
     val table = remember(text) { Tables.tables(text).firstOrNull() }
     if (table == null) {
@@ -124,6 +155,14 @@ fun TableBlock(
         mutableStateOf<List<Int>?>(null)
     }
     val widths = dragWidths ?: Tables.parseWidths(data, columns)
+    // Merged regions, sanitised against the real table size: a stale
+    // or hand-edited span can lose a merge, never break the grid.
+    val spans = remember(data, rowCount, columns) {
+        TableMerge.sanitise(TableMerge.parse(data), rowCount, columns)
+    }
+    // Uniform row height (cells are single-line), tall enough for the
+    // font: this is the grid pitch merged anchors span across.
+    val cellHeightDp = maxOf(44f, fontSp * 1.6f + 20f)
     val focusManager = LocalFocusManager.current
     val cellRequesters = remember { mutableMapOf<Pair<Int, Int>, FocusRequester>() }
     // Table colours (spec §6 + Phase 3), stored in the block's data beside
@@ -171,7 +210,10 @@ fun TableBlock(
                     Modifier
                 }
             )
-            .objectLongPress(enabled = !readOnly && longPressEnabled) {
+            .objectLongPress(
+                enabled = !readOnly && longPressEnabled,
+                durationMs = longPressDurationMs
+            ) {
                 focusManager.clearFocus()
                 onLongPressSelect()
             }
@@ -219,8 +261,17 @@ fun TableBlock(
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
         ) {
-            Column(
+            // Absolute grid on a uniform pitch: a merged anchor is one
+            // box across its whole region, covered cells are not drawn
+            // (their words stay stored), and rows beside a row-spanning
+            // anchor stack at their own pitch.
+            val totalWidthDp = (0 until columns).sumOf { column ->
+                widths.getOrElse(column) { Tables.DEFAULT_COLUMN_WIDTH_DP }
+            }
+            Box(
                 modifier = Modifier
+                    .width(totalWidthDp.dp)
+                    .height((cellHeightDp * rowCount).dp)
                     .border(1.dp, outline)
                     .then(
                         if (tableGround != null) {
@@ -231,90 +282,156 @@ fun TableBlock(
                     )
             ) {
                 for (row in 0 until rowCount) {
-                    Row {
-                        for (column in 0 until columns) {
-                            val cell = table.cell(row, column)
-                            val align = table.alignment(column)
-                            val isFocusedCell = !readOnly &&
-                                row == focusedRow && column == focusedColumn
-                            Box(
-                                modifier = Modifier
-                                    .width((widths.getOrElse(column) {
-                                        Tables.DEFAULT_COLUMN_WIDTH_DP
-                                    }).dp)
-                                    .heightIn(min = 44.dp)
-                                    .border(0.5.dp, outline.copy(alpha = 0.65f))
-                                    .background(
-                                        when {
-                                            isFocusedCell -> focusedGround
-                                            row == 0 -> headerGround
-                                            // Alternate rows: every second body row.
-                                            row % 2 == 0 && alternateGround != null ->
-                                                alternateGround
-                                            else -> cellGround ?: Color.Transparent
-                                        }
-                                    )
-                            ) {
-                                TableCell(
-                                    value = cell,
-                                    row = row,
-                                    column = column,
-                                    align = align,
-                                    header = row == 0,
-                                    textColor = if (row == 0) headerTextColor else cellTextColor,
-                                    fontSp = fontSp,
-                                    lettering = lettering,
-                                    readOnly = readOnly,
-                                    requester = cellRequesters.getOrPut(row to column) {
-                                        FocusRequester()
-                                    },
-                                    onFocused = {
-                                        focusedRow = row
-                                        focusedColumn = column
-                                        onFocused()
-                                        onEditStart()
-                                    },
-                                    onValueChange = { typed ->
-                                        onEditStart()
-                                        Tables.setCell(text, table, row, column, typed)
-                                            ?.let { onTextChange(it.text) }
-                                    },
-                                    onNext = {
-                                        val (nextRow, nextColumn) =
-                                            Tables.nextCell(table, row, column)
-                                        cellRequesters[nextRow to nextColumn]
-                                            ?.let { runCatching { it.requestFocus() } }
-                                    },
-                                    onDone = { focusManager.clearFocus() }
-                                )
-                                if (row == 0 && !readOnly) {
-                                    ColumnResizeHandle(
-                                        column = column,
-                                        modifier = Modifier.align(Alignment.CenterEnd),
-                                        onDrag = { deltaDp ->
-                                            val current = dragWidths
-                                                ?: Tables.parseWidths(data, columns)
-                                            dragWidths = current.mapIndexed { index, width ->
-                                                if (index == column) {
-                                                    (width + deltaDp).coerceIn(
-                                                        Tables.MIN_COLUMN_WIDTH_DP,
-                                                        Tables.MAX_COLUMN_WIDTH_DP
-                                                    )
-                                                } else {
-                                                    width
-                                                }
-                                            }
-                                        },
-                                        onDragEnd = {
-                                            dragWidths?.let { settled ->
-                                                onDataChange(
-                                                    Tables.encodeWidths(data, settled)
-                                                )
-                                            }
-                                            dragWidths = null
-                                        }
-                                    )
+                    for (column in 0 until columns) {
+                        if (TableMerge.isCovered(spans, row, column)) continue
+                        val span = TableMerge.anchorAt(spans, row, column)
+                        val spanRows = span?.rowSpan ?: 1
+                        val spanColumns = span?.columnSpan ?: 1
+                        val cell = table.cell(row, column)
+                        val align = table.alignment(column)
+                        val isFocusedCell = !readOnly &&
+                            (span?.contains(focusedRow, focusedColumn)
+                                ?: (row == focusedRow && column == focusedColumn))
+                        val cellHighlight = readingCellHighlights.firstOrNull {
+                            it.row == row && it.column == column
+                        }
+                        val highlightColor = cellHighlight?.let {
+                            com.blife_os.bisto.ui.components
+                                .blifeColorOrNull(it.color)
+                        }
+                        val xDp = (0 until column).sumOf { before ->
+                            widths.getOrElse(before) {
+                                Tables.DEFAULT_COLUMN_WIDTH_DP
+                            }
+                        }
+                        val widthDp = (column until column + spanColumns)
+                            .sumOf { inside ->
+                                widths.getOrElse(inside) {
+                                    Tables.DEFAULT_COLUMN_WIDTH_DP
                                 }
+                            }
+                        Box(
+                            modifier = Modifier
+                                .offset(x = xDp.dp, y = (cellHeightDp * row).dp)
+                                .width(widthDp.dp)
+                                .height((cellHeightDp * spanRows).dp)
+                                .border(
+                                    if (highlightColor != null) 2.dp else 0.5.dp,
+                                    highlightColor ?: outline.copy(alpha = 0.65f)
+                                )
+                                .background(
+                                    when {
+                                        highlightColor != null ->
+                                            highlightColor.copy(alpha = 0.45f)
+                                        isFocusedCell -> focusedGround
+                                        row == 0 -> headerGround
+                                        // Alternate rows: every second body row.
+                                        row % 2 == 0 && alternateGround != null ->
+                                            alternateGround
+                                        else -> cellGround ?: Color.Transparent
+                                    }
+                                )
+                        ) {
+                            TableCell(
+                                value = cell,
+                                row = row,
+                                column = column,
+                                align = align,
+                                header = row == 0,
+                                textColor = if (row == 0) headerTextColor else cellTextColor,
+                                fontSp = fontSp,
+                                lettering = lettering,
+                                readOnly = readOnly,
+                                requester = cellRequesters.getOrPut(row to column) {
+                                    FocusRequester()
+                                },
+                                onFocused = {
+                                    focusedRow = row
+                                    focusedColumn = column
+                                    onFocused()
+                                    onEditStart()
+                                },
+                                onValueChange = { typed ->
+                                    onEditStart()
+                                    Tables.setCell(text, table, row, column, typed)
+                                        ?.let { onTextChange(it.text) }
+                                },
+                                onNext = {
+                                    val (nextRow, nextColumn) =
+                                        TableMerge.nextVisibleCell(
+                                            spans, rowCount, columns,
+                                            row, column, forward = true
+                                        )
+                                    cellRequesters[nextRow to nextColumn]
+                                        ?.let { runCatching { it.requestFocus() } }
+                                },
+                                onDone = { focusManager.clearFocus() },
+                                mergedLabel = if (span != null) {
+                                    stringResource(
+                                        R.string.table_merged_cell_label,
+                                        row + 1, column + 1,
+                                        span.rowSpan, span.columnSpan
+                                    )
+                                } else {
+                                    null
+                                }
+                            )
+                            if (row == 0 && !readOnly) {
+                                // The handle resizes the span's last
+                                // column; inner columns of a merged
+                                // header resize after unmerging.
+                                val handleColumn = column + spanColumns - 1
+                                ColumnResizeHandle(
+                                    column = handleColumn,
+                                    modifier = Modifier.align(Alignment.CenterEnd),
+                                    onDrag = { deltaDp ->
+                                        val current = dragWidths
+                                            ?: Tables.parseWidths(data, columns)
+                                        dragWidths = current.mapIndexed { index, width ->
+                                            if (index == handleColumn) {
+                                                (width + deltaDp).coerceIn(
+                                                    Tables.MIN_COLUMN_WIDTH_DP,
+                                                    Tables.MAX_COLUMN_WIDTH_DP
+                                                )
+                                            } else {
+                                                width
+                                            }
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        dragWidths?.let { settled ->
+                                            onDataChange(
+                                                Tables.encodeWidths(data, settled)
+                                            )
+                                        }
+                                        dragWidths = null
+                                    }
+                                )
+                            }
+                            if (onReadingCellTap != null) {
+                                // Reading: tapping the cell toggles its
+                                // session-only highlight. The overlay
+                                // takes the tap (the read-only field
+                                // under it never focuses); scrolling
+                                // still passes as a drag, not a tap.
+                                val tapLabel = stringResource(
+                                    if (cellHighlight != null) {
+                                        R.string.reading_cell_highlight_remove
+                                    } else {
+                                        R.string.reading_cell_highlight
+                                    },
+                                    row + 1, column + 1
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .semantics {
+                                            contentDescription = tapLabel
+                                        }
+                                        .clickable {
+                                            onReadingCellTap(row, column)
+                                        }
+                                )
                             }
                         }
                     }
@@ -337,44 +454,126 @@ fun TableBlock(
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
             ) {
+                // Structure changes move merge spans (and widths) with
+                // their cells, in the same combined callback so the
+                // whole change is one undo step.
                 TextButton(onClick = {
-                    onTextChange(Tables.addRow(text, table, focusedRow).text)
-                }) { Text(stringResource(R.string.table_add_row)) }
-                TextButton(onClick = {
-                    onDataChange(
-                        Tables.encodeWidths(
-                            data,
-                            Tables.widthsAfterAdd(
-                                Tables.parseWidths(data, columns), focusedColumn + 1
-                            )
+                    val insertedAt = (focusedRow + 1).coerceIn(1, rowCount)
+                    onTextAndDataChange(
+                        Tables.addRow(text, table, focusedRow).text,
+                        TableMerge.encode(
+                            data, TableMerge.afterAddRow(spans, insertedAt)
                         )
                     )
-                    onTextChange(Tables.addColumn(text, table, focusedColumn).text)
+                }) { Text(stringResource(R.string.table_add_row)) }
+                TextButton(onClick = {
+                    val withWidths = Tables.encodeWidths(
+                        data,
+                        Tables.widthsAfterAdd(
+                            Tables.parseWidths(data, columns), focusedColumn + 1
+                        )
+                    )
+                    onTextAndDataChange(
+                        Tables.addColumn(text, table, focusedColumn).text,
+                        TableMerge.encode(
+                            withWidths,
+                            TableMerge.afterAddColumn(spans, focusedColumn + 1)
+                        )
+                    )
                 }) { Text(stringResource(R.string.table_add_column)) }
                 TextButton(
                     enabled = rowCount > 1 && focusedRow > 0,
                     onClick = {
-                        Tables.removeRow(text, table, focusedRow)
-                            ?.let { onTextChange(it.text) }
+                        Tables.removeRow(text, table, focusedRow)?.let { edit ->
+                            onTextAndDataChange(
+                                edit.text,
+                                TableMerge.encode(
+                                    data,
+                                    TableMerge.afterRemoveRow(spans, focusedRow)
+                                )
+                            )
+                        }
                         focusedRow = (focusedRow - 1).coerceAtLeast(0)
                     }
                 ) { Text(stringResource(R.string.table_remove_row)) }
                 TextButton(
                     enabled = columns > 1,
                     onClick = {
-                        onDataChange(
-                            Tables.encodeWidths(
-                                data,
-                                Tables.widthsAfterRemove(
-                                    Tables.parseWidths(data, columns), focusedColumn
-                                )
+                        val withWidths = Tables.encodeWidths(
+                            data,
+                            Tables.widthsAfterRemove(
+                                Tables.parseWidths(data, columns), focusedColumn
                             )
                         )
                         Tables.removeColumn(text, table, focusedColumn)
-                            ?.let { onTextChange(it.text) }
+                            ?.let { edit ->
+                                onTextAndDataChange(
+                                    edit.text,
+                                    TableMerge.encode(
+                                        withWidths,
+                                        TableMerge.afterRemoveColumn(
+                                            spans, focusedColumn
+                                        )
+                                    )
+                                )
+                            }
                         focusedColumn = (focusedColumn - 1).coerceAtLeast(0)
                     }
                 ) { Text(stringResource(R.string.table_remove_column)) }
+                // Merge the focused cell (or its region) one step
+                // right/down; disabled when there is nothing to absorb
+                // or the step would steal half of another region.
+                // Covered words stay stored and unmerge restores them.
+                TextButton(
+                    enabled = TableMerge.canMergeRight(
+                        spans, focusedRow, focusedColumn, rowCount, columns
+                    ),
+                    onClick = {
+                        TableMerge.mergeRight(
+                            spans, focusedRow, focusedColumn, rowCount, columns
+                        )?.let { merged ->
+                            val anchor = TableMerge.covering(
+                                merged, focusedRow, focusedColumn
+                            )
+                            if (anchor != null) {
+                                focusedRow = anchor.row
+                                focusedColumn = anchor.column
+                            }
+                            onDataChange(TableMerge.encode(data, merged))
+                        }
+                    }
+                ) { Text(stringResource(R.string.table_merge_right)) }
+                TextButton(
+                    enabled = TableMerge.canMergeDown(
+                        spans, focusedRow, focusedColumn, rowCount, columns
+                    ),
+                    onClick = {
+                        TableMerge.mergeDown(
+                            spans, focusedRow, focusedColumn, rowCount, columns
+                        )?.let { merged ->
+                            val anchor = TableMerge.covering(
+                                merged, focusedRow, focusedColumn
+                            )
+                            if (anchor != null) {
+                                focusedRow = anchor.row
+                                focusedColumn = anchor.column
+                            }
+                            onDataChange(TableMerge.encode(data, merged))
+                        }
+                    }
+                ) { Text(stringResource(R.string.table_merge_down)) }
+                TextButton(
+                    enabled = TableMerge.covering(
+                        spans, focusedRow, focusedColumn
+                    ) != null,
+                    onClick = {
+                        TableMerge.unmerge(
+                            spans, focusedRow, focusedColumn, rowCount, columns
+                        )?.let { split ->
+                            onDataChange(TableMerge.encode(data, split))
+                        }
+                    }
+                ) { Text(stringResource(R.string.table_unmerge)) }
                 TextButton(onClick = {
                     Tables.setAlignment(
                         text, table, focusedColumn, Tables.nextAlignment(align)
@@ -770,7 +969,9 @@ private fun TableCell(
     onFocused: () -> Unit,
     onValueChange: (String) -> Unit,
     onNext: () -> Unit,
-    onDone: () -> Unit
+    onDone: () -> Unit,
+    /** TalkBack label for a merged anchor; null for a plain cell. */
+    mergedLabel: String? = null
 ) {
     // The draft is what is shown while this cell is being typed in, so storage
     // trimming/escaping a cell never moves the caret or eats a trailing space
@@ -783,7 +984,8 @@ private fun TableCell(
         // caret; a genuinely external change (undo, sheet edit) replaces the draft.
         if (!focused || value != lastEmitted.trim()) draft = value
     }
-    val label = stringResource(R.string.table_cell_label, row + 1, column + 1)
+    val label = mergedLabel
+        ?: stringResource(R.string.table_cell_label, row + 1, column + 1)
     BasicTextField(
         value = if (focused) draft else value,
         onValueChange = { typed ->
@@ -814,8 +1016,7 @@ private fun TableCell(
             onDone = { onDone() }
         ),
         modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 44.dp)
+            .fillMaxSize()
             .padding(horizontal = 8.dp, vertical = 10.dp)
             .semantics { contentDescription = label }
             .focusRequester(requester)

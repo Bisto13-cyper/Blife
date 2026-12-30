@@ -152,6 +152,8 @@ internal fun actionLabel(action: EditorAction): Int = when (action) {
     EditorAction.DIVIDER -> R.string.action_divider
     EditorAction.TABLE -> R.string.action_table
     EditorAction.TOGGLE -> R.string.action_toggle
+    EditorAction.INDENT -> R.string.action_indent
+    EditorAction.OUTDENT -> R.string.action_outdent
     EditorAction.BLOCK -> R.string.action_block
     EditorAction.IMAGE -> R.string.action_image
     EditorAction.PREV -> R.string.action_prev

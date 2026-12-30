@@ -20,7 +20,11 @@ import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 
 /** Capture, the inbox, and the projects with their Markdown notes. */
-class NotesRepository(private val db: BlifeDatabase) {
+class NotesRepository(
+    private val db: BlifeDatabase,
+    /** Settings-held file paths deletion must never take; see [FileDeletionGuard]. */
+    private val protectedPaths: () -> Set<String>
+) {
 
     private val quickNotes = db.quickNoteDao()
     private val projects = db.projectDao()
@@ -43,7 +47,7 @@ class NotesRepository(private val db: BlifeDatabase) {
 
     /** Quick note -> idea (Phase 3), idempotent: a second tap returns the same idea. */
     suspend fun quickNoteToIdea(note: QuickNoteEntity): Long =
-        IdeaRepository(db).quickNoteToIdea(note)
+        IdeaRepository(db, protectedPaths).quickNoteToIdea(note)
 
     suspend fun quickNoteToTask(note: QuickNoteEntity): Long = db.withTransaction {
         val lines = note.text.trim().lines()
@@ -99,7 +103,7 @@ class NotesRepository(private val db: BlifeDatabase) {
         if (cleanTitle.isBlank()) return 0L
         val id = notes.insert(NoteEntity(projectId = projectId, title = cleanTitle, bodyMarkdown = body))
         // Pages/blocks from the start, so the editor and the project dialog read the same truth.
-        NoteBlockRepository(db).ensureDocument(
+        NoteBlockRepository(db, protectedPaths).ensureDocument(
             com.blife_os.bisto.data.entity.NotePageEntity.OWNER_NOTE, id, body
         )
         return id
@@ -257,7 +261,7 @@ class NotesRepository(private val db: BlifeDatabase) {
     suspend fun updateNote(note: NoteEntity) {
         db.withTransaction {
             notes.setTitle(note.id, note.title, System.currentTimeMillis())
-            NoteBlockRepository(db).replaceBody(
+            NoteBlockRepository(db, protectedPaths).replaceBody(
                 com.blife_os.bisto.data.entity.NotePageEntity.OWNER_NOTE,
                 note.id,
                 note.bodyMarkdown
@@ -267,7 +271,7 @@ class NotesRepository(private val db: BlifeDatabase) {
 
     /** Deletes the note with pages/blocks; returns unreferenced image files for the caller. */
     suspend fun deleteNote(note: NoteEntity): Set<String> =
-        NoteBlockRepository(db).deleteDocument(
+        NoteBlockRepository(db, protectedPaths).deleteDocument(
             com.blife_os.bisto.data.entity.NotePageEntity.OWNER_NOTE, note.id
         )
 }

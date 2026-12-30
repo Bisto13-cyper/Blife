@@ -768,7 +768,10 @@ private fun BulkEditDialog(
                         PageField.SIZE to R.string.page_font_size,
                         PageField.FONT to R.string.page_lettering,
                         PageField.MARGIN_COLOR to R.string.settings_margin_color,
-                        PageField.ALIGNMENT to R.string.settings_text_alignment
+                        PageField.ALIGNMENT to R.string.settings_text_alignment,
+                        PageField.LINE_SPACING to R.string.notes_line_spacing,
+                        PageField.HEADING_SIZE to R.string.settings_heading_size,
+                        PageField.ACCENT_COLOR to R.string.settings_accent_color
                     ).forEach { (option, label) ->
                         FilterChip(
                             selected = field == option,
@@ -783,6 +786,9 @@ private fun BulkEditDialog(
                                     PageField.MARGIN_COLOR -> null
                                     PageField.BACKGROUND_IMAGE -> null
                                     PageField.ALIGNMENT -> "START"
+                                    PageField.LINE_SPACING -> "1.5"
+                                    PageField.HEADING_SIZE -> "1.0"
+                                    PageField.ACCENT_COLOR -> null
                                 }
                             },
                             label = { Text(stringResource(label)) }
@@ -832,8 +838,27 @@ private fun BulkEditDialog(
                                     label = { Text(align) }
                                 )
                             }
+                        PageField.LINE_SPACING ->
+                            com.blife_os.bisto.core.NotesSettings
+                                .lineSpacingChoices.forEach { spacing ->
+                                    FilterChip(
+                                        selected = value == spacing.toString(),
+                                        onClick = { value = spacing.toString() },
+                                        label = { Text(spacing.toString()) }
+                                    )
+                                }
+                        PageField.HEADING_SIZE ->
+                            com.blife_os.bisto.core.NotesSettings
+                                .headingScaleChoices.forEach { scale ->
+                                    FilterChip(
+                                        selected = value == scale.toString(),
+                                        onClick = { value = scale.toString() },
+                                        label = { Text(scale.toString()) }
+                                    )
+                                }
                         PageField.BACKGROUND_IMAGE -> Unit
-                        PageField.BACKGROUND, PageField.MARGIN_COLOR -> {
+                        PageField.BACKGROUND, PageField.MARGIN_COLOR,
+                        PageField.ACCENT_COLOR -> {
                             var hex by remember(field) { mutableStateOf("") }
                             androidx.compose.material3.OutlinedTextField(
                                 value = hex,

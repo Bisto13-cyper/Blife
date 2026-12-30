@@ -140,6 +140,114 @@ class MarkdownFileTest {
     }
 
     @Test
+    fun mentions_export_as_live_title_text_never_the_raw_token() {
+        val ref = EntityRef(EntityKind.PERSON, "abc-123")
+        val page = "ask ${Mentions.token(ref)} about | x |\n\n" +
+            "| who | what |\n| --- | --- |\n| ${Mentions.token(ref)} | plan |"
+        val exported = MarkdownFile.export("T", listOf(page), mentionLabel = { "Sara" })
+        assertTrue(exported.contains("ask @Sara about"))
+        assertTrue(exported.contains("| @Sara | plan |"))
+        assertTrue(!exported.contains("[[ref:"))
+        // Unresolved still never leaks the token or the stable id.
+        val unresolved = MarkdownFile.export("T", listOf(page))
+        assertTrue(unresolved.contains("@person"))
+        assertTrue(!unresolved.contains("abc-123"))
+        // And the loss is named before export.
+        val codes = MarkdownFile.exportWarnings("T", listOf(page))
+            .map { it.substringBefore(":") }
+        assertTrue(codes.contains("mentions"))
+    }
+
+    @Test
+    fun table_colours_round_trip_through_a_comment_above_the_pipe_table() {
+        val colors = Tables.TableColors(
+            background = "#112233", header = "#445566", border = "#778899",
+            text = "#AABBCC", headerText = "#DDEEFF",
+            cellBackground = "#101820", alternateRow = "#1A2430",
+            selectedCell = "#2A3A4A"
+        )
+        val page = "before\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n" +
+            "| c | d |\n| --- | --- |\n| 3 | 4 |"
+        val exported = MarkdownFile.export(
+            "T", listOf(page),
+            tableColors = listOf(listOf(colors, Tables.TableColors()))
+        )
+        // The style rides in an HTML comment; the pipe table underneath
+        // is plain Markdown for every other tool.
+        assertTrue(exported.contains("<!-- blife:table-style v=1 "))
+        assertTrue(exported.contains("tableBg=#112233"))
+        assertTrue(exported.contains("| a | b |"))
+        // Only the coloured table gets a comment.
+        assertEquals(
+            1, exported.split("blife:table-style").size - 1
+        )
+        val back = MarkdownFile.import(exported)
+        assertEquals(listOf(page), back.pages)
+        assertEquals(
+            listOf(listOf(colors, Tables.TableColors())), back.tableColors
+        )
+        assertTrue(back.warnings.none { it.startsWith("html:") })
+        // Re-exporting the import reproduces the file exactly.
+        assertEquals(
+            exported,
+            MarkdownFile.export(
+                "T", back.pages, tableColors = back.tableColors
+            )
+        )
+    }
+
+    @Test
+    fun table_colours_align_across_pages_and_uncoloured_tables() {
+        val red = Tables.TableColors(header = "#FF0000")
+        val pages = listOf(
+            "| a | b |\n| --- | --- |\n| 1 | 2 |",
+            "text\n\n| c | d |\n| --- | --- |\n| 3 | 4 |\n\n" +
+                "| e | f |\n| --- | --- |\n| 5 | 6 |"
+        )
+        val exported = MarkdownFile.export(
+            "T", pages,
+            tableColors = listOf(
+                listOf(Tables.TableColors()),
+                listOf(Tables.TableColors(), red)
+            )
+        )
+        val back = MarkdownFile.import(exported)
+        assertEquals(pages, back.pages)
+        assertEquals(
+            listOf(
+                listOf(Tables.TableColors()),
+                listOf(Tables.TableColors(), red)
+            ),
+            back.tableColors
+        )
+    }
+
+    @Test
+    fun a_table_style_comment_without_a_table_is_kept_as_text() {
+        val orphan = "<!-- blife:table-style v=1 tableStyleV=1,tableBg=#112233 -->"
+        val back = MarkdownFile.import("# T\n\n$orphan\n\njust words\n")
+        assertTrue(back.pages[0].contains(orphan))
+        assertTrue(back.tableColors.all { it.isEmpty() })
+        // A plain pipe table with no comment imports with empty colours,
+        // and invalid colour values sanitise instead of breaking import.
+        val plain = MarkdownFile.import(
+            "# T\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n"
+        )
+        assertEquals(
+            listOf(listOf(Tables.TableColors())), plain.tableColors
+        )
+        val broken = MarkdownFile.import(
+            "# T\n\n<!-- blife:table-style v=9 " +
+                "tableStyleV=9,tableBg=banana,tableHeader=#00FF00 -->\n" +
+                "| a | b |\n| --- | --- |\n| 1 | 2 |\n"
+        )
+        assertEquals(
+            "#00FF00", broken.tableColors[0][0].header
+        )
+        assertEquals(null, broken.tableColors[0][0].background)
+    }
+
+    @Test
     fun a_leading_divider_is_not_mistaken_for_frontmatter() {
         val back = MarkdownFile.import("---\n\njust a divider above\n")
         assertTrue(back.warnings.none { it.startsWith("frontmatter:") })

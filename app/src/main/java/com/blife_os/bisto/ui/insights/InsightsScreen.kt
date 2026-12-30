@@ -113,15 +113,36 @@ class InsightsViewModel(application: Application) : AndroidViewModel(application
 
     fun exportJson(onReady: (String) -> Unit) {
         viewModelScope.launch {
-            onReady(app.backupRepository.exportJson())
-            _message.value = R.string.insights_export_ready
+            // A backup over a size cap (e.g. one attachment over 32 MB)
+            // fails here with the reason shown, never as an uncaught crash
+            // and never by silently leaving the file out.
+            runCatching { app.backupRepository.exportJson() }
+                .onSuccess { text ->
+                    onReady(text)
+                    _message.value = R.string.insights_export_ready
+                }
+                .onFailure { failure ->
+                    _messageText.value = app.getString(
+                        R.string.backup_export_failed,
+                        failure.message ?: failure.javaClass.simpleName
+                    )
+                }
         }
     }
 
     fun exportMarkdown(onReady: (String) -> Unit) {
         viewModelScope.launch {
-            onReady(app.backupRepository.exportMarkdown())
-            _message.value = R.string.insights_export_ready
+            runCatching { app.backupRepository.exportMarkdown() }
+                .onSuccess { text ->
+                    onReady(text)
+                    _message.value = R.string.insights_export_ready
+                }
+                .onFailure { failure ->
+                    _messageText.value = app.getString(
+                        R.string.backup_export_failed,
+                        failure.message ?: failure.javaClass.simpleName
+                    )
+                }
         }
     }
 

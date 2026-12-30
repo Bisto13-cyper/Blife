@@ -73,7 +73,10 @@ class EditorToolbarModelTest {
         // no gear, no code tool. Alignment is always drawn, even though this selection
         // was saved before it existed.
         assertEquals(
-            listOf(EditorAction.ALIGN, EditorAction.BOLD, EditorAction.UNDO),
+            listOf(
+                EditorAction.ALIGN, EditorAction.BOLD,
+                EditorAction.INDENT, EditorAction.OUTDENT, EditorAction.UNDO
+            ),
             EditorToolbarModel.editingOnly(stored)
         )
         assertFalse(EditorToolbarModel.notesDefault.contains(EditorAction.CODE))

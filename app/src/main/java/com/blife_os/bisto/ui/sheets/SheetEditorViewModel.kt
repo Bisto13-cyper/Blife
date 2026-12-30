@@ -43,6 +43,143 @@ class SheetEditorViewModel(application: Application) : AndroidViewModel(applicat
 
     private val db = (application as BlifeApplication).database
     private val prefs = (application as BlifeApplication).preferences
+    private val historyRepo =
+        com.blife_os.bisto.data.history.HistoryRepository(
+            db, application.filesDir
+        )
+    private val fileGuard =
+        com.blife_os.bisto.data.repository.FileDeletionGuard(db) {
+            prefs.protectedFilePaths()
+        }
+
+    /** Saved versions of the open sheet, newest first. */
+    private val _versions = MutableStateFlow<
+        List<com.blife_os.bisto.data.entity.HistoryVersionEntity>
+    >(emptyList())
+    val versions: StateFlow<
+        List<com.blife_os.bisto.data.entity.HistoryVersionEntity>
+    > = _versions.asStateFlow()
+
+    fun refreshVersions() {
+        val sheet = _sheet.value ?: return
+        viewModelScope.launch {
+            _versions.value = runCatching {
+                historyRepo.versions(
+                    com.blife_os.bisto.core.SheetHistory.OWNER_KIND,
+                    sheet.stableId
+                )
+            }.getOrDefault(emptyList())
+        }
+    }
+
+    /** Manual Save version; always allowed, deduped when unchanged. */
+    fun saveVersion(
+        label: String,
+        onResult: (com.blife_os.bisto.data.history.HistoryRepository
+            .CaptureResult) -> Unit
+    ) {
+        val sheet = _sheet.value ?: return
+        viewModelScope.launch {
+            val result = runCatching {
+                historyRepo.captureSheet(
+                    sheet.id, prefs.historySettings.value,
+                    com.blife_os.bisto.core.HistoryCore.Trigger.MANUAL,
+                    label.trim()
+                )
+            }.getOrDefault(
+                com.blife_os.bisto.data.history.HistoryRepository
+                    .CaptureResult.DocumentMissing
+            )
+            if (result is com.blife_os.bisto.data.history
+                    .HistoryRepository.CaptureResult.Saved
+            ) {
+                runCatching {
+                    historyRepo.cleanup(prefs.historySettings.value)
+                }
+            }
+            refreshVersions()
+            onResult(result)
+        }
+    }
+
+    /** Automatic version when leaving the sheet, per history policy. */
+    fun captureHistoryOnClose() {
+        val sheet = _sheet.value ?: return
+        viewModelScope.launch {
+            val result = runCatching {
+                historyRepo.captureSheet(
+                    sheet.id, prefs.historySettings.value,
+                    com.blife_os.bisto.core.HistoryCore.Trigger.CLOSE
+                )
+            }.getOrNull()
+            if (result is com.blife_os.bisto.data.history
+                    .HistoryRepository.CaptureResult.Saved
+            ) {
+                runCatching {
+                    historyRepo.cleanup(prefs.historySettings.value)
+                }
+            }
+        }
+    }
+
+    fun setVersionPinned(versionId: Long, pinned: Boolean) {
+        viewModelScope.launch {
+            runCatching { historyRepo.setPinned(versionId, pinned) }
+            refreshVersions()
+        }
+    }
+
+    fun deleteVersion(versionId: Long) {
+        viewModelScope.launch {
+            runCatching { historyRepo.deleteVersion(versionId) }
+            refreshVersions()
+        }
+    }
+
+    fun compareVersion(
+        versionId: Long,
+        onResult: (com.blife_os.bisto.core.SheetHistory.SheetCompare?) -> Unit
+    ) {
+        viewModelScope.launch {
+            onResult(
+                runCatching { historyRepo.compareSheetWithCurrent(versionId) }
+                    .getOrNull()
+            )
+        }
+    }
+
+    /** Restore a version, then reload the sheet exactly as restored. */
+    fun restoreVersion(
+        versionId: Long,
+        onResult: (com.blife_os.bisto.data.history.HistoryRepository
+            .RestoreResult?) -> Unit
+    ) {
+        val sheet = _sheet.value ?: return
+        viewModelScope.launch {
+            val result = runCatching {
+                historyRepo.restoreSheet(
+                    versionId, prefs.historySettings.value
+                )
+            }.getOrNull()
+            if (result != null) {
+                val restored = runCatching { db.sheetDao().byId(sheet.id) }
+                    .getOrNull()
+                if (restored != null) {
+                    _sheet.value = restored
+                    _rows.value = runCatching {
+                        db.sheetRowDao().forSheet(sheet.id)
+                    }.getOrDefault(emptyList())
+                    _views.value = runCatching {
+                        db.sheetViewDao().forSheet(sheet.id)
+                    }.getOrDefault(emptyList())
+                    past.clear(); future.clear()
+                    _canUndo.value = false; _canRedo.value = false
+                }
+            }
+            refreshVersions()
+            onResult(result)
+        }
+    }
 
     private val _sheet = MutableStateFlow<SheetEntity?>(null)
     val sheet: StateFlow<SheetEntity?> = _sheet.asStateFlow()
@@ -738,19 +875,36 @@ class SheetEditorViewModel(application: Application) : AndroidViewModel(applicat
      * images/... paths are ours to remove; anything else is left alone.
      */
     private suspend fun cleanupImages(deleted: List<SheetRowEntity>) {
+        // Image cells (images/…) and file cells (attachments/…) alike:
+        // a stored copy goes only when no remaining row references it.
         val candidates = deleted.flatMap { row ->
             SheetCodec.decodeCells(row.cellsJson)
-                .filter { it.type == CellType.IMAGE }
+                .filter { it.type == CellType.IMAGE || it.type == CellType.FILE }
                 .map { it.value }
-        }.filter { it.startsWith("images/") && ".." !in it }.toSet()
+        }.filter {
+            (it.startsWith("images/") || it.startsWith("attachments/")) &&
+                ".." !in it
+        }.toSet()
         if (candidates.isEmpty()) return
         val stillUsed = db.sheetRowDao().listAll().flatMap { row ->
             SheetCodec.decodeCells(row.cellsJson)
-                .filter { it.type == CellType.IMAGE }
+                .filter { it.type == CellType.IMAGE || it.type == CellType.FILE }
                 .map { it.value }
-        }.toSet()
+        }.toMutableSet()
+        // Undo/redo snapshots still hold the deleted row: its file must
+        // survive until the snapshot itself is gone (a leak after eviction
+        // is acceptable; undo restoring a dead path is not).
+        (past + future).forEach { snapshot ->
+            snapshot.forEach { row ->
+                SheetCodec.decodeCells(row.cellsJson)
+                    .filter { it.type == CellType.IMAGE || it.type == CellType.FILE }
+                    .forEach { stillUsed += it.value }
+            }
+        }
         val filesDir = getApplication<Application>().filesDir
-        (candidates - stillUsed).forEach { path ->
+        // History versions, settings and live covers/backgrounds may also
+        // reference a candidate (see FileDeletionGuard).
+        fileGuard.unreferenced(candidates - stillUsed).forEach { path ->
             runCatching { java.io.File(filesDir, path).delete() }
         }
     }
@@ -767,6 +921,11 @@ class SheetEditorViewModel(application: Application) : AndroidViewModel(applicat
                 db.sheetRowDao().deleteForSheet(sheet.id)
                 db.sheetDao().delete(sheet)
                 db.relationDao().deleteForEntity("sheet", sheet.stableId)
+                // Its saved versions go with it, like a document's.
+                historyRepo.deleteForDocument(
+                    com.blife_os.bisto.core.SheetHistory.OWNER_KIND,
+                    sheet.stableId
+                )
             }
             cleanupImages(rows)
             onDone()

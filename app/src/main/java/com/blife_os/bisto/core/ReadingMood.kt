@@ -78,6 +78,21 @@ data class TempHighlight(
 }
 
 /**
+ * One temporary highlight on a whole table cell. A cell is not a text
+ * range — its words live in the pipe line, and selecting inside a
+ * read-only cell field would fight the grid — so the reader marks the
+ * cell itself. Same session-only rules as [TempHighlight]: no codec,
+ * never saved, cleared on exit. A merged region is marked by its
+ * anchor cell, the only cell of the region that is drawn.
+ */
+data class TempCellHighlight(
+    val blockId: String,
+    val row: Int,
+    val column: Int,
+    val color: String
+)
+
+/**
  * The temporary-highlight set as pure list operations. Invariants after
  * every operation: ranges are non-empty, inside their block's text, and
  * no two ranges in one block overlap (touching ranges of one colour
@@ -138,6 +153,48 @@ object TempHighlights {
 
     /** Reading ended: every temporary highlight goes with the session. */
     fun clear(): List<TempHighlight> = emptyList()
+
+    // ---------- table cells ----------
+
+
+    fun cellHighlightsForBlock(
+        highlights: List<TempCellHighlight>,
+        blockId: String
+    ): List<TempCellHighlight> = highlights.filter { it.blockId == blockId }
+
+    fun isCellHighlighted(
+        highlights: List<TempCellHighlight>,
+        blockId: String,
+        row: Int,
+        column: Int
+    ): Boolean = highlights.any {
+        it.blockId == blockId && it.row == row && it.column == column
+    }
+
+    /**
+     * Tapping a cell while reading: mark it in [color], or unmark it
+     * if it was already marked (in any colour). An invalid colour
+     * changes nothing, like [add].
+     */
+    fun toggleCell(
+        highlights: List<TempCellHighlight>,
+        blockId: String,
+        row: Int,
+        column: Int,
+        color: String
+    ): List<TempCellHighlight> {
+        if (isCellHighlighted(highlights, blockId, row, column)) {
+            return highlights.filterNot {
+                it.blockId == blockId && it.row == row && it.column == column
+            }
+        }
+        val hex = BlifeColor.normalize(color) ?: return highlights
+        if (row < 0 || column < 0) return highlights
+        return highlights + TempCellHighlight(blockId, row, column, hex)
+    }
+
+    /** Reading ended: cell highlights go with the session too. */
+    fun clearCells(): List<TempCellHighlight> = emptyList()
 
     private fun subtract(
         highlights: List<TempHighlight>,

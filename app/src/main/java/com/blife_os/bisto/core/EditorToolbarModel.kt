@@ -22,6 +22,8 @@ enum class EditorAction(val key: String, val glyph: String) {
     DIVIDER("divider", "\u2014"),
     TABLE("table", "\u25A6"),
     TOGGLE("toggle", "\u25B8"),
+    INDENT("indent", "\u21E5"),
+    OUTDENT("outdent", "\u21E4"),
     BLOCK("block", "\u2295"),
     IMAGE("image", "\u25A3"),
     PREV("prev", "\u2039"),
@@ -47,7 +49,8 @@ object EditorToolbarModel {
         EditorAction.COLOUR, EditorAction.HEADING, EditorAction.BULLET, EditorAction.NUMBER,
         EditorAction.CHECK, EditorAction.QUOTE, EditorAction.ALIGN, EditorAction.HIGHLIGHT,
         EditorAction.BOLD, EditorAction.ITALIC, EditorAction.UNDERLINE, EditorAction.STRIKE, EditorAction.DIVIDER,
-        EditorAction.TABLE, EditorAction.TOGGLE, EditorAction.BLOCK, EditorAction.IMAGE,
+        EditorAction.TABLE, EditorAction.TOGGLE, EditorAction.INDENT, EditorAction.OUTDENT,
+        EditorAction.BLOCK, EditorAction.IMAGE,
         EditorAction.UNDO, EditorAction.REDO
     )
 
@@ -70,10 +73,13 @@ object EditorToolbarModel {
     )
 
     /**
-     * Alignment arrived after stored toolbar selections already existed, so it is locked
-     * into the strip: a selection saved before it existed must not leave it unreachable.
+     * Alignment and the toggle indent/outdent pair arrived after stored toolbar
+     * selections already existed, so they are locked into the strip: a selection
+     * saved before they existed must not leave them unreachable.
      */
-    val alwaysOn: List<EditorAction> = listOf(EditorAction.ALIGN)
+    val alwaysOn: List<EditorAction> = listOf(
+        EditorAction.ALIGN, EditorAction.INDENT, EditorAction.OUTDENT
+    )
 
     /**
      * The editing actions of a stored selection, in the order he arranged

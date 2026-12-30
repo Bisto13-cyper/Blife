@@ -264,4 +264,114 @@ class NestedTogglesTest {
         assertTrue(rendered.text.contains("bold body"))
         assertTrue(rendered.spans.any { it.kind == SpanKind.BOLD })
     }
+
+    // ---- create-nested, indent/outdent, mid-body exit (completion sweep) ----
+
+    @Test
+    fun the_toggle_tool_creates_a_nested_toggle_inside_a_body() {
+        val text = "> [!toggle]+ Physics\n> speed"
+        val edit = Toggles.toggleAction(text, text.length, "Mechanics")
+        assertEquals(
+            "> [!toggle]+ Physics\n> speed\n> > [!toggle]+ Mechanics\n> > ",
+            edit.text
+        )
+        val blocks = Toggles.blocks(edit.text)
+        assertEquals(2, blocks.size)
+        assertEquals(2, blocks[1].depth)
+        assertEquals(edit.text.length, edit.selectionStart)
+    }
+
+    @Test
+    fun the_toggle_tool_on_a_header_still_folds_and_outside_inserts() {
+        assertEquals("> [!toggle]- Physics\n> speed",
+            Toggles.toggleAction("> [!toggle]+ Physics\n> speed", 3, "X").text)
+        val inserted = Toggles.toggleAction("plain", 5, "New")
+        assertTrue(inserted.text.contains("> [!toggle]+ New\n> "))
+    }
+
+    @Test
+    fun indent_moves_the_whole_subtree_and_outdent_moves_it_back() {
+        val text = "> [!toggle]+ A\n> a\n> > [!toggle]- B\n> > b\n> tail"
+        val caretInB = text.indexOf("b", text.indexOf("[!toggle]-"))
+        val indented = Toggles.indent(text, caretInB)!!
+        assertEquals(
+            "> [!toggle]+ A\n> a\n> > > [!toggle]- B\n> > > b\n> tail",
+            indented.text
+        )
+        // Closed state and relative depth survive the move.
+        val blocks = Toggles.blocks(indented.text)
+        assertEquals(3, blocks[1].depth)
+        assertTrue(blocks[1].collapsed)
+        assertEquals(text, Toggles.outdent(indented.text, indented.selectionStart)!!.text)
+    }
+
+    @Test
+    fun indent_and_outdent_refuse_what_they_cannot_do() {
+        assertNull(Toggles.indent("plain text", 2))
+        assertNull(Toggles.outdent("> [!toggle]+ A\n> a", 3)) // top level: no silent unwrap
+        val deep = "> ".repeat(Toggles.MAX_DEPTH) + "[!toggle]+ Deep\n" +
+            "> ".repeat(Toggles.MAX_DEPTH) + "body"
+        assertNull(Toggles.indent(deep, 0))
+    }
+
+    @Test
+    fun exiting_mid_body_keeps_the_following_body_attached() {
+        // Empty body line between a and b; Return leaves the toggle.
+        val text = "> [!toggle]+ A\n> a\n> \n> b\n> c\nafter"
+        val caret = text.indexOf("> \n") + 2
+        val result = MarkdownTyping.enter(text, caret)!!
+        assertEquals("> [!toggle]+ A\n> a\n> b\n> c\n\nafter", result.edit.text)
+        // b and c are still the toggle's body, not orphan quotes.
+        val states = Toggles.lineStates(result.edit.text)
+        assertTrue(states[2].inToggle)
+        assertTrue(states[3].inToggle)
+        assertEquals(result.edit.text.indexOf("\n\nafter") + 1, result.edit.selectionStart)
+    }
+
+    @Test
+    fun exiting_a_nested_toggle_mid_body_lands_in_the_parent_body() {
+        val text = "> [!toggle]+ A\n> > [!toggle]+ B\n> > x\n> > \n> > y\n> tail"
+        val caret = text.indexOf("> > \n") + 4
+        val result = MarkdownTyping.enter(text, caret)!!
+        assertEquals(
+            "> [!toggle]+ A\n> > [!toggle]+ B\n> > x\n> > y\n> \n> tail",
+            result.edit.text
+        )
+        val states = Toggles.lineStates(result.edit.text)
+        assertTrue(states[3].inToggle) // y stayed in B
+    }
+
+    @Test
+    fun backspace_stepping_a_body_line_out_takes_the_rest_of_the_body_with_it() {
+        val text = "> [!toggle]+ A\n> a\n> b\n> > [!toggle]+ B\n> > c\nafter"
+        val caret = text.indexOf("> b") + 2
+        val result = MarkdownTyping.backspace(text, caret)!!
+        assertEquals(
+            "> [!toggle]+ A\n> a\nb\n> [!toggle]+ B\n> c\nafter",
+            result.edit.text
+        )
+        // No orphan quotes: B is now a top-level toggle holding c.
+        val blocks = Toggles.blocks(result.edit.text)
+        assertEquals(2, blocks.size)
+        assertEquals(1, blocks[1].depth)
+    }
+
+    @Test
+    fun export_and_pdf_preserve_nested_toggle_depth() {
+        val page = "> [!toggle]+ Physics\n> speed\n" +
+            "> > [!toggle]- Mechanics\n> > velocity\n> waves"
+        val exported = MarkdownFile.export("Notes", listOf(page))
+        assertTrue(exported.contains("## Physics"))
+        assertTrue(exported.contains("### Mechanics"))
+        assertTrue(exported.contains("  velocity"))
+        assertFalse(exported.contains("[!toggle]"))
+        assertTrue(MarkdownFile.exportWarnings("Notes", listOf(page))
+            .any { it.startsWith("toggle-state:") })
+
+        val rows = PdfLayout.assemble("Notes", listOf(page))
+        val headings = rows.filter { it.kind == PdfRowKind.HEADING }
+        assertEquals(listOf(3, 4), headings.map { it.level })
+        assertTrue(rows.any { it.text == "    velocity" })
+        assertFalse(rows.any { it.text.contains("[!toggle]") })
+    }
 }

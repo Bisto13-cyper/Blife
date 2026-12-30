@@ -139,8 +139,19 @@ object EditorCommands {
         ),
         EditorCommandDef(
             "toggle", "Toggle", listOf("collapse", "fold", "طي", "قابل للطي"),
-            "Insert a collapsible toggle, or fold/unfold the one here.",
+            "Insert a collapsible toggle (nested, inside a toggle body), " +
+                "or fold/unfold the one whose header is here.",
             EditorCommandCategory.BLOCK, "▸"
+        ),
+        EditorCommandDef(
+            "indent", "Indent toggle", listOf("nest", "deeper", "إزاحة للداخل", "تعشيش"),
+            "Move the toggle here one level deeper, with everything inside it.",
+            EditorCommandCategory.BLOCK, "⇥"
+        ),
+        EditorCommandDef(
+            "outdent", "Outdent toggle", listOf("unnest", "shallower", "إزاحة للخارج"),
+            "Move the toggle here one level shallower, with everything inside it.",
+            EditorCommandCategory.BLOCK, "⇤"
         ),
         EditorCommandDef(
             "divider", "Divider", listOf("line", "rule", "separator", "فاصل", "خط"),

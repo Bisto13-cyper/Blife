@@ -140,7 +140,11 @@ class ProjectDetailViewModel(application: Application) : AndroidViewModel(applic
             val context = getApplication<android.app.Application>()
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 orphaned.forEach { target ->
-                    if (target.startsWith("images/")) {
+                    // Attachments too: the set is already guard-checked
+                    // (history/settings/live references) by deleteDocument.
+                    if ((target.startsWith("images/") ||
+                            target.startsWith("attachments/")) && ".." !in target
+                    ) {
                         runCatching {
                             com.blife_os.bisto.ui.notes.NoteImages.resolve(context, target)?.delete()
                         }

@@ -35,3 +35,4 @@ release/
 
 # Kotlin compiler cache
 .kotlin/
+__pycache__/
