@@ -427,9 +427,8 @@ object EditorTriggers {
      * stand at the start of the text or right after whitespace, and the
      * query is letters/digits/`-`/`_` up to the caret — so `a/b`, an email
      * `a@b`, a URL path and a date never open a menu, and a space or
-     * newline ends the query. Table rows and inline code are left alone:
-     * [blockKind] covers whole table/image blocks, and an odd number of
-     * backticks before the trigger on its line means code.
+     * newline ends the query. Table rows are left alone: [blockKind] covers
+     * whole table/image blocks. Backticks are literal text and block nothing.
      */
     fun detect(
         text: String,
@@ -439,8 +438,7 @@ object EditorTriggers {
         mentionsEnabled: Boolean = true
     ): EditorTrigger? {
         if (blockKind == BlockSplit.Kind.TABLE.name ||
-            blockKind == BlockSplit.Kind.IMAGE.name ||
-            blockKind == BlockSplit.Kind.CODE.name
+            blockKind == BlockSplit.Kind.IMAGE.name
         ) {
             return null
         }
@@ -456,12 +454,11 @@ object EditorTriggers {
         }
         val start = index - 1
         if (start > 0 && !text[start - 1].isWhitespace()) return null
-        // Inside a table row or inline code on this line: not a command.
+        // Inside a table row on this line: not a command.
         val lineStart = text.lastIndexOf('\n', (start - 1).coerceAtLeast(0))
             .let { if (it < 0 || start == 0) 0 else it + 1 }
         val beforeOnLine = text.substring(lineStart, start)
         if (beforeOnLine.trimStart().startsWith("|")) return null
-        if (beforeOnLine.count { it == '`' } % 2 == 1) return null
         return EditorTrigger(kind, start, at, text.substring(index, at))
     }
 

@@ -64,7 +64,8 @@ class BlockSplitTest {
         assertEquals(BlockSplit.Kind.LIST, BlockSplit.kindOf("- one\n- two\n\n"))
         assertEquals(BlockSplit.Kind.CHECK, BlockSplit.kindOf("- [ ] done?\n\n"))
         assertEquals(BlockSplit.Kind.QUOTE, BlockSplit.kindOf("> quoted\n\n"))
-        assertEquals(BlockSplit.Kind.CODE, BlockSplit.kindOf("```\ncode\n```\n\n"))
+        // A fenced block is plain text now; its characters are preserved.
+        assertEquals(BlockSplit.Kind.TEXT, BlockSplit.kindOf("```\ncode\n```\n\n"))
         assertEquals(BlockSplit.Kind.DIVIDER, BlockSplit.kindOf("\u2500\u2500\u2500\u2500\n\n"))
         assertEquals(BlockSplit.Kind.IMAGE, BlockSplit.kindOf("![photo](file:///x.png)\n\n"))
         assertEquals(BlockSplit.Kind.TEXT, BlockSplit.kindOf("just words\n\n"))

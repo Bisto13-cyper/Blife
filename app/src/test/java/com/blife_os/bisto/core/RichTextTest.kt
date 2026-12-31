@@ -179,10 +179,11 @@ class RichTextTest {
     }
 
     @Test
-    fun inlineCodeStillWorksBesideUnderline() {
+    fun backticksAreLiteralTextBesideUnderline() {
+        // Code formatting removed (2026-12-31): old inline-code markup opens
+        // as the literal characters typed, nothing hidden or restyled.
         val rendered = RichText.render("`x` and <u>y</u>")
-        assertEquals("x and y", rendered.text)
-        assertTrue(rendered.spans.any { it.kind == SpanKind.CODE })
+        assertEquals("`x` and y", rendered.text)
         assertTrue(rendered.spans.any { it.kind == SpanKind.UNDERLINE })
     }
 }

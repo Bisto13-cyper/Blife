@@ -28,8 +28,8 @@ class WysiwygRenderTest {
     }
 
     @Test
-    fun inline_code_and_highlight_hide_their_markers() {
-        assertEquals("x y", RichText.render("`x` ==y==").text)
+    fun highlight_hides_its_markers_and_backticks_stay_literal() {
+        assertEquals("`x` y", RichText.render("`x` ==y==").text)
     }
 
     @Test

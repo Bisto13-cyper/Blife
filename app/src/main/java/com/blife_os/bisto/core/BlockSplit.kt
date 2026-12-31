@@ -15,7 +15,11 @@ package com.blife_os.bisto.core
 object BlockSplit {
 
     /** The kinds a block can be. Stored as the string name, so a new kind never rewrites old rows. */
-    enum class Kind { TEXT, HEADING, LIST, CHECK, QUOTE, CODE, DIVIDER, TABLE, TOGGLE, IMAGE }
+    // No CODE kind: code formatting was removed entirely (2026-12-31). A fenced
+    // block already stored is a TEXT block whose backticks show literally; an old
+    // row still carrying kind="CODE" is only ever compared against TABLE/IMAGE,
+    // so it renders and edits as plain text with its content untouched.
+    enum class Kind { TEXT, HEADING, LIST, CHECK, QUOTE, DIVIDER, TABLE, TOGGLE, IMAGE }
 
     /** One block read out of a page: what it is, and the exact text it owns. */
     data class Seed(val kind: Kind, val content: String)
@@ -26,7 +30,6 @@ object BlockSplit {
         val trimmed = first.trim()
         if (Toggles.header(first) != null) return Kind.TOGGLE
         if (RichText.isTableRow(first)) return Kind.TABLE
-        if (trimmed.startsWith("```")) return Kind.CODE
         if (trimmed.startsWith("#")) return Kind.HEADING
         if (trimmed.startsWith(">")) return Kind.QUOTE
         if (trimmed.startsWith("- [ ]") || trimmed.startsWith("- [x]") || trimmed.startsWith("- [X]")) return Kind.CHECK

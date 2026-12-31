@@ -39,7 +39,8 @@ object PdfLayout {
      * cover the whole document, not just the page that happened to be open.
      *
      * Inline markers are stripped but their words are kept: bold, italic, underline, strike,
-     * highlight, inline code, ink colours and link addresses all become plain text, a link
+     * highlight, ink colours and link addresses all become plain text (backticks
+     * are literal characters, kept as typed), a link
      * keeping its label. Images and attachment lines carry their target for the drawer.
      */
     fun assemble(
@@ -220,7 +221,7 @@ object PdfLayout {
         out = out.replace("<u>", "").replace("</u>", "")
         out = inlineImage.replace(out) { it.groupValues[1] }
         out = inlineLink.replace(out) { it.groupValues[1] }
-        out = out.replace("**", "").replace("~~", "").replace("==", "").replace("`", "")
+        out = out.replace("**", "").replace("~~", "").replace("==", "")
         out = Regex("\\*([^*]+)\\*").replace(out) { it.groupValues[1] }
         return out
     }

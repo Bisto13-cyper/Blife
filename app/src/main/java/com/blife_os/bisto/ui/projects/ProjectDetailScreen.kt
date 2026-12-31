@@ -54,7 +54,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
@@ -546,14 +545,6 @@ fun MarkdownText(markdown: String, maxLines: Int = Int.MAX_VALUE) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = maxLines
-                )
-
-                is MarkdownBlock.Code -> Text(
-                    text = block.text,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = maxLines,
-                    modifier = Modifier.padding(start = 8.dp)
                 )
 
                 MarkdownBlock.Divider -> HorizontalDivider(color = MaterialTheme.colorScheme.outline)

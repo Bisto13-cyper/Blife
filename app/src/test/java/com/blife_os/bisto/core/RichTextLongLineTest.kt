@@ -20,7 +20,7 @@ class RichTextLongLineTest {
 
         val rendered = RichText.render(source)
 
-        val expected = "bold " + filler + "red italic struck marked code the site end"
+        val expected = "bold " + filler + "red italic struck marked `code` the site end"
         assertEquals(expected, rendered.text)
         assertEquals(1, rendered.lines.size)
         assertEquals(LineKind.TEXT, rendered.lines[0].kind)
@@ -34,7 +34,6 @@ class RichTextLongLineTest {
         assertEquals(listOf("italic"), spanText(SpanKind.ITALIC))
         assertEquals(listOf("struck"), spanText(SpanKind.STRIKE))
         assertEquals(listOf("marked"), spanText(SpanKind.HIGHLIGHT))
-        assertEquals(listOf("code"), spanText(SpanKind.CODE))
         assertEquals(listOf("the site"), spanText(SpanKind.LINK))
 
         // Offset maps cover every position on both sides and never run backwards.

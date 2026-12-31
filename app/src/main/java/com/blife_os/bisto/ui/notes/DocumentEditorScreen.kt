@@ -898,7 +898,7 @@ fun DocumentEditorScreen(
         muted = MaterialTheme.colorScheme.onSurfaceVariant,
         accent = accentColour,
         highlight = accentColour.copy(alpha = 0.30f),
-        code = MaterialTheme.colorScheme.surfaceVariant,
+        table = MaterialTheme.colorScheme.surfaceVariant,
         ground = ground
     )
     // The canvas draws the displayed page, which lags pageIndex by one database load during

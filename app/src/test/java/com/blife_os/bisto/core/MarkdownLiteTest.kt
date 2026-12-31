@@ -23,11 +23,15 @@ class MarkdownLiteTest {
     }
 
     @Test
-    fun a_fenced_block_keeps_its_language_and_body() {
+    fun a_fenced_block_reads_as_literal_paragraph_lines() {
+        // No code formatting: fences and body are ordinary text, preserved.
         val blocks = MarkdownLite.parse("```kotlin\nval x = 1\nval y = 2\n```")
-        val code = blocks.filterIsInstance<MarkdownBlock.Code>().single()
-        assertEquals("kotlin", code.language)
-        assertEquals("val x = 1\nval y = 2", code.text)
+        assertEquals(
+            listOf("```kotlin", "val x = 1", "val y = 2", "```"),
+            blocks.filterIsInstance<MarkdownBlock.Paragraph>().map { it.text }
+        )
+        assertEquals("```kotlin val x = 1 val y = 2 ```",
+            MarkdownLite.plainText("```kotlin\nval x = 1\nval y = 2\n```"))
     }
 
     @Test
@@ -52,8 +56,11 @@ class MarkdownLiteTest {
     }
 
     @Test
-    fun an_unfinished_fence_still_renders() {
+    fun an_unfinished_fence_still_renders_as_text() {
         val blocks = MarkdownLite.parse("```\nstill typing")
-        assertTrue(blocks.any { it is MarkdownBlock.Code })
+        assertEquals(
+            listOf("```", "still typing"),
+            blocks.filterIsInstance<MarkdownBlock.Paragraph>().map { it.text }
+        )
     }
 }

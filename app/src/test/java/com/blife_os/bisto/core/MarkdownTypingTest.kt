@@ -300,23 +300,17 @@ class MarkdownTypingTest {
     }
 
     @Test
-    fun markers_inside_a_fenced_code_block_do_not_convert() {
-        val code = "```\n- not a list\n# not a heading"
-        assertEquals(code, type("```\n- not a list\n# not a heading").text)
-        assertNull(MarkdownTyping.typed("```\n-", 5, ' '))
-        assertNull(MarkdownTyping.typed("```kotlin\n#", 11, ' '))
+    fun fences_are_literal_text_and_block_nothing() {
+        // No code formatting: a fence line is ordinary text and the lines
+        // after it follow the ordinary typing rules.
+        val edit = type("```\n- item")
+        assertEquals("```\n•  item", edit.text)
     }
 
     @Test
-    fun markers_convert_again_after_the_code_fence_closes() {
-        val edit = type("```\ncode\n```\n- item")
-        assertEquals("```\ncode\n```\n•  item", edit.text)
-    }
-
-    @Test
-    fun a_code_table_or_image_block_never_converts() {
+    fun a_table_or_image_block_never_converts() {
         for (kind in listOf(
-            BlockSplit.Kind.CODE, BlockSplit.Kind.TABLE,
+            BlockSplit.Kind.TABLE,
             BlockSplit.Kind.IMAGE
         )) {
             assertNull(MarkdownTyping.typed("-", 1, ' ', kind))

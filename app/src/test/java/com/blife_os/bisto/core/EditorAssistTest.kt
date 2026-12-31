@@ -54,12 +54,13 @@ class EditorAssistTest {
     }
 
     @Test
-    fun noTriggerInTableCodeOrInlineCode() {
+    fun noTriggerInTableBlocks() {
         assertNull(EditorTriggers.detect("/bo", 3, blockKind = "TABLE"))
         assertNull(EditorTriggers.detect("/bo", 3, blockKind = "IMAGE"))
         assertNull(EditorTriggers.detect("| /bo | x |", 5))
+        // Backticks are literal text: a slash glued to one is not after
+        // whitespace, so no menu; after a space the trigger works again.
         assertNull(EditorTriggers.detect("run `/bo", 8))
-        // Closed inline code before the trigger is fine.
         assertEquals("bo", EditorTriggers.detect("`x` /bo", 8)?.query)
     }
 

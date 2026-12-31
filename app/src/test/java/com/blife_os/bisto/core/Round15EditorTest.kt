@@ -242,9 +242,11 @@ class Round15EditorTest {
         val md = RichText.render("[example.com](https://x.dev)")
         assertEquals(1, md.spans.count { it.kind == SpanKind.LINK })
         assertEquals("https://x.dev", md.spans.first { it.kind == SpanKind.LINK }.linkTarget)
-        // Inline code is not auto-linked.
+        // Backticks are literal: the address between them still links,
+        // and the backticks themselves stay visible.
         val code = RichText.render("`example.com`")
-        assertEquals(0, code.spans.count { it.kind == SpanKind.LINK })
+        assertEquals("`example.com`", code.text)
+        assertEquals(1, code.spans.count { it.kind == SpanKind.LINK })
     }
 
     @Test

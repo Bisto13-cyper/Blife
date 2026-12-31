@@ -142,7 +142,6 @@ internal fun actionLabel(action: EditorAction): Int = when (action) {
     EditorAction.CHECK -> R.string.action_check
     EditorAction.QUOTE -> R.string.action_quote
     EditorAction.ALIGN -> R.string.action_align
-    EditorAction.CODE -> R.string.action_code
     EditorAction.HIGHLIGHT -> R.string.action_highlight
     EditorAction.BOLD -> R.string.action_bold
     EditorAction.ITALIC -> R.string.action_italic

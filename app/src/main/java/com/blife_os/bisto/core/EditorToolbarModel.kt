@@ -12,7 +12,6 @@ enum class EditorAction(val key: String, val glyph: String) {
     CHECK("check", "\u2610"),
     QUOTE("quote", "\u201C"),
     ALIGN("align", "\u2261"),
-    CODE("code", "</>"),
     HIGHLIGHT("highlight", "\u25A8"),
     BOLD("bold", "B"),
     ITALIC("italic", "I"),
@@ -58,18 +57,20 @@ object EditorToolbarModel {
 
     /**
      * Page navigation and the settings gear are top-bar controls now, never bottom-toolbar
-     * buttons, and there is no code-block tool: Notes/Ideas are writing surfaces, not a code
-     * editor (inline code already in a note still renders, and typing a backtick still pairs
-     * it — nothing new is offered). The manual link tool is gone the same way (Advanced
+     * buttons. There is no code formatting at all (owner decision 2026-12-31): the
+     * </> tool, inline-code styling and fenced blocks were removed entirely; backticks
+     * already in a note are ordinary literal characters, preserved as typed. The
+     * manual link tool is gone the same way (Advanced
      * Editor Upgrade): bare URLs, emails and phone numbers are recognised as they are
      * typed and stay tappable, and existing markdown links still render, open and edit —
-     * only the button that inserted `[](https://)` furniture was removed. Their keys stay
-     * in the enum (and in any stored selection / backup) so old data still decodes;
-     * [editingOnly] is what the bottom strip draws.
+     * only the button that inserted `[](https://)` furniture was removed. LINK's key
+     * stays in the enum so old stored selections still decode; CODE's key is gone and
+     * [decode] simply drops it from any stored selection/backup. [editingOnly] is
+     * what the bottom strip draws.
      */
     val notInBottomToolbar: List<EditorAction> = listOf(
         EditorAction.PREV, EditorAction.NEXT, EditorAction.ADD, EditorAction.STYLE,
-        EditorAction.CODE, EditorAction.LINK
+        EditorAction.LINK
     )
 
     /**

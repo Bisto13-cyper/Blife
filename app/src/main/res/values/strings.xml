@@ -800,7 +800,6 @@
     <string name="action_number">Numbered list</string>
     <string name="action_check">Checkbox</string>
     <string name="action_quote">Quote</string>
-    <string name="action_code">Code</string>
     <string name="action_align">Alignment</string>
     <string name="editor_heading_normal">Normal</string>
     <string name="editor_align_start">Start</string>
@@ -1580,7 +1579,6 @@
     <string name="a11y_editor_number">Numbered list</string>
     <string name="a11y_editor_check">Checklist item</string>
     <string name="a11y_editor_quote">Quote</string>
-    <string name="a11y_editor_code">Code</string>
     <string name="a11y_editor_align">Text alignment</string>
     <string name="a11y_editor_highlight">Highlight</string>
     <string name="a11y_editor_bold">Bold</string>

@@ -7,15 +7,16 @@ sealed interface MarkdownBlock {
     data class Bullet(val text: String, val indent: Int) : MarkdownBlock
     data class Numbered(val number: Int, val text: String, val indent: Int) : MarkdownBlock
     data class Quote(val text: String) : MarkdownBlock
-    data class Code(val language: String, val text: String) : MarkdownBlock
     data object Divider : MarkdownBlock
     data object Blank : MarkdownBlock
 }
 
 /**
  * A deliberately small Markdown reader: headings, bullet and numbered lists with two-space indent,
- * quotes, fenced code and horizontal rules. Inline emphasis is left exactly as typed, because
+ * quotes and horizontal rules. Inline emphasis is left exactly as typed, because
  * half-rendering bold and italics is worse than showing the note's real characters.
+ * There is no code formatting: a fenced block reads as ordinary paragraph lines,
+ * backticks and all, exactly as stored.
  */
 object MarkdownLite {
 
@@ -29,17 +30,6 @@ object MarkdownLite {
 
             when {
                 line.isBlank() -> blocks += MarkdownBlock.Blank
-
-                line.startsWith("```") -> {
-                    val language = line.removePrefix("```").trim()
-                    val body = StringBuilder()
-                    index++
-                    while (index < lines.size && !lines[index].trimStart().startsWith("```")) {
-                        body.append(lines[index]).append('\n')
-                        index++
-                    }
-                    blocks += MarkdownBlock.Code(language, body.toString().trimEnd('\n'))
-                }
 
                 isDivider(line) -> blocks += MarkdownBlock.Divider
 
@@ -82,7 +72,6 @@ object MarkdownLite {
                 is MarkdownBlock.Bullet -> block.text
                 is MarkdownBlock.Numbered -> block.text
                 is MarkdownBlock.Quote -> block.text
-                is MarkdownBlock.Code -> block.text
                 MarkdownBlock.Divider, MarkdownBlock.Blank -> ""
             }
         }

@@ -110,7 +110,6 @@ object MarkdownTyping {
                 LineKind.CHECK_OPEN, LineKind.CHECK_DONE -> BlockSplit.Kind.CHECK
                 LineKind.QUOTE -> BlockSplit.Kind.QUOTE
                 LineKind.DIVIDER -> BlockSplit.Kind.DIVIDER
-                LineKind.CODE -> BlockSplit.Kind.CODE
                 LineKind.TABLE -> BlockSplit.Kind.TABLE
                 LineKind.TEXT -> BlockSplit.Kind.TEXT
             }
@@ -303,12 +302,12 @@ object MarkdownTyping {
      *
      * Null means insert [ch] exactly as typed. That covers ordinary prose, markers typed
      * mid-line or behind more than [MAX_INDENT] spaces or a tab, `#### ` (there is no H4),
-     * markers inside a fenced code block, and markers typed into the words of an already
+     * and markers typed into the words of an already
      * converted line. The pre-existing bare-marker shortcuts still apply through
      * [ListFormat.autoFormat]: a lone `•`, `1.` or `I.` at the end of a line becomes an item
      * with its gap already there, and a third space after a marker is refused.
      *
-     * [blockKind], when the caller knows it, hard-blocks conversion inside CODE, TABLE, IMAGE
+     * [blockKind], when the caller knows it, hard-blocks conversion inside TABLE, IMAGE
      * and TOGGLE blocks; the text itself is otherwise trusted over the stored kind.
      */
     fun typed(text: String, caret: Int, ch: Char, blockKind: BlockSplit.Kind? = null): Result? {
@@ -492,7 +491,7 @@ object MarkdownTyping {
         // continues the same level, and Return on the empty line that made leaves
         // the toggle (one level at a time when nested). Without this the raw
         // newline dropped the quote prefix and the body fell out of the toggle.
-        if (blockKind != BlockSplit.Kind.CODE && blockKind != BlockSplit.Kind.TABLE &&
+        if (blockKind != BlockSplit.Kind.TABLE &&
             blockKind != BlockSplit.Kind.IMAGE
         ) {
             enterToggle(text, at)?.let { return it }
@@ -610,7 +609,7 @@ object MarkdownTyping {
     fun backspace(text: String, caret: Int, blockKind: BlockSplit.Kind? = null): Result? {
         val at = caret.coerceIn(0, text.length)
         if (at == 0) return null
-        if (blockKind != BlockSplit.Kind.CODE && blockKind != BlockSplit.Kind.TABLE &&
+        if (blockKind != BlockSplit.Kind.TABLE &&
             blockKind != BlockSplit.Kind.IMAGE
         ) {
             backspaceToggle(text, at)?.let { return it }
@@ -673,7 +672,7 @@ object MarkdownTyping {
         // the whole object, never part of its stored row: Backspace/Delete with
         // the divider selected, partly selected, or under the caret all land here,
         // as does the single newline beside it. Surrounding text is preserved.
-        if (blockKind != BlockSplit.Kind.CODE && blockKind != BlockSplit.Kind.TABLE &&
+        if (blockKind != BlockSplit.Kind.TABLE &&
             blockKind != BlockSplit.Kind.IMAGE
         ) {
             var prefix = 0
@@ -1047,30 +1046,20 @@ object MarkdownTyping {
     }
 
     /**
-     * True when no input rule may fire at [caret]: a CODE/TABLE/IMAGE block, a toggle
-     * header line, a table row, or inside a fenced code block (an odd number of ``` lines above
-     * the caret's line, or the caret on a fence line itself). Inline code needs no check: a
-     * marker inside backticks is never at the start of the line. A TOGGLE block is not
+     * True when no input rule may fire at [caret]: a TABLE/IMAGE block, a toggle
+     * header line, or a table row. Backticks and fences are ordinary literal text
+     * (no code formatting), so they block nothing. A TOGGLE block is not
      * blocked wholesale: [enterToggle]/[backspaceToggle] claim Return/Backspace inside
      * the toggle first, and plain lines sharing the block keep the ordinary rules.
      */
     private fun blocked(text: String, caret: Int, blockKind: BlockSplit.Kind?): Boolean {
-        if (blockKind == BlockSplit.Kind.CODE || blockKind == BlockSplit.Kind.TABLE ||
+        if (blockKind == BlockSplit.Kind.TABLE ||
             blockKind == BlockSplit.Kind.IMAGE
         ) return true
         val start = lineStart(text, caret)
         val line = text.substring(start, lineEnd(text, caret))
         if (Toggles.header(line) != null) return true
-        if (RichText.isTableRow(line)) return true
-        var fences = 0
-        var index = 0
-        while (index < start) {
-            val end = lineEnd(text, index)
-            if (text.substring(index, end).trimStart().startsWith("```")) fences++
-            index = end + 1
-        }
-        if (fences % 2 == 1) return true
-        return line.trimStart().startsWith("```")
+        return RichText.isTableRow(line)
     }
 
     /**

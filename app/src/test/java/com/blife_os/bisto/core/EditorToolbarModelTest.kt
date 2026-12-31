@@ -68,9 +68,10 @@ class EditorToolbarModelTest {
             "bold,prev,next,add,style,code,undo", EditorToolbarModel.notesDefault
         )
         assertTrue(stored.contains(EditorAction.PREV))
-        assertTrue(stored.contains(EditorAction.CODE))
+        // The removed code tool key is dropped on decode, never resurrected.
+        assertEquals(null, EditorToolbarModel.byKey("code"))
         // ...but only the editing tools are drawn in the bottom strip: no page controls,
-        // no gear, no code tool. Alignment is always drawn, even though this selection
+        // no gear. Alignment is always drawn, even though this selection
         // was saved before it existed.
         assertEquals(
             listOf(
@@ -79,7 +80,6 @@ class EditorToolbarModelTest {
             ),
             EditorToolbarModel.editingOnly(stored)
         )
-        assertFalse(EditorToolbarModel.notesDefault.contains(EditorAction.CODE))
         assertTrue(EditorToolbarModel.notesDefault.contains(EditorAction.ALIGN))
         assertEquals(
             EditorToolbarModel.notesDefault,

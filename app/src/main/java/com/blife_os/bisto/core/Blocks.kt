@@ -10,7 +10,7 @@ package com.blife_os.bisto.core
  */
 object Blocks {
 
-    enum class Kind { TEXT, HEADING, LIST, CHECK, QUOTE, CODE, DIVIDER, TABLE, TOGGLE }
+    enum class Kind { TEXT, HEADING, LIST, CHECK, QUOTE, DIVIDER, TABLE, TOGGLE }
 
     data class Block(val startLine: Int, val endLine: Int, val kind: Kind)
 
@@ -20,7 +20,6 @@ object Blocks {
         val trimmed = line.trim()
         if (trimmed.isEmpty()) return Kind.TEXT
         if (trimmed.length >= 3 && trimmed.all { it == '\u2500' || it == '-' }) return Kind.DIVIDER
-        if (trimmed.startsWith("```")) return Kind.CODE
         if (trimmed.startsWith("#")) return Kind.HEADING
         if (trimmed.startsWith("> ")) return Kind.QUOTE
         if (trimmed.startsWith("- [ ]") || trimmed.startsWith("- [x]") || trimmed.startsWith("- [X]")) return Kind.CHECK

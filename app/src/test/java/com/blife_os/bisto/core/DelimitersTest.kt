@@ -35,7 +35,7 @@ class DelimitersTest {
 
     @Test
     fun typing_an_opening_bracket_over_a_selection_wraps_it() {
-        for ((typed, wrapped) in listOf("(" to "(hello)", "[" to "[hello]", "{" to "{hello}", "'" to "'hello'", "`" to "`hello`")) {
+        for ((typed, wrapped) in listOf("(" to "(hello)", "[" to "[hello]", "{" to "{hello}", "'" to "'hello'")) {
             val edit = Delimiters.wrapSelectionWithTyped("say hello now", 4, 9, typed)!!
             assertEquals("say $wrapped now", edit.text)
             assertEquals("hello", edit.text.substring(edit.selectionStart, edit.selectionEnd))
@@ -116,7 +116,7 @@ class DelimitersTest {
 
     @Test
     fun every_markdown_marker_that_comes_in_pairs_is_known() {
-        listOf("\"", "'", "(", "[", "{", "*", "**", "~~", "`").forEach { marker ->
+        listOf("\"", "'", "(", "[", "{", "*", "**", "~~").forEach { marker ->
             assertTrue("$marker is not a known opening", Delimiters.pairFor(marker) != null)
         }
     }

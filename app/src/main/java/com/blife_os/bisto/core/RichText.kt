@@ -8,9 +8,9 @@ package com.blife_os.bisto.core
  * this reader hides the furniture (`# `, `**`, `[[r]]`) and says which words are big, bold, coloured
  * or struck through.
  */
-enum class LineKind { HEADING1, HEADING2, HEADING3, BULLET, NUMBERED, CHECK_OPEN, CHECK_DONE, QUOTE, CODE, DIVIDER, TABLE, TEXT }
+enum class LineKind { HEADING1, HEADING2, HEADING3, BULLET, NUMBERED, CHECK_OPEN, CHECK_DONE, QUOTE, DIVIDER, TABLE, TEXT }
 
-enum class SpanKind { BOLD, ITALIC, UNDERLINE, STRIKE, CODE, HIGHLIGHT, LINK, INK, TOGGLE_MARKER, MENTION }
+enum class SpanKind { BOLD, ITALIC, UNDERLINE, STRIKE, HIGHLIGHT, LINK, INK, TOGGLE_MARKER, MENTION }
 
 /** One styled stretch, in the coordinates of the text as stored. */
 data class TextSpan(
@@ -339,7 +339,6 @@ object RichText {
             var boldStart = -1
             var strikeStart = -1
             var italicStart = -1
-            var codeStart = -1
             var highlightStart = -1
             var underlineStart = -1
             // Single pass: every check looks at the characters at [index] in place. Taking
@@ -451,16 +450,6 @@ object RichText {
                         origToVisible[at + 1] = visible.length
                         index += 2
                     }
-                    line[index] == '`' -> {
-                        if (codeStart >= 0) {
-                            spans += TextSpan(codeStart, visible.length, SpanKind.CODE)
-                            codeStart = -1
-                        } else {
-                            codeStart = visible.length
-                        }
-                        origToVisible[at] = visible.length
-                        index++
-                    }
                     line[index] == '*' -> {
                         if (italicStart >= 0) {
                             spans += TextSpan(italicStart, visible.length, SpanKind.ITALIC)
@@ -501,7 +490,6 @@ object RichText {
             }
             if (boldStart >= 0) spans += TextSpan(boldStart, visible.length, SpanKind.BOLD)
             if (italicStart >= 0) spans += TextSpan(italicStart, visible.length, SpanKind.ITALIC)
-            if (codeStart >= 0) spans += TextSpan(codeStart, visible.length, SpanKind.CODE)
             if (highlightStart >= 0) spans += TextSpan(highlightStart, visible.length, SpanKind.HIGHLIGHT)
             if (underlineStart >= 0) spans += TextSpan(underlineStart, visible.length, SpanKind.UNDERLINE)
 
@@ -519,19 +507,20 @@ object RichText {
         }
 
         // Auto-recognition: bare URLs, emails and phone numbers read as links while
-        // typing, with no markdown needed. Markdown links and inline code already
-        // claimed their stretches and win; code/table/divider lines are left alone.
+        // typing, with no markdown needed. Markdown links already claimed their
+        // stretches and win; table/divider lines are left alone. Backticks are
+        // ordinary literal characters (no code formatting), so a URL written
+        // between them still reads as a link, backticks visible around it.
         val visibleText = visible.toString()
         for (found in Recognize.findAll(visibleText)) {
             val inCodeLine = lines.any { line ->
-                (line.kind == LineKind.CODE || line.kind == LineKind.TABLE ||
+                (line.kind == LineKind.TABLE ||
                     line.kind == LineKind.DIVIDER) &&
                     found.start >= line.start && found.start < line.end
             }
             if (inCodeLine) continue
             val claimed = spans.any { span ->
-                (span.kind == SpanKind.LINK || span.kind == SpanKind.CODE ||
-                    span.kind == SpanKind.MENTION) &&
+                (span.kind == SpanKind.LINK || span.kind == SpanKind.MENTION) &&
                     found.start < span.end && span.start < found.end
             }
             if (!claimed) {

@@ -774,7 +774,6 @@
     <string name="action_number">ترقيم</string>
     <string name="action_check">مربع اختيار</string>
     <string name="action_quote">اقتباس</string>
-    <string name="action_code">كود</string>
     <string name="action_align">المحاذاة</string>
     <string name="editor_heading_normal">عادي</string>
     <string name="editor_align_start">البداية</string>
@@ -1554,7 +1553,6 @@
     <string name="a11y_editor_number">قائمة مرقمة</string>
     <string name="a11y_editor_check">عنصر قائمة مهام</string>
     <string name="a11y_editor_quote">اقتباس</string>
-    <string name="a11y_editor_code">كود</string>
     <string name="a11y_editor_align">محاذاة النص</string>
     <string name="a11y_editor_highlight">تمييز</string>
     <string name="a11y_editor_bold">عريض</string>

@@ -23,7 +23,8 @@ data class EditorColours(
     val muted: Color,
     val accent: Color,
     val highlight: Color,
-    val code: Color,
+    /** Soft ground behind table rows. */
+    val table: Color,
     val ground: Long
 )
 
@@ -68,10 +69,9 @@ class RichEditorTransformation(
                     fontWeight = FontWeight.SemiBold
                 )
                 LineKind.QUOTE -> SpanStyle(fontStyle = FontStyle.Italic, color = colours.muted)
-                LineKind.CODE -> SpanStyle(fontFamily = FontFamily.Monospace, background = colours.code)
                 LineKind.CHECK_DONE -> SpanStyle(textDecoration = TextDecoration.LineThrough, color = colours.muted)
                 LineKind.DIVIDER -> SpanStyle(color = colours.muted)
-                LineKind.TABLE -> SpanStyle(fontFamily = FontFamily.Monospace, background = colours.code)
+                LineKind.TABLE -> SpanStyle(fontFamily = FontFamily.Monospace, background = colours.table)
                 else -> null
             }
             if (style != null && line.end > line.start) {
@@ -85,7 +85,6 @@ class RichEditorTransformation(
                 SpanKind.ITALIC -> SpanStyle(fontStyle = FontStyle.Italic)
                 SpanKind.UNDERLINE -> SpanStyle(textDecoration = TextDecoration.Underline)
                 SpanKind.STRIKE -> SpanStyle(textDecoration = TextDecoration.LineThrough)
-                SpanKind.CODE -> SpanStyle(fontFamily = FontFamily.Monospace, background = colours.code)
                 // The toggle marker glyph only holds the chevron's place in the text; the
                 // editor draws the real, tappable, rotating chevron over it (BlockPage).
                 SpanKind.TOGGLE_MARKER -> SpanStyle(color = Color.Transparent)

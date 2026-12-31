@@ -715,3 +715,17 @@ Tables is the same section as app Settings → Smart Colors.
       file cells all survive backup → restore. Restoring a pre-0.55
       backup leaves new page fields inheriting and roadmaps
       mentionable (fresh identity), with no crash.
+
+## 18. Code formatting removed (0.55.3)
+
+- [ ] No code anywhere: the bottom toolbar and the toolbar settings
+      list have no </> tool; typing a backtick inserts one literal
+      backtick (no pair, no wrap of a selection); `/` menu has no
+      code command.
+- [ ] Old content preserved literally: open a note containing
+      `inline code` and a fenced block (``` lines) — every backtick
+      and word shows exactly as stored, in normal text style, and
+      editing/undo around it behaves like ordinary text.
+- [ ] Export/import: export that note to Markdown and re-import —
+      backticks and fence lines come back unchanged; PDF export
+      shows them literally too.

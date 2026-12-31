@@ -20,8 +20,7 @@ object Delimiters {
         Pair("{", "}"),
         Pair("*", "*"),
         Pair("**", "**"),
-        Pair("~~", "~~"),
-        Pair("`", "`")
+        Pair("~~", "~~")
     )
 
     /** The pair a typed character opens, if it opens one. */
@@ -46,10 +45,10 @@ object Delimiters {
     }
 
     /** Opening characters that wrap a selection when typed over it, instead of replacing it. */
-    private val typedWrapOpenings = setOf("\"", "'", "(", "[", "{", "`")
+    private val typedWrapOpenings = setOf("\"", "'", "(", "[", "{")
 
     /**
-     * Typing an opening quote, bracket or backtick with words selected wraps those words in the
+     * Typing an opening quote or bracket with words selected wraps those words in the
      * pair (selection retained) instead of replacing them. Returns null for an empty selection
      * or a character that opens no pair, so normal typing — including [autoClose] — is untouched.
      */
@@ -74,7 +73,7 @@ object Delimiters {
         // stay "don't" and must not become "don''t". Brackets after a word are still opened.
         val before = text.getOrNull(at - 1)
         val touchingWord = before != null && before.isLetterOrDigit()
-        val wordSensitive = typed == "'" || typed == "\"" || typed == "`"
+        val wordSensitive = typed == "'" || typed == "\""
         if (touchingWord && wordSensitive) return null
         val next = text.substring(0, at) + pair.open + pair.close + text.substring(at)
         val caret = at + pair.open.length

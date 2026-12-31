@@ -130,12 +130,11 @@ fun EditorToolbar(
                 com.blife_os.bisto.core.EditorAction.UNDO -> ToolButton(action.glyph, glyphSp = iconSizeSp ?: if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onUndo, enabled = canUndo)
                 com.blife_os.bisto.core.EditorAction.REDO -> ToolButton(action.glyph, glyphSp = iconSizeSp ?: if (compact) 13 else 16, description = actionDescription(action), active = action in activeActions, onClick = onRedo, enabled = canRedo)
                 // Filtered out by editingOnly: page controls and the gear are top-bar
-                // controls, there is no code-block tool in the writing toolbar, and
-                // the manual link tool was removed — links are recognised as typed.
+                // controls, and the manual link tool was removed — links are
+                // recognised as typed. There is no code tool at all.
                 com.blife_os.bisto.core.EditorAction.PREV,
                 com.blife_os.bisto.core.EditorAction.NEXT,
                 com.blife_os.bisto.core.EditorAction.ADD,
-                com.blife_os.bisto.core.EditorAction.CODE,
                 com.blife_os.bisto.core.EditorAction.LINK,
                 com.blife_os.bisto.core.EditorAction.STYLE -> Unit
             }
@@ -195,7 +194,6 @@ private fun actionDescription(action: com.blife_os.bisto.core.EditorAction): Str
             com.blife_os.bisto.core.EditorAction.CHECK -> R.string.a11y_editor_check
             com.blife_os.bisto.core.EditorAction.QUOTE -> R.string.a11y_editor_quote
             com.blife_os.bisto.core.EditorAction.ALIGN -> R.string.a11y_editor_align
-            com.blife_os.bisto.core.EditorAction.CODE -> R.string.a11y_editor_code
             com.blife_os.bisto.core.EditorAction.HIGHLIGHT -> R.string.a11y_editor_highlight
             com.blife_os.bisto.core.EditorAction.BOLD -> R.string.a11y_editor_bold
             com.blife_os.bisto.core.EditorAction.ITALIC -> R.string.a11y_editor_italic
