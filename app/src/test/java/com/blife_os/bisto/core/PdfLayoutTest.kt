@@ -101,7 +101,8 @@ class PdfLayoutTest {
         val page = "**bold** *italic* <u>under</u> ~~gone~~ ==lit== `code` " +
             "[[r]]red[[/]] [label](https://example.com)"
         val row = PdfLayout.assemble("", listOf(page)).single()
-        assertEquals("bold italic under gone lit code red label", row.text)
+        // Backticks are literal text since code formatting was removed (2026-12-31).
+        assertEquals("bold italic under gone lit `code` red label", row.text)
     }
 
     @Test
