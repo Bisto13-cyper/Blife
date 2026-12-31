@@ -5,14 +5,18 @@ import com.blife_os.bisto.data.BlifeDatabase
 import com.blife_os.bisto.data.relation.MentionRepository
 import java.time.LocalDate
 
-enum class SearchKind { TASK, NOTE, QUICK_NOTE, IDEA, PROJECT, ACHIEVEMENT }
+enum class SearchKind { TASK, NOTE, QUICK_NOTE, IDEA, PROJECT, ACHIEVEMENT, SHEET, PERSON, ROADMAP, GROUP, SECTION }
 
 data class SearchHit(
     val kind: SearchKind,
     val id: Long,
     val title: String,
     val snippet: String,
-    val date: LocalDate? = null
+    val date: LocalDate? = null,
+    /** Owning section (Section Registry id); drives open + slot highlight. */
+    val sectionId: String = "",
+    /** Direct route for section hits; empty means open by kind + id. */
+    val route: String = ""
 )
 
 /**
@@ -110,7 +114,51 @@ class SearchRepository(
             )
         }
 
+        // Sheets, people, roadmaps and groups join global search (G3).
+        db.sheetDao().listAll()
+            .filter { it.title.contains(query, ignoreCase = true) }
+            .forEach { sheet ->
+                hits += SearchHit(SearchKind.SHEET, sheet.id, sheet.title, "")
+            }
+        db.personDao().search(query).forEach { person ->
+            hits += SearchHit(
+                SearchKind.PERSON, person.id, person.name,
+                person.description.take(140)
+            )
+        }
+        db.roadmapDao().listAll()
+            .filter {
+                it.name.contains(query, ignoreCase = true) ||
+                    it.tag.contains(query, ignoreCase = true)
+            }
+            .forEach { roadmap ->
+                hits += SearchHit(SearchKind.ROADMAP, roadmap.id, roadmap.name, roadmap.tag)
+            }
+        db.documentGroupDao().listAll()
+            .filter { it.name.contains(query, ignoreCase = true) }
+            .forEach { group ->
+                hits += SearchHit(
+                    SearchKind.GROUP, group.id, group.name, group.ownerKind
+                )
+            }
+
         return hits
+            .map { hit ->
+                if (hit.sectionId.isNotEmpty()) hit else hit.copy(
+                    sectionId = when (hit.kind) {
+                        SearchKind.TASK -> "tasks"
+                        SearchKind.NOTE, SearchKind.QUICK_NOTE -> "notes"
+                        SearchKind.IDEA -> "ideas"
+                        SearchKind.PROJECT -> "works"
+                        SearchKind.ACHIEVEMENT -> "achievements"
+                        SearchKind.SHEET -> "sheets"
+                        SearchKind.PERSON -> "people"
+                        SearchKind.ROADMAP -> "roadmap"
+                        SearchKind.GROUP -> if (hit.snippet == "idea") "ideas" else "notes"
+                        SearchKind.SECTION -> ""
+                    }
+                )
+            }
             .sortedWith(compareByDescending<SearchHit> { it.date ?: LocalDate.MIN })
             .take(limit)
     }

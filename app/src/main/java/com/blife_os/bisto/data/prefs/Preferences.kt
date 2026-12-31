@@ -43,6 +43,87 @@ class Preferences(context: Context) {
     private val _features = MutableStateFlow(readFeatures())
     val features: StateFlow<Map<Feature, Boolean>> = _features.asStateFlow()
 
+    /**
+     * Shell navigation arrangement (G2): slots around Main, More, side.
+     * Stored as one encoded string; rides whole-store backup like every
+     * other key, and refreshAll re-reads it after a restore.
+     */
+    private val _navConfig = MutableStateFlow(
+        com.blife_os.bisto.core.engines.navigation.NavigationConfig.decode(
+            prefs.getString(KEY_NAV_CONFIG, null)
+        )
+    )
+    val navConfig: StateFlow<com.blife_os.bisto.core.engines.navigation.NavigationConfig> =
+        _navConfig.asStateFlow()
+
+    /**
+     * Settings profiles (G4/G10): named snapshots of app/section-level
+     * values. Stored as one encoded string; rides whole-store backup.
+     * Applying writes only profile-eligible keys (see SettingsProfiles)
+     * and re-reads every flow — page/item overrides are never touched.
+     */
+    private val _settingsProfiles = MutableStateFlow(
+        com.blife_os.bisto.core.engines.settings.SettingsProfile.decodeAll(
+            prefs.getString(KEY_SETTINGS_PROFILES, null)
+        )
+    )
+    val settingsProfiles:
+        StateFlow<List<com.blife_os.bisto.core.engines.settings.SettingsProfile>> =
+        _settingsProfiles.asStateFlow()
+
+    fun saveSettingsProfile(
+        profile: com.blife_os.bisto.core.engines.settings.SettingsProfile
+    ) {
+        val next = _settingsProfiles.value.filter { it.id != profile.id } + profile
+        prefs.edit().putString(
+            KEY_SETTINGS_PROFILES,
+            com.blife_os.bisto.core.engines.settings.SettingsProfile.encodeAll(next)
+        ).apply()
+        _settingsProfiles.value = next
+    }
+
+    fun deleteSettingsProfile(id: String) {
+        val next = _settingsProfiles.value.filter { it.id != id }
+        prefs.edit().putString(
+            KEY_SETTINGS_PROFILES,
+            com.blife_os.bisto.core.engines.settings.SettingsProfile.encodeAll(next)
+        ).apply()
+        _settingsProfiles.value = next
+    }
+
+    /**
+     * Merges values into the store (null removes a key) and re-reads
+     * every flow. Unlike importAll this never clears other keys, so a
+     * profile apply cannot lose settings it does not mention.
+     */
+    fun applySettingsPartial(values: Map<String, Any?>) {
+        val editor = prefs.edit()
+        values.forEach { (key, value) ->
+            when (value) {
+                null -> editor.remove(key)
+                is String -> editor.putString(key, value)
+                is Boolean -> editor.putBoolean(key, value)
+                is Int -> editor.putInt(key, value)
+                is Long -> editor.putLong(key, value)
+                is Float -> editor.putFloat(key, value)
+                is Double -> editor.putFloat(key, value.toFloat())
+                is Set<*> -> editor.putStringSet(
+                    key, value.filterIsInstance<String>().toSet()
+                )
+                else -> Unit
+            }
+        }
+        check(editor.commit()) { "applying settings failed" }
+        refreshAll()
+    }
+
+    fun setNavConfig(
+        config: com.blife_os.bisto.core.engines.navigation.NavigationConfig
+    ) {
+        prefs.edit().putString(KEY_NAV_CONFIG, config.encode()).apply()
+        _navConfig.value = config
+    }
+
     private val _oneThing = MutableStateFlow(readOneThing())
     val oneThing: StateFlow<PinnedTask?> = _oneThing.asStateFlow()
 
@@ -1969,6 +2050,14 @@ class Preferences(context: Context) {
             com.blife_os.bisto.core.ReadingMoodSettings.decode(
                 prefs.getString(KEY_IDEAS_READING_MOOD, null)
             )
+        _navConfig.value =
+            com.blife_os.bisto.core.engines.navigation.NavigationConfig.decode(
+                prefs.getString(KEY_NAV_CONFIG, null)
+            )
+        _settingsProfiles.value =
+            com.blife_os.bisto.core.engines.settings.SettingsProfile.decodeAll(
+                prefs.getString(KEY_SETTINGS_PROFILES, null)
+            )
     }
 
     fun setPetCorner(corner: PetCorner) {
@@ -2235,6 +2324,8 @@ class Preferences(context: Context) {
         const val KEY_THEME_LONGITUDE = "theme_longitude"
         const val KEY_THEME_DIM = "theme_night_dim"
         const val KEY_PROFILE_NAME = "profile_name"
+        const val KEY_NAV_CONFIG = "nav_config"
+        const val KEY_SETTINGS_PROFILES = "settings_profiles"
         const val KEY_PROFILE_EMOJI = "profile_emoji"
         const val KEY_PROFILE_TAGLINE = "profile_tagline"
         const val KEY_PROFILE_AVATAR = "profile_avatar_uri"

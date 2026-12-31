@@ -139,7 +139,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 private data class FeatureCopy(val feature: Feature, val title: Int, val body: Int)
 
 /** Where the settings are, one page at a time instead of everything stacked on one screen. */
-private enum class SettingsRoute { HUB, APPEARANCE, THEMES, PEOPLE, FEATURES, HISTORY, SHORTCUTS, CRASH, COLORS }
+private enum class SettingsRoute { HUB, APPEARANCE, THEMES, PEOPLE, FEATURES, HISTORY, SHORTCUTS, CRASH, COLORS, NAVIGATION, PROFILES }
 
 /**
  * Settings is a list of sections, and each section opens on its own page. Nothing here is a pile
@@ -150,9 +150,12 @@ private enum class SettingsRoute { HUB, APPEARANCE, THEMES, PEOPLE, FEATURES, HI
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    startAtNavigation: Boolean = false,
     viewModel: SettingsViewModel = viewModel()
 ) {
-    var route by remember { mutableStateOf(SettingsRoute.HUB) }
+    var route by remember {
+        mutableStateOf(if (startAtNavigation) SettingsRoute.NAVIGATION else SettingsRoute.HUB)
+    }
     val backToHub = { route = SettingsRoute.HUB }
 
     when (route) {
@@ -165,7 +168,9 @@ fun SettingsScreen(
             onHistory = { route = SettingsRoute.HISTORY },
             onShortcuts = { route = SettingsRoute.SHORTCUTS },
             onCrash = { route = SettingsRoute.CRASH },
-            onColors = { route = SettingsRoute.COLORS }
+            onColors = { route = SettingsRoute.COLORS },
+            onNavigation = { route = SettingsRoute.NAVIGATION },
+            onProfiles = { route = SettingsRoute.PROFILES }
         )
         // Looks is its own full screen now, opened from settings: the saved looks first, then the
         // editor for the one he is working on.
@@ -191,6 +196,20 @@ fun SettingsScreen(
         }
         SettingsRoute.SHORTCUTS -> ShortcutsScreen(onBack = backToHub)
         SettingsRoute.CRASH -> CrashScreen(onBack = backToHub)
+        SettingsRoute.NAVIGATION -> SectionScreen(
+            title = R.string.nav_settings_title,
+            body = R.string.nav_settings_body,
+            onBack = backToHub
+        ) {
+            com.blife_os.bisto.ui.shell.NavigationSettingsSection()
+        }
+        SettingsRoute.PROFILES -> SectionScreen(
+            title = R.string.profiles_title,
+            body = R.string.profiles_body,
+            onBack = backToHub
+        ) {
+            ProfilesSection()
+        }
         SettingsRoute.COLORS -> SectionScreen(
             title = R.string.smart_colors_title,
             body = R.string.smart_colors_body,
@@ -211,7 +230,9 @@ private fun SettingsHub(
     onHistory: () -> Unit,
     onShortcuts: () -> Unit,
     onCrash: () -> Unit,
-    onColors: () -> Unit
+    onColors: () -> Unit,
+    onNavigation: () -> Unit,
+    onProfiles: () -> Unit
 ) {
     Scaffold(
         topBar = {
@@ -277,6 +298,18 @@ private fun SettingsHub(
                         title = stringResource(R.string.smart_colors_title),
                         body = stringResource(R.string.smart_colors_body),
                         onClick = onColors
+                    )
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = stringResource(R.string.nav_settings_title),
+                        body = stringResource(R.string.nav_settings_body),
+                        onClick = onNavigation
+                    )
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = stringResource(R.string.profiles_title),
+                        body = stringResource(R.string.profiles_body),
+                        onClick = onProfiles
                     )
                     SettingsDivider()
                     SettingsNavRow(

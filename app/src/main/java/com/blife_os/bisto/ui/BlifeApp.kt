@@ -48,6 +48,7 @@ object Routes {
     const val TODAY = "today"
     const val BLOCKS = "blocks"
     const val SEARCH = "search"
+    const val SHEETS = "sheets"
     const val HABITS = "habits"
     const val REVIEW = "review"
     const val VAULT = "vault"
@@ -64,6 +65,7 @@ object Routes {
     const val INSIGHTS = "insights"
     const val TASK_EDITOR = "task/{taskId}"
     const val SETTINGS = "settings"
+    const val NAV_SETTINGS = "settings/navigation"
     const val SHEET_EDITOR = "sheet/{sheetId}"
     const val IDEA_EDITOR = "idea/{ideaId}"
     const val NOTE_EDITOR = "note/{noteId}"
@@ -161,6 +163,8 @@ fun BlifeApp() {
                 onOpenDebts = { navController.navigate(Routes.DEBTS) },
                 onOpenRoadmap = { navController.navigate(Routes.ROADMAP) },
                 onOpenConnect = { navController.navigate(Routes.CONNECT) },
+                onOpenSection = { route -> navController.navigate(route) },
+                onOpenNavSettings = { navController.navigate(Routes.NAV_SETTINGS) },
                 onOpenRelated = openRelated
             )
         }
@@ -206,6 +210,12 @@ fun BlifeApp() {
         }
         composable(Routes.SETTINGS) {
             SettingsScreen(onBack = { navController.popBackStack() })
+        }
+        composable(Routes.NAV_SETTINGS) {
+            SettingsScreen(
+                onBack = { navController.popBackStack() },
+                startAtNavigation = true
+            )
         }
         composable(Routes.BLOCKS) {
             BlocksScreen(
@@ -415,10 +425,74 @@ fun BlifeApp() {
                 onOpenRelated = openRelated
             )
         }
+        composable(Routes.SHEETS) {
+            androidx.compose.foundation.layout.Column {
+                com.blife_os.bisto.ui.components.BlifeTopBar(
+                    title = androidx.compose.ui.res.stringResource(
+                        com.blife_os.bisto.R.string.nav_sheets
+                    ),
+                    onBack = { navController.popBackStack() },
+                    onSearch = { navController.navigate(Routes.SEARCH) }
+                )
+                com.blife_os.bisto.ui.sheets.SheetsScreen(
+                    onOpenSheet = { id -> navController.navigate(Routes.sheet(id)) }
+                )
+            }
+        }
         composable(Routes.SEARCH) {
             SearchScreen(
                 onBack = { navController.popBackStack() },
-                onOpenTask = { id -> navController.navigate(Routes.taskEditor(id)) }
+                onOpenTask = { id -> navController.navigate(Routes.taskEditor(id)) },
+                onOpenHit = { hit ->
+                    val route = when (hit.kind) {
+                        com.blife_os.bisto.data.repository.SearchKind.TASK ->
+                            Routes.taskEditor(hit.id)
+                        com.blife_os.bisto.data.repository.SearchKind.NOTE,
+                        com.blife_os.bisto.data.repository.SearchKind.QUICK_NOTE ->
+                            Routes.note(hit.id)
+                        com.blife_os.bisto.data.repository.SearchKind.IDEA ->
+                            Routes.idea(hit.id)
+                        com.blife_os.bisto.data.repository.SearchKind.SHEET ->
+                            Routes.sheet(hit.id)
+                        com.blife_os.bisto.data.repository.SearchKind.PERSON ->
+                            Routes.person(hit.id)
+                        com.blife_os.bisto.data.repository.SearchKind.PROJECT ->
+                            Routes.project(hit.id)
+                        com.blife_os.bisto.data.repository.SearchKind.ROADMAP ->
+                            Routes.roadmapMap(hit.id)
+                        com.blife_os.bisto.data.repository.SearchKind.GROUP ->
+                            if (hit.sectionId == "ideas") Routes.IDEAS else Routes.NOTES
+                        com.blife_os.bisto.data.repository.SearchKind.ACHIEVEMENT ->
+                            Routes.ACHIEVEMENTS
+                        com.blife_os.bisto.data.repository.SearchKind.SECTION ->
+                            hit.route.ifBlank { Routes.HOME }
+                    }
+                    navController.navigate(route)
+                },
+                onRunCommand = { command, argument ->
+                    val route = when (command.id) {
+                        "note" -> Routes.note(0L)
+                        "idea" -> Routes.idea(0L)
+                        "task", "remind" -> Routes.taskEditor(0L)
+                        "sheet" -> Routes.sheet(0L)
+                        "person" -> Routes.PEOPLE
+                        "roadmap" -> Routes.ROADMAP
+                        "project" -> Routes.PROJECTS
+                        "focus" -> Routes.POMODORO
+                        "settings" -> Routes.SETTINGS
+                        "open" -> com.blife_os.bisto.ui.shell.BlifeSectionRegistry
+                            .all().firstOrNull { def ->
+                                argument.isNotBlank() && (
+                                    def.titleEn.contains(argument, ignoreCase = true) ||
+                                        def.titleAr.contains(argument) ||
+                                        def.id.equals(argument, ignoreCase = true)
+                                    )
+                            }?.route ?: Routes.BLOCKS
+                        else -> Routes.HOME
+                    }
+                    navController.navigate(route)
+                },
+                onOpenSection = { route -> navController.navigate(route) }
             )
         }
         composable(
