@@ -51,7 +51,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -744,8 +743,15 @@ private fun TargetPickerDialog(
     onDismiss: () -> Unit,
     onPick: (AlarmTargetOption) -> Unit
 ) {
-    val options by produceState<List<AlarmTargetOption>?>(null, kind) {
-        value = repo.targetOptions(kind)
+    // remember + LaunchedEffect, not produceState: the compose
+    // ProduceStateDoesNotAssignValue lint check (error severity)
+    // does not trace the `value =` assignment in this form and
+    // failed the 0.69.3 lint job. Semantics are the same.
+    var options by remember(kind) {
+        mutableStateOf<List<AlarmTargetOption>?>(null)
+    }
+    LaunchedEffect(kind) {
+        options = repo.targetOptions(kind)
     }
     AlertDialog(
         onDismissRequest = onDismiss,

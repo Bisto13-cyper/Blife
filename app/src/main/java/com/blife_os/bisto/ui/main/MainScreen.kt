@@ -51,7 +51,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -891,8 +890,14 @@ internal fun SlotCard(
     val shapeOnly = settings[MainSettings.SHAPE_ONLY] == "1"
     val showLabels = settings[MainSettings.SHOW_LABELS] != "0" && !shapeOnly
     val sectionDef = BlifeSectionRegistry.byId(placement.sectionId)
-    val itemTitle by produceState<String?>(initialValue = null, placement.id) {
-        value = if (placement.kind == SlotKind.ITEM) {
+    // remember + LaunchedEffect, not produceState: the compose
+    // ProduceStateDoesNotAssignValue lint check (error severity)
+    // does not trace the `value =` assignment in this form and
+    // failed the 0.69.3 lint job. Semantics are the same: reset
+    // to null when the placement changes, then load the title.
+    var itemTitle by remember(placement.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(placement.id) {
+        itemTitle = if (placement.kind == SlotKind.ITEM) {
             repo.itemTitle(placement.itemKind, placement.itemId)
         } else null
     }
@@ -1135,8 +1140,14 @@ private fun SlotPreviewDialog(
     val sectionDef = BlifeSectionRegistry.byId(placement.sectionId)
     val context = LocalContext.current
     val repo = (context.applicationContext as BlifeApplication).mainRepository
-    val itemTitle by produceState<String?>(initialValue = null, placement.id) {
-        value = if (placement.kind == SlotKind.ITEM) {
+    // remember + LaunchedEffect, not produceState: the compose
+    // ProduceStateDoesNotAssignValue lint check (error severity)
+    // does not trace the `value =` assignment in this form and
+    // failed the 0.69.3 lint job. Semantics are the same: reset
+    // to null when the placement changes, then load the title.
+    var itemTitle by remember(placement.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(placement.id) {
+        itemTitle = if (placement.kind == SlotKind.ITEM) {
             repo.itemTitle(placement.itemKind, placement.itemId)
         } else null
     }
@@ -1201,8 +1212,13 @@ private fun SlotPickerDialog(
     var query by remember { mutableStateOf("") }
     var filterText by remember { mutableStateOf("") }
     var groupName by remember { mutableStateOf("") }
-    val pickerItems by produceState<List<MainPickerItem>>(emptyList(), query) {
-        value = repo.pickerItems(query)
+    // See the itemTitle note above: produceState trips the
+    // ProduceStateDoesNotAssignValue lint error here.
+    var pickerItems by remember(query) {
+        mutableStateOf<List<MainPickerItem>>(emptyList())
+    }
+    LaunchedEffect(query) {
+        pickerItems = repo.pickerItems(query)
     }
     fun base(kind: SlotKind) = MainPlacement(
         id = "", workspaceId = "", kind = kind

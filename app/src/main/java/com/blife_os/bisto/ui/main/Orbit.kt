@@ -44,7 +44,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
@@ -91,8 +90,14 @@ internal fun rememberSlotTitle(
     val repo = (context.applicationContext as BlifeApplication).mainRepository
     val sectionDef = com.blife_os.bisto.ui.shell.BlifeSectionRegistry
         .byId(placement.sectionId)
-    val itemTitle by produceState<String?>(initialValue = null, placement.id) {
-        value = if (placement.kind == SlotKind.ITEM) {
+    // remember + LaunchedEffect, not produceState: the compose
+    // ProduceStateDoesNotAssignValue lint check (error severity)
+    // does not trace the `value =` assignment in this form and
+    // failed the 0.69.3 lint job. Semantics are the same: reset
+    // to null when the placement changes, then load the title.
+    var itemTitle by remember(placement.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(placement.id) {
+        itemTitle = if (placement.kind == SlotKind.ITEM) {
             repo.itemTitle(placement.itemKind, placement.itemId)
         } else null
     }
