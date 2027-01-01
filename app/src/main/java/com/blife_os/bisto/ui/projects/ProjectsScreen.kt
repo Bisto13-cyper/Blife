@@ -77,6 +77,8 @@ fun ProjectsScreen(
     onBack: (() -> Unit)? = null,
     onOpenProject: (Long) -> Unit,
     onOpenPeople: () -> Unit = {},
+    /** In the shell the one top bar is the shell's (item 8). */
+    embedded: Boolean = false,
     viewModel: ProjectsViewModel = viewModel()
 ) {
     val projects by viewModel.projects.collectAsStateWithLifecycle()
@@ -86,7 +88,7 @@ fun ProjectsScreen(
 
     Scaffold(
         topBar = {
-            BlifeTopBar(
+            if (!embedded) BlifeTopBar(
                 title = stringResource(R.string.projects_title),
                 subtitle = stringResource(R.string.projects_subtitle),
                 onBack = onBack,

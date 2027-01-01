@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,19 +28,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,13 +66,13 @@ import com.blife_os.bisto.core.engines.main.MainLayout
 import com.blife_os.bisto.core.engines.main.MainPlacement
 import com.blife_os.bisto.core.engines.main.MainReturnState
 import com.blife_os.bisto.core.engines.main.MainSettings
+import com.blife_os.bisto.core.engines.main.MainShape
 import com.blife_os.bisto.core.engines.main.SlotKind
 import com.blife_os.bisto.core.engines.main.SlotSize
 import com.blife_os.bisto.core.engines.orbit.OrbitConfig
 import com.blife_os.bisto.core.engines.orbit.OrbitEngine
 import com.blife_os.bisto.core.engines.orbit.OrbitItem
 import kotlin.math.atan2
-import kotlin.math.roundToInt
 
 /** Title for a slot in spatial renderers (Orbit/Room share this). */
 @Composable
@@ -137,12 +131,19 @@ internal fun slotIcon(placement: MainPlacement): ImageVector {
 }
 
 /**
- * Orbit mode (G8): clusters with moons, calm motion, MT38 slow
- * auto-rotate (off by default, pauses on touch), MT39 manual
- * rotate with momentum returning to the saved order, center
- * choice, zoom levels + reset, live timeline ring, and a fallback
- * list so nothing is ever lost off-screen. Settings resolve
- * type/page/slot like every Main type; the list twin stays.
+ * Orbit mode (G8 + phone-feedback shapes): the page's placements
+ * in the chosen orbit shape's organization (Solar, Priority,
+ * Constellation, Atom, Clock, Spiral, Clusters, Carousel,
+ * Gravity, Timeline), clusters with moons, calm motion, MT38
+ * slow auto-rotate (off by default, pauses on touch), MT39 manual
+ * rotate with momentum returning to the saved order.
+ *
+ * No toolbar, chips or hints on screen (item 8): zoom is
+ * double-tap here and a row in Main settings; centre, timeline,
+ * list twin and every other control live in Main settings too.
+ * The full height goes to the orbit itself — stacked chrome had
+ * starved this box below the fallback threshold, which is why
+ * Orbit opened sparse/list-like on the phone.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -151,6 +152,7 @@ internal fun OrbitView(
     counts: Map<String, Int>,
     mainState: MainReturnState,
     editing: Boolean,
+    shape: MainShape,
     onTap: (MainPlacement) -> Unit,
     onLongPress: (MainPlacement) -> Unit,
     onToggleGroup: (MainGroup) -> Unit,
@@ -171,9 +173,6 @@ internal fun OrbitView(
     var rotation by remember(layout.workspace.id) { mutableStateOf(0.0) }
     var velocity by remember(layout.workspace.id) { mutableStateOf(0.0) }
     var touching by remember { mutableStateOf(false) }
-    var showList by remember(layout.workspace.id) { mutableStateOf(false) }
-    var forceOrbit by remember(layout.workspace.id) { mutableStateOf(false) }
-    var centerPicker by remember { mutableStateOf(false) }
 
     // Calm motion loop: only runs while something actually moves.
     LaunchedEffect(autoRotate, touching, velocity != 0.0, editing) {
@@ -219,7 +218,10 @@ internal fun OrbitView(
             }
             val today = (counts[p.sectionId] ?: 0) > 0 &&
                 (p.kind == SlotKind.SECTION || p.kind == SlotKind.SAVED_VIEW)
-            list += OrbitItem(p.id, radius, today = today)
+            list += OrbitItem(
+                p.id, radius, today = today,
+                weight = (counts[p.sectionId] ?: 0).toDouble()
+            )
             if (p.kind == SlotKind.GROUP) {
                 val gid = p.config["groupId"] ?: p.groupId
                 val group = layout.groups.firstOrNull { it.id == gid }
@@ -247,99 +249,19 @@ internal fun OrbitView(
     val byId = layout.placements.associateBy { it.id }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            IconButton(onClick = {
-                onPageConfig(
-                    MainSettings.ORBIT_ZOOM,
-                    OrbitEngine.stepZoom(zoom, -1).toString()
-                )
-            }) {
-                Icon(
-                    Icons.Filled.KeyboardArrowDown,
-                    contentDescription = stringResource(R.string.main_orbit_zoom_out)
-                )
-            }
-            Text(
-                "${(zoom * 100).roundToInt()}%",
-                style = MaterialTheme.typography.labelMedium
-            )
-            IconButton(onClick = {
-                onPageConfig(
-                    MainSettings.ORBIT_ZOOM,
-                    OrbitEngine.stepZoom(zoom, 1).toString()
-                )
-            }) {
-                Icon(
-                    Icons.Filled.KeyboardArrowUp,
-                    contentDescription = stringResource(R.string.main_orbit_zoom_in)
-                )
-            }
-            IconButton(onClick = {
-                onPageConfig(MainSettings.ORBIT_ZOOM, "1")
-                rotation = 0.0; velocity = 0.0
-            }) {
-                Icon(
-                    Icons.Filled.Refresh,
-                    contentDescription = stringResource(R.string.main_orbit_reset)
-                )
-            }
-            FilterChip(
-                selected = timeline,
-                onClick = {
-                    onPageConfig(
-                        MainSettings.ORBIT_TIMELINE, if (timeline) "0" else "1"
-                    )
-                },
-                label = { Text(stringResource(R.string.main_orbit_timeline)) }
-            )
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = { centerPicker = true }) {
-                Icon(
-                    Icons.Filled.Star,
-                    contentDescription = stringResource(R.string.main_orbit_center)
-                )
-            }
-            IconButton(onClick = { showList = !showList; forceOrbit = !showList }) {
-                Icon(
-                    Icons.Filled.List,
-                    contentDescription = stringResource(R.string.main_orbit_fallback)
-                )
-            }
-        }
-        // Next Alarm Everywhere (G11): orbit clock planet's alarm,
-        // said in the header where it is always readable.
-        Row(Modifier.padding(horizontal = 16.dp)) {
-            com.blife_os.bisto.ui.clock.NextAlarmLine()
-        }
-        if (timeline) {
-            Text(
-                stringResource(R.string.main_orbit_timeline_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
-        }
-
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val widthDp = maxWidth.value.toDouble()
             val heightDp = maxHeight.value.toDouble()
-            val fallback = showList ||
-                (!forceOrbit && OrbitEngine.fallbackNeeded(items, widthDp, heightDp))
+            // List fallback only for a genuinely tiny box; the
+            // list twin itself is a Main settings toggle now.
+            val fallback =
+                OrbitEngine.fallbackNeeded(items, widthDp, heightDp)
             if (fallback) {
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                         .padding(horizontal = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        stringResource(R.string.main_orbit_fallback_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     layout.placements
                         .sortedWith(compareBy({ it.position }, { it.id }))
                         .forEach { placement ->
@@ -366,13 +288,26 @@ internal fun OrbitView(
                             ?: layout.topLevel()
                                 .firstOrNull { it.kind == SlotKind.CLOCK }?.id,
                         zoom = zoom, rotationDeg = rotation,
-                        timeline = timeline, showMoons = showMoons
+                        timeline = timeline, showMoons = showMoons,
+                        shapeId = shape.id
                     )
                 )
                 val density = LocalDensity.current
                 val ringColor = MaterialTheme.colorScheme.outlineVariant
                 Box(
-                    Modifier.fillMaxSize().pointerInput(layout.workspace.id) {
+                    Modifier.fillMaxSize()
+                        .pointerInput(layout.workspace.id, zoom) {
+                            // Double-tap empty space cycles zoom
+                            // (the zoom row also lives in settings).
+                            detectTapGestures(onDoubleTap = {
+                                val next = if (zoom >= 1.5) 0.75
+                                else OrbitEngine.stepZoom(zoom, 1)
+                                onPageConfig(
+                                    MainSettings.ORBIT_ZOOM, next.toString()
+                                )
+                            })
+                        }
+                        .pointerInput(layout.workspace.id) {
                         var lastAngle = 0.0
                         var lastTime = 0L
                         detectDragGestures(
@@ -412,6 +347,58 @@ internal fun OrbitView(
                 ) {
                     Canvas(Modifier.fillMaxSize()) {
                         val center = Offset(size.width / 2, size.height / 2)
+                        // Constellation joins near stars; Atom and
+                        // Clusters join each node to its centre.
+                        if (shape.id in listOf(
+                                "orbit-constellation", "orbit-atom",
+                                "orbit-clusters"
+                            )
+                        ) {
+                            val placed = nodes.filter { !it.overflow }
+                            fun offsetOf(node: com.blife_os.bisto.core
+                                .engines.orbit.OrbitNode) = Offset(
+                                with(density) { node.x.dp.toPx() },
+                                with(density) { node.y.dp.toPx() }
+                            )
+                            if (shape.id == "orbit-constellation") {
+                                placed.forEach { node ->
+                                    placed
+                                        .filter { it.id != node.id }
+                                        .sortedBy {
+                                            val dx = it.x - node.x
+                                            val dy = it.y - node.y
+                                            dx * dx + dy * dy
+                                        }
+                                        .take(2)
+                                        .forEach { near ->
+                                            drawLine(
+                                                color = ringColor,
+                                                start = offsetOf(node),
+                                                end = offsetOf(near),
+                                                strokeWidth = 1.5f
+                                            )
+                                        }
+                                }
+                            } else {
+                                val centers = placed.filter { it.isCenter }
+                                placed.filter { !it.isCenter && !it.isMoon }
+                                    .forEach { node ->
+                                        val home = centers.minByOrNull {
+                                            val dx = it.x - node.x
+                                            val dy = it.y - node.y
+                                            dx * dx + dy * dy
+                                        }
+                                        if (home != null) {
+                                            drawLine(
+                                                color = ringColor,
+                                                start = offsetOf(home),
+                                                end = offsetOf(node),
+                                                strokeWidth = 1.5f
+                                            )
+                                        }
+                                    }
+                            }
+                        }
                         nodes.filter { it.ring >= 0 && !it.overflow }
                             .map { it.ring }.distinct().forEach { ring ->
                                 val node = nodes.first { it.ring == ring }
@@ -600,48 +587,6 @@ internal fun OrbitView(
         }
     }
 
-    if (centerPicker) {
-        AlertDialog(
-            onDismissRequest = { centerPicker = false },
-            title = { Text(stringResource(R.string.main_orbit_center)) },
-            text = {
-                Column(
-                    Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    layout.topLevel().forEach { placement ->
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .clickable {
-                                    onPageConfig(
-                                        MainSettings.ORBIT_CENTER, placement.id
-                                    )
-                                    centerPicker = false
-                                }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(slotIcon(placement), contentDescription = null)
-                            Spacer(Modifier.size(10.dp))
-                            Text(
-                                rememberSlotTitle(placement, layout),
-                                maxLines = 1, overflow = TextOverflow.Ellipsis
-                            )
-                            if (placement.id == centerId) {
-                                Spacer(Modifier.weight(1f))
-                                Icon(Icons.Filled.Star, contentDescription = null)
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { centerPicker = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
-        )
-    }
 }
 
 @Composable

@@ -23,15 +23,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -75,6 +71,8 @@ import com.blife_os.bisto.core.engines.main.MainLayout
 import com.blife_os.bisto.core.engines.main.MainPlacement
 import com.blife_os.bisto.core.engines.main.MainReturnState
 import com.blife_os.bisto.core.engines.main.MainSettings
+import com.blife_os.bisto.core.engines.main.MainShape
+import com.blife_os.bisto.core.engines.main.MainShapes
 import com.blife_os.bisto.core.engines.main.SlotKind
 import com.blife_os.bisto.core.engines.main.SlotSize
 import com.blife_os.bisto.core.engines.room.CameraPreset
@@ -105,7 +103,13 @@ internal data class RoomObjectUi(
     val pinned: Boolean = false
 )
 
-internal fun roomObjects(layout: MainLayout, shell: RoomShell): List<RoomObjectUi> {
+internal fun roomObjects(
+    layout: MainLayout,
+    shell: RoomShell,
+    shape: MainShape = MainShapes.defaultFor(
+        com.blife_os.bisto.core.engines.main.MainLayoutMode.ROOM
+    )
+): List<RoomObjectUi> {
     val top = layout.topLevel()
     val referenced = layout.placements
         .filter { it.kind == SlotKind.GROUP }
@@ -114,20 +118,28 @@ internal fun roomObjects(layout: MainLayout, shell: RoomShell): List<RoomObjectU
     val total = top.size + orphans.size
     val out = mutableListOf<RoomObjectUi>()
     top.forEachIndexed { index, p ->
-        val (dx, dz) = RoomEngine.defaultPosition(index, total)
+        // Shape arrangement is the default organization; a spot
+        // the user dragged to (roomX/roomZ) wins in every shape.
+        val (dx, dz) = MainShapes.roomPosition(shape.id, index, total)
         val x = p.config["roomX"]?.toDoubleOrNull() ?: dx
         val z = p.config["roomZ"]?.toDoubleOrNull() ?: dz
         val (cx, cz) = RoomEngine.clampToShell(shell, x, z)
         val zone = RoomZone.values().firstOrNull {
             it.name == p.config["roomZone"]
-        } ?: RoomEngine.snapZone(cx, cz)
+        } ?: if (p.config["roomX"] == null &&
+            MainShapes.roomOnWall(shape.id, index, total)
+        ) {
+            RoomZone.WALL_BACK
+        } else {
+            RoomEngine.snapZone(cx, cz)
+        }
         out += RoomObjectUi(
             p.id, p, null, cx, cz, zone,
             pinned = p.config["roomPinned"] == "1"
         )
     }
     orphans.forEachIndexed { i, group ->
-        val (dx, dz) = RoomEngine.defaultPosition(top.size + i, total)
+        val (dx, dz) = MainShapes.roomPosition(shape.id, top.size + i, total)
         val (cx, cz) = RoomEngine.clampToShell(shell, dx, dz)
         out += RoomObjectUi(
             "group:${group.id}", null, group, cx, cz,
@@ -182,6 +194,11 @@ internal fun RoomView(
     counts: Map<String, Int>,
     mainState: MainReturnState,
     editing: Boolean,
+    shape: MainShape,
+    /** Bumped from Main settings: open room search / focus / 2D. */
+    searchRequest: Int = 0,
+    focusRequest: Int = 0,
+    topDownRequest: Int = 0,
     onTap: (MainPlacement) -> Unit,
     onLongPress: (MainPlacement) -> Unit,
     onToggleGroup: (MainGroup) -> Unit,
@@ -239,12 +256,13 @@ internal fun RoomView(
         }
         if (frames > 0) avgFrameMs = total / frames
     }
-    val objects = remember(layout, shell) { roomObjects(layout, shell) }
+    val objects = remember(layout, shell, shape.id) {
+        roomObjects(layout, shell, shape)
+    }
     val lightRoom = RoomEngine.lightRoomActive(
         pageSettings[MainSettings.ROOM_LIGHT_ROOM], avgFrameMs, objects.size
     )
 
-    var shellPicker by remember { mutableStateOf(false) }
     val dark = MaterialTheme.colorScheme.background.luminanceIsDark()
 
     // ---- G10 state -------------------------------------------------
@@ -257,6 +275,18 @@ internal fun RoomView(
     var focusMode by remember { mutableStateOf(false) }
     var focusId by remember(layout.workspace.id) { mutableStateOf<String?>(null) }
     var topDown by remember { mutableStateOf(false) }
+    LaunchedEffect(searchRequest) {
+        if (searchRequest > 0) searchOpen = true
+    }
+    LaunchedEffect(focusRequest) {
+        if (focusRequest > 0) {
+            focusMode = !focusMode
+            if (!focusMode) focusId = null
+        }
+    }
+    LaunchedEffect(topDownRequest) {
+        if (topDownRequest > 0) topDown = true
+    }
     var tick by remember { mutableStateOf(0) }
     LaunchedEffect(living) {
         while (living) {
@@ -278,7 +308,6 @@ internal fun RoomView(
     val searchMatches = if (searchOpen) {
         RoomArranging.search(searchQuery, titles).toSet()
     } else emptySet()
-    val grouping = remember(layout) { RoomArranging.groupingSuggestion(layout) }
 
     fun objectTap(obj: RoomObjectUi) {
         val placement = obj.placement
@@ -312,198 +341,6 @@ internal fun RoomView(
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            FilterChip(
-                selected = false,
-                onClick = { shellPicker = true },
-                label = { Text(stringResource(shellLabelRes(shell))) }
-            )
-            CameraPreset.values().forEach { preset ->
-                FilterChip(
-                    selected = camera.preset == preset,
-                    onClick = {
-                        camera = camera.withPreset(preset)
-                        onPageConfig(MainSettings.ROOM_CAMERA, camera.encode())
-                    },
-                    label = { Text(stringResource(cameraLabelRes(preset))) }
-                )
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            FilterChip(
-                selected = camera.locked,
-                onClick = {
-                    camera = camera.copy(locked = !camera.locked)
-                    onPageConfig(MainSettings.ROOM_CAMERA, camera.encode())
-                },
-                label = { Text(stringResource(R.string.main_room_camera_lock)) }
-            )
-            IconButton(onClick = {
-                camera = camera.reset()
-                onPageConfig(MainSettings.ROOM_CAMERA, camera.encode())
-            }) {
-                Icon(
-                    Icons.Filled.Refresh,
-                    contentDescription = stringResource(R.string.main_room_camera_reset)
-                )
-            }
-            FilterChip(
-                selected = light.lampOn,
-                onClick = {
-                    onPageConfig(
-                        MainSettings.ROOM_LAMP, if (light.lampOn) "off" else "on"
-                    )
-                },
-                label = { Text(stringResource(R.string.main_room_lamp)) }
-            )
-            if (lightRoom) {
-                Text(
-                    stringResource(R.string.main_room_light_room),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            Text(
-                stringResource(
-                    if (light.isNight) R.string.main_room_night
-                    else R.string.main_room_day
-                ),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        // Next Alarm Everywhere (G11): wall clock's next alarm,
-        // said under the room toolbar where it stays readable.
-        Row(Modifier.padding(horizontal = 16.dp)) {
-            com.blife_os.bisto.ui.clock.NextAlarmLine()
-        }
-
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            IconButton(onClick = { searchOpen = !searchOpen }) {
-                Icon(
-                    Icons.Filled.Search,
-                    contentDescription = stringResource(R.string.main_room_search)
-                )
-            }
-            if (searchOpen) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    singleLine = true,
-                    placeholder = {
-                        Text(stringResource(R.string.main_room_search_hint))
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-                if (searchMatches.isNotEmpty()) {
-                    Text(
-                        stringResource(
-                            R.string.main_room_search_found, searchMatches.size
-                        ),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-            }
-            FilterChip(
-                selected = false,
-                onClick = {
-                    // MT16 tidy, snapshot first (undo restores).
-                    val tidy = RoomArranging.tidy(layout)
-                    onLayoutPersist({ current ->
-                        current.copy(
-                            placements = current.placements.map { p ->
-                                tidy[p.id]?.let { (x, z) ->
-                                    p.copy(
-                                        config = p.config +
-                                            ("roomX" to x.toString()) +
-                                            ("roomZ" to z.toString()) +
-                                            ("roomZone" to
-                                                RoomEngine.snapZone(x, z).name)
-                                    )
-                                } ?: p
-                            }
-                        )
-                    }, "tidy")
-                },
-                label = { Text(stringResource(R.string.main_room_tidy)) }
-            )
-            FilterChip(
-                selected = focusMode,
-                onClick = {
-                    focusMode = !focusMode
-                    if (!focusMode) focusId = null
-                },
-                label = { Text(stringResource(R.string.main_room_focus)) }
-            )
-            if (editing) {
-                FilterChip(
-                    selected = false,
-                    onClick = { topDown = true },
-                    label = { Text(stringResource(R.string.main_room_topdown)) }
-                )
-            }
-        }
-        if (grouping != null && !editing) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    stringResource(
-                        R.string.main_room_grouping_hint,
-                        RoomArranging.GROUPING_LIMIT
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = {
-                    // MT29: one tap groups the suggested slots.
-                    val groupId = StableIds.newId()
-                    val groupName = "Group"
-                    onLayoutPersist({ current ->
-                        val pos = (current.placements
-                            .maxOfOrNull { it.position } ?: -1) + 1
-                        current.copy(
-                            groups = current.groups + MainGroup(
-                                id = groupId,
-                                workspaceId = current.workspace.id,
-                                name = groupName,
-                                position = current.groups.size
-                            ),
-                            placements = current.placements.map { p ->
-                                if (p.id in grouping.candidateIds) {
-                                    p.copy(groupId = groupId)
-                                } else p
-                            } + MainPlacement(
-                                id = StableIds.newId(),
-                                workspaceId = current.workspace.id,
-                                kind = SlotKind.GROUP,
-                                position = pos,
-                                config = mapOf("groupId" to groupId)
-                            )
-                        )
-                    }, "grouping")
-                }) {
-                    Text(stringResource(R.string.main_room_grouping_do))
-                }
-            }
-        }
-
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val widthDp = maxWidth.value.toDouble()
             val heightDp = maxHeight.value.toDouble()
@@ -694,6 +531,50 @@ internal fun RoomView(
                     counts = counts,
                     widthDp = widthDp, heightDp = heightDp, camera = camera
                 )
+                // Room search field: only while searching (opened
+                // from Main settings), never permanent chrome.
+                if (searchOpen) {
+                    Row(
+                        Modifier.align(Alignment.TopCenter)
+                            .fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            singleLine = true,
+                            placeholder = {
+                                Text(
+                                    stringResource(
+                                        R.string.main_room_search_hint
+                                    )
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (searchMatches.isNotEmpty()) {
+                            Text(
+                                stringResource(
+                                    R.string.main_room_search_found,
+                                    searchMatches.size
+                                ),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                        IconButton(onClick = {
+                            searchOpen = false
+                            searchQuery = ""
+                        }) {
+                            Icon(
+                                Icons.Filled.Search,
+                                contentDescription = stringResource(
+                                    R.string.nav_close
+                                )
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -706,50 +587,6 @@ internal fun RoomView(
         )
     }
 
-    if (shellPicker) {
-        AlertDialog(
-            onDismissRequest = { shellPicker = false },
-            title = { Text(stringResource(R.string.main_room_shell)) },
-            text = {
-                Column(
-                    Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    RoomShell.values().forEach { candidate ->
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .combinedClickable(onClick = {
-                                    onPageConfig(
-                                        MainSettings.ROOM_SHELL, candidate.name
-                                    )
-                                    shellPicker = false
-                                })
-                                .padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                stringResource(shellLabelRes(candidate)),
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (candidate == shell) {
-                                Icon(Icons.Filled.Star, contentDescription = null)
-                            }
-                        }
-                    }
-                    Text(
-                        stringResource(R.string.main_room_shell_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { shellPicker = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
-        )
-    }
 }
 
 internal fun Color.luminanceIsDark(): Boolean =

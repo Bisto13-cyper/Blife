@@ -165,8 +165,14 @@ class MainModelTest {
         assertTrue(layout.placements.any {
             it.kind == SlotKind.ACTION && it.config["actionId"] == "quick_actions"
         })
+        // Phone-feedback round: Classic carries the main sections
+        // so Orbit/Room never open sparse.
         assertEquals(
-            listOf("tasks", "notes", "ideas", "sheets", "works"),
+            listOf(
+                "tasks", "notes", "ideas", "sheets", "works",
+                "habits", "people", "roadmap", "memorization",
+                "important", "debts", "pomodoro"
+            ),
             layout.placements.filter { it.kind == SlotKind.SECTION }
                 .map { it.sectionId }
         )

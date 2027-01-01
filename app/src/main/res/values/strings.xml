@@ -2477,4 +2477,37 @@
         <item quantity="one">%1$d item</item>
         <item quantity="other">%1$d items</item>
     </plurals>
+
+    <!-- Main phone-feedback round: unified Main settings, shapes, shell -->
+    <string name="main_settings_title">Main settings</string>
+    <string name="main_settings_quick_pages">Pages — tap to switch</string>
+    <string name="main_settings_shape">Shape</string>
+    <string name="main_settings_shape_body">30 designs: Room, Orbit and Dashboard, 10 each. Same slots, new organization.</string>
+    <string name="main_settings_work_customize">Work &amp; Customize</string>
+    <string name="main_settings_work_customize_body">Edit slots, add sections, list view, refresh</string>
+    <string name="main_settings_display">Display &amp; badges</string>
+    <string name="main_settings_display_body">Labels, badges and clock at every level</string>
+    <string name="main_settings_orbit">Orbit</string>
+    <string name="main_settings_orbit_body">Zoom, centre, motion and moons</string>
+    <string name="main_settings_room">Room</string>
+    <string name="main_settings_room_body">Shell, camera, light, search and tidy</string>
+    <string name="main_settings_data">Layout data</string>
+    <string name="main_settings_data_body">Undo, history, export and import</string>
+    <string name="main_settings_page_body">Name, time rule, duplicate or delete this page</string>
+    <string name="main_settings_add_all_sections">Add all sections</string>
+    <string name="main_settings_add_all_body">Fill this page with every section not placed yet</string>
+    <string name="main_settings_reset_positions">Reset room positions</string>
+    <string name="main_settings_reset_positions_body">Dragged furniture returns to the shape arrangement</string>
+    <string name="main_settings_scope_page">Scope: this page</string>
+    <string name="main_settings_scope_type">Scope: this type, all its pages</string>
+    <string name="main_settings_scope_app">Scope: all of Main</string>
+    <string name="main_settings_zoom">Zoom</string>
+    <string name="main_settings_current">Current</string>
+    <string name="main_settings_builder_invite">Build your Main page</string>
+    <string name="main_settings_builder_invite_body">Pick a shape and what goes where — in Main settings.</string>
+    <string name="main_settings_filter_all">All categories</string>
+    <string name="main_settings_no_results">Nothing matches. Clear search or filter.</string>
+    <string name="main_settings_room_grouping">Group crowded slots</string>
+    <string name="nav_search_open">Search</string>
+    <string name="nav_main_settings">Main settings</string>
 </resources>

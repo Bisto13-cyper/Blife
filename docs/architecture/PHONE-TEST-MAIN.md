@@ -138,3 +138,70 @@ static shortcuts cannot be removed at runtime; lock glance shows
 alarm time only by design; error-with-recovery covers backup
 paths, not every error in the app; RTL canvas scenes need the
 Arabic device pass.
+
+## Phone-feedback round (0.70.0/vc87)
+
+Backup first as usual; schema unchanged (40), shape selection
+lives in the page config inside the existing backup.
+
+### Shell: one top bar only
+- [ ] Every shell page shows exactly one top bar: avatar + name,
+      small round search button, gear, sidebar (hamburger).
+      No permanent search bar, no chips/toolbars/hints under it;
+      the rest of the screen is content, Main included.
+- [ ] Search: tap the round button → field expands in the top
+      bar; type + search key → global search opens with the
+      query; ✕ collapses it back.
+- [ ] Sidebar: opens smoothly from the right (old design),
+      scrim fades, title + rounded rows, nothing under the
+      status bar; tap outside / Back closes it with animation.
+- [ ] Main tab: small house, fully visible above the bar (not
+      half-hidden); selecting it raises then settles down
+      slightly; unselected it sits lower.
+- [ ] Tasks and Works inside the shell show no second title bar.
+
+### Main settings (gear on Main)
+- [ ] Gear on Main opens Main settings in the app Settings
+      design (Overview → Category → Cards → Rows, search +
+      filter distinct, scope labels). Gear elsewhere opens app
+      settings.
+- [ ] First thing in Main settings is the quick page list:
+      tap a page → switches and closes. New page row works.
+- [ ] Work & Customize is inside settings: turn Customize on →
+      settings stay usable, Done/Cancel/Add appear in the top
+      bar; Done saves, Cancel discards; long-press slot tools
+      still work while editing.
+- [ ] List twin, refresh, builder, Add all sections rows work.
+
+### The 30 shapes (Main settings → Shape)
+Same slots in every shape; switching never loses a placement.
+Try each group on the same page:
+- [ ] Room ×10: Studio Corner, L-Shape Room, Loft Two-Level,
+      Library Walls, Office Desk-Centric, Garden Room,
+      Night Cabin, Gallery Minimal, Workshop Benches,
+      Courtyard Ring — each rearranges the furniture and shell;
+      dragged furniture keeps its spot until "Reset room
+      positions" (Room category).
+- [ ] Orbit ×10: Solar System, Priority Rings, Constellation,
+      Atom, Clock Orbit, Spiral Galaxy, Clusters, Carousel
+      Orbit, Gravity Wells, Timeline Orbit — each opens as that
+      orbit (never dashboard, never a sparse list); moons still
+      orbit groups; drag rotates; double-tap cycles zoom.
+- [ ] Dashboard ×10: Bento Grid, Today Focus, Life Areas
+      Columns, Minimal List, Masonry Cards, Command Center,
+      Weekly Planner, Calm Single Column, Split Duo, Timeline
+      Feed — each scrolls with its own organization.
+- [ ] Apply a shape to a fresh/empty page: it fills with all
+      sections and opens populated. Apply to a curated page:
+      exactly its slots, unchanged.
+- [ ] Kill and reopen the app: page + shape are remembered.
+      Export layout → import: shape survives. Backup → restore:
+      shape survives.
+
+### Controls that moved
+- [ ] Orbit zoom/centre/timeline/auto-rotate/moons/calm and
+      Room shell/camera/lamp/scale/search/tidy/focus/2D editor/
+      grouping all work from Main settings; room search field
+      appears only while searching.
+- [ ] Arabic UI: top bar, sidebar (still from the right),
+      house centred, settings rows mirror, shape names Arabic.

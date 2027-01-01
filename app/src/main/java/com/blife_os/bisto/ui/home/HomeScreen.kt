@@ -18,6 +18,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,7 +36,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -76,7 +90,9 @@ import com.blife_os.bisto.ui.shell.sectionIcon
 import com.blife_os.bisto.ui.shell.sectionLabelRes
 import com.blife_os.bisto.ui.today.TodayScreen
 import com.blife_os.bisto.ui.main.MainCallbacks
+import com.blife_os.bisto.ui.main.MainEditActions
 import com.blife_os.bisto.ui.main.MainScreen
+import com.blife_os.bisto.ui.side.SideBar
 
 /** Sections whose content lives inside the shell; others open by route. */
 private val inPlaceSections = setOf(
@@ -112,6 +128,7 @@ fun HomeScreen(
     onOpenRoadmap: () -> Unit,
     onOpenConnect: () -> Unit,
     onOpenSection: (String) -> Unit = {},
+    onOpenSearchWithQuery: (String) -> Unit = { onOpenSearch() },
     onOpenNavSettings: () -> Unit = onOpenSettings,
     onOpenRelated: ((com.blife_os.bisto.core.EntityRef) -> Unit)? = null
 ) {
@@ -131,6 +148,8 @@ fun HomeScreen(
         )
     }
     var sideOpen by rememberSaveable { mutableStateOf(false) }
+    var mainSettingsOpen by rememberSaveable { mutableStateOf(false) }
+    var mainEditActions by remember { mutableStateOf<MainEditActions?>(null) }
     var moreOpen by rememberSaveable { mutableStateOf(false) }
     var confirmingExit by rememberSaveable { mutableStateOf(false) }
     val activity = context.findActivity()
@@ -243,12 +262,28 @@ fun HomeScreen(
                     }
                 }
                 Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    ProfileStrip(
+                    // The ONE top bar (item 8): avatar/profile,
+                    // round search button, gear, sidebar button.
+                    // Nothing else crowds the screen in any page.
+                    ShellTopBar(
                         showMenu = config.sideEnabled && !wide,
+                        isMain = selected == SectionIds.MAIN,
+                        editActions = if (selected == SectionIds.MAIN) {
+                            mainEditActions
+                        } else {
+                            null
+                        },
                         onMenu = { sideOpen = true },
-                        onProfile = onOpenProfile
+                        onProfile = onOpenProfile,
+                        onSearch = onOpenSearchWithQuery,
+                        onGear = {
+                            if (selected == SectionIds.MAIN) {
+                                mainSettingsOpen = true
+                            } else {
+                                onOpenSettings()
+                            }
+                        }
                     )
-                    SearchEntry(onClick = onOpenSearch)
                     Box(modifier = Modifier.weight(1f)) {
                         when (selected) {
                             SectionIds.IDEAS -> IdeasTabScreen(
@@ -259,7 +294,8 @@ fun HomeScreen(
                             SectionIds.WORKS -> ProjectsScreen(
                                 onBack = null,
                                 onOpenProject = onOpenProject,
-                                onOpenPeople = onOpenPeople
+                                onOpenPeople = onOpenPeople,
+                                embedded = true
                             )
                             SectionIds.TASKS -> TodayScreen(
                                 onAddTask = onAddTask,
@@ -267,12 +303,18 @@ fun HomeScreen(
                                 onOpenSearch = onOpenSearch,
                                 onOpenBlocks = onOpenMore,
                                 onOpenReview = onOpenReview,
-                                onOpenSettings = onOpenSettings
+                                onOpenSettings = onOpenSettings,
+                                embedded = true
                             )
                             // Main (G6): the workspace pages replace the
                             // old Today fallback; Today stays reachable
                             // as the Tasks section and its own route.
                             else -> MainScreen(
+                                settingsOpen = mainSettingsOpen,
+                                onSettingsOpenChange = {
+                                    mainSettingsOpen = it
+                                },
+                                onEditingActions = { mainEditActions = it },
                                 callbacks = MainCallbacks(
                                     onOpenSectionRoute = { route ->
                                         val def = BlifeSectionRegistry.byRoute(route)
@@ -307,44 +349,18 @@ fun HomeScreen(
                 }
             }
         }
-        if (sideOpen && config.sideEnabled && !wide) {
-            SideDrawer(
-                entryIds = config.sideEntries,
+        if (config.sideEnabled && !wide) {
+            // Restored pre-G2 sidebar: smooth slide from the
+            // right over a fading scrim (item 1). Always composed
+            // so the exit animation can play.
+            SideBar(
+                open = sideOpen,
+                entries = config.sideEntries
+                    .mapNotNull { BlifeSectionRegistry.byId(it) },
                 selected = selected,
                 labelFor = { id, fallback -> config.labelFor(id, fallback) },
                 onClose = { sideOpen = false },
                 onOpen = { openSection(it) }
-            )
-        }
-    }
-}
-
-@Composable
-private fun SearchEntry(onClick: () -> Unit) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                Icons.Filled.Search,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.size(10.dp))
-            Text(
-                text = stringResource(R.string.nav_search_entry),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -365,8 +381,11 @@ private fun ShellBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .height(72.dp)
-                .padding(horizontal = 4.dp),
+                // Headroom is part of the bar: the raised house
+                // (item 2) is fully inside the layout, never
+                // half-hidden under the bar or clipped by it.
+                .padding(top = 20.dp, start = 4.dp, end = 4.dp, bottom = 4.dp)
+                .height(64.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Slot, slot, MAIN (center, larger, raised), slot, slot/More.
@@ -457,29 +476,84 @@ private fun SlotItem(
     }
 }
 
+/** Small house silhouette for the Main tab (item 2). */
+private val HouseShape = GenericShape { size, _ ->
+    val w = size.width
+    val h = size.height
+    moveTo(w * 0.5f, 0f)
+    lineTo(w, h * 0.42f)
+    lineTo(w, h)
+    lineTo(0f, h)
+    lineTo(0f, h * 0.42f)
+    close()
+}
+
+/**
+ * Main tab (item 2): a small house, raised above the bar with
+ * room reserved for it in the bar's own height so it is never
+ * half-hidden, and a raise-then-settle animation on select —
+ * it lifts past its resting height and settles down slightly,
+ * precisely, instead of jumping.
+ */
 @Composable
 private fun MainItem(selected: Boolean, onMain: () -> Unit, modifier: Modifier = Modifier) {
-    val def = BlifeSectionRegistry.main()
+    // Resting raise; selection animates up then settles back.
+    val raise = remember { Animatable(if (selected) -16f else -8f) }
+    LaunchedEffect(selected) {
+        if (selected) {
+            raise.animateTo(
+                -30f,
+                spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            )
+            raise.animateTo(
+                -16f,
+                spring(
+                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    stiffness = Spring.StiffnessLow
+                )
+            )
+        } else {
+            raise.animateTo(
+                -8f,
+                spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            )
+        }
+    }
     Column(
         modifier = modifier.clickable(onClick = onMain),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             modifier = Modifier
-                .offset(y = (-10).dp)
-                .size(56.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary),
+                .graphicsLayer { translationY = raise.value }
+                .size(width = 52.dp, height = 48.dp)
+                .clip(HouseShape)
+                .background(
+                    if (selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    }
+                ),
             contentAlignment = Alignment.Center
         ) {
-            if (def != null) {
-                Icon(
-                    sectionIcon(def),
-                    contentDescription = stringResource(R.string.nav_main),
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
+            Icon(
+                Icons.Filled.Home,
+                contentDescription = stringResource(R.string.nav_main),
+                tint = if (selected) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(26.dp)
+                    .offset(y = 5.dp)
+            )
         }
         Text(
             stringResource(R.string.nav_main),
@@ -487,7 +561,7 @@ private fun MainItem(selected: Boolean, onMain: () -> Unit, modifier: Modifier =
             color = if (selected) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
-            modifier = Modifier.offset(y = (-8).dp)
+            modifier = Modifier.offset(y = (-4).dp)
         )
     }
 }
@@ -536,37 +610,6 @@ private fun MoreActionsDialog(
 }
 
 @Composable
-private fun SideDrawer(
-    entryIds: List<String>,
-    selected: String,
-    labelFor: (String, String) -> String,
-    onClose: () -> Unit,
-    onOpen: (String) -> Unit
-) {
-    Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier.fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.35f))
-                .clickable(onClick = onClose)
-        )
-        Surface(
-            modifier = Modifier.fillMaxHeight().fillMaxWidth(0.78f),
-            color = MaterialTheme.colorScheme.surface
-        ) {
-            LazyColumn(modifier = Modifier.padding(16.dp)) {
-                items(entryIds.mapNotNull { BlifeSectionRegistry.byId(it) }, key = { it.id }) { def ->
-                    SectionRow(
-                        def = def,
-                        label = labelFor(def.id, stringResource(sectionLabelRes(def))),
-                        selected = selected == def.id
-                    ) { onOpen(def.id) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun SectionRow(
     def: SectionDef,
     label: String = "",
@@ -599,59 +642,178 @@ private fun SectionRow(
     }
 }
 
+/**
+ * The one top bar for the whole shell (phone-feedback items 4
+ * and 8, the red strip in the screenshot): avatar + name, a
+ * small round search button that expands into a search field
+ * in place (never a permanent search bar), a gear (Main
+ * settings on Main, app settings elsewhere) and the sidebar
+ * button. While Main Customize is active, Done/Cancel/Add take
+ * the search/gear spots — still one bar, nothing over content.
+ */
 @Composable
-private fun ProfileStrip(
+private fun ShellTopBar(
     showMenu: Boolean,
+    isMain: Boolean,
+    editActions: MainEditActions?,
     onMenu: () -> Unit,
-    onProfile: () -> Unit
+    onProfile: () -> Unit,
+    onSearch: (String) -> Unit,
+    onGear: () -> Unit
 ) {
     val context = LocalContext.current
     val preferences = (context.applicationContext as BlifeApplication).preferences
     val profile by preferences.profile.collectAsStateWithLifecycle()
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .statusBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(46.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer)
-                .clickable(onClick = onProfile),
-            contentAlignment = Alignment.Center
-        ) {
-            if (profile.avatarUri != null) {
-                UriImage(
-                    uri = profile.avatarUri,
-                    contentDescription = stringResource(R.string.profile_photo),
-                    modifier = Modifier.size(46.dp).clip(CircleShape)
+        if (searchOpen) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.weight(1f),
+                placeholder = {
+                    Text(stringResource(R.string.nav_search_entry))
+                },
+                leadingIcon = {
+                    Icon(Icons.Filled.Search, contentDescription = null)
+                },
+                trailingIcon = {
+                    IconButton(onClick = {
+                        searchOpen = false
+                        query = ""
+                    }) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = stringResource(
+                                R.string.nav_close
+                            )
+                        )
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(24.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(
+                    onSearch = {
+                        searchOpen = false
+                        onSearch(query)
+                        query = ""
+                    }
                 )
-            } else {
-                Text(text = profile.emoji, style = MaterialTheme.typography.titleMedium)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .clickable(onClick = onProfile),
+                contentAlignment = Alignment.Center
+            ) {
+                if (profile.avatarUri != null) {
+                    UriImage(
+                        uri = profile.avatarUri,
+                        contentDescription = stringResource(
+                            R.string.profile_photo
+                        ),
+                        modifier = Modifier.size(42.dp).clip(CircleShape)
+                    )
+                } else {
+                    Text(
+                        text = profile.emoji,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
             }
-        }
-        Spacer(Modifier.size(10.dp))
-        Column(modifier = Modifier.weight(1f).clickable(onClick = onProfile)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(text = profile.emoji, style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.size(6.dp))
+            Spacer(Modifier.size(10.dp))
+            Column(
+                modifier = Modifier.weight(1f).clickable(onClick = onProfile)
+            ) {
                 Text(
-                    text = profile.name.ifBlank { stringResource(R.string.profile_default_name) },
+                    text = profile.name.ifBlank {
+                        stringResource(R.string.profile_default_name)
+                    },
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (profile.tagline.isNotBlank()) {
+                    Text(
+                        text = profile.tagline,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-            if (profile.tagline.isNotBlank()) {
-                Text(
-                    text = profile.tagline,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            if (editActions != null) {
+                IconButton(onClick = editActions.onAddSlot) {
+                    Icon(
+                        Icons.Filled.Add,
+                        contentDescription = stringResource(
+                            R.string.main_add_slot
+                        ),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = editActions.onCancel) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.cancel),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = editActions.onDone) {
+                    Icon(
+                        Icons.Filled.Check,
+                        contentDescription = stringResource(R.string.main_done),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            } else {
+                // Small round search button beside the sidebar
+                // button; expands into the field above.
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            MaterialTheme.colorScheme.surfaceVariant
+                        )
+                        .clickable { searchOpen = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.Search,
+                        contentDescription = stringResource(
+                            R.string.nav_search_open
+                        ),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(onClick = onGear) {
+                    Icon(
+                        Icons.Filled.Settings,
+                        contentDescription = stringResource(
+                            if (isMain) {
+                                R.string.nav_main_settings
+                            } else {
+                                R.string.settings_action
+                            }
+                        ),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
         if (showMenu) {

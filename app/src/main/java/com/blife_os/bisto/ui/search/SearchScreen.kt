@@ -62,8 +62,15 @@ fun SearchScreen(
     },
     onRunCommand: (CommandDef, String) -> Unit = { _, _ -> },
     onOpenSection: (String) -> Unit = {},
+    initialQuery: String = "",
     viewModel: SearchViewModel = viewModel()
 ) {
+    // Query typed in the shell top bar's expanding search field.
+    androidx.compose.runtime.LaunchedEffect(initialQuery) {
+        if (initialQuery.isNotBlank()) {
+            viewModel.onQueryChange(initialQuery)
+        }
+    }
     val query by viewModel.query.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()
     var selectedKinds by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }

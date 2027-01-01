@@ -312,6 +312,8 @@ data class BadgeRule(
  * level falls back to the level above (reset to inherited).
  */
 object MainSettings {
+    /** Chosen Main shape id (MainShapes), page level; mode follows it. */
+    const val SHAPE = "shapeId"
     const val SHOW_LABELS = "showLabels"
     const val SHOW_BADGES = "showBadges"
     const val BADGE_DOT = "badgeDot"
@@ -355,6 +357,7 @@ object MainSettings {
     const val ROOM_PET_FREE = "roomPetFree"
 
     val DEFAULTS: Map<String, String> = mapOf(
+        SHAPE to "",
         SHOW_LABELS to "1",
         SHOW_BADGES to "1",
         BADGE_DOT to "0",
@@ -445,8 +448,15 @@ object MainPresets {
 
     val ALL: List<Preset> = listOf(
         Preset(
+            // Phone-feedback round: the seeded page carries the
+            // main sections, not five — Orbit/Room opened sparse
+            // because the page itself was sparse.
             "classic", "Classic", "الكلاسيكي", MainLayoutMode.DASHBOARD,
-            listOf("tasks", "notes", "ideas", "sheets", "works")
+            listOf(
+                "tasks", "notes", "ideas", "sheets", "works",
+                "habits", "people", "roadmap", "memorization",
+                "important", "debts", "pomodoro"
+            )
         ),
         Preset(
             "focus", "Focus", "التركيز", MainLayoutMode.DASHBOARD,

@@ -1,6 +1,8 @@
 package com.blife_os.bisto.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -111,6 +113,10 @@ fun BlifeApp(
     onRouteConsumed: () -> Unit = {}
 ) {
     val navController = rememberNavController()
+    // Query from the shell top bar's expanding search field.
+    var pendingSearchQuery by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf("")
+    }
     // Alarm dismiss / notification deep links (G11): MainActivity
     // hands the requested route here; navigate once, then consume.
     val requestedRoute = routeRequest?.value
@@ -161,6 +167,10 @@ fun BlifeApp(
                 onAddTask = { navController.navigate(Routes.taskEditor(0L)) },
                 onOpenTask = { id -> navController.navigate(Routes.taskEditor(id)) },
                 onOpenSearch = { navController.navigate(Routes.SEARCH) },
+                onOpenSearchWithQuery = { query ->
+                    pendingSearchQuery = query
+                    navController.navigate(Routes.SEARCH)
+                },
                 onOpenMore = { navController.navigate(Routes.BLOCKS) },
                 onOpenReview = { navController.navigate(Routes.REVIEW) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
@@ -460,6 +470,7 @@ fun BlifeApp(
         }
         composable(Routes.SEARCH) {
             SearchScreen(
+                initialQuery = pendingSearchQuery,
                 onBack = { navController.popBackStack() },
                 onOpenTask = { id -> navController.navigate(Routes.taskEditor(id)) },
                 onOpenHit = { hit ->

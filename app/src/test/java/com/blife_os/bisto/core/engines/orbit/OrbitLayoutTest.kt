@@ -59,7 +59,10 @@ class OrbitLayoutTest {
         assertEquals(60, nodes.size)
         assertTrue(nodes.any { it.overflow })
         assertTrue(OrbitEngine.fallbackNeeded(items(60), 360.0, 520.0))
-        assertTrue(OrbitEngine.fallbackNeeded(items(3), 300.0, 520.0))
+        // Phone-feedback round: threshold lowered (chrome no longer
+        // starves the orbit box), so 300dp wide no longer falls back.
+        assertFalse(OrbitEngine.fallbackNeeded(items(3), 300.0, 520.0))
+        assertTrue(OrbitEngine.fallbackNeeded(items(3), 240.0, 200.0))
         assertFalse(OrbitEngine.fallbackNeeded(items(6), 420.0, 640.0))
     }
 
@@ -152,5 +155,112 @@ class OrbitLayoutTest {
         )
         assertEquals(plain.map { it.id }, rotated.map { it.id })
         assertEquals(plain.map { it.ring }, rotated.map { it.ring })
+    }
+}
+
+/** Phone-feedback round: every orbit shape populates the same items. */
+class OrbitShapeLayoutTest {
+
+    private val shapeIds = listOf(
+        "orbit-solar", "orbit-priority", "orbit-constellation",
+        "orbit-atom", "orbit-clock", "orbit-spiral", "orbit-clusters",
+        "orbit-carousel", "orbit-gravity", "orbit-timeline"
+    )
+
+    @Test
+    fun `every shape places every item inside the box`() {
+        shapeIds.forEach { shape ->
+            listOf(1, 5, 9, 14, 20).forEach { n ->
+                val items = (1..n).map {
+                    OrbitItem("i$it", weight = (it % 5).toDouble())
+                }
+                val nodes = OrbitEngine.layout(
+                    items, 380.0, 640.0,
+                    OrbitConfig(shapeId = shape, centerId = "i1")
+                )
+                assertEquals("$shape n=$n", n, nodes.size)
+                assertEquals(
+                    "$shape n=$n ids", items.map { it.id }.toSet(),
+                    nodes.map { it.id }.toSet()
+                )
+                nodes.filter { !it.overflow }.forEach { node ->
+                    assertTrue("$shape $node left", node.x - node.radius >= 0)
+                    assertTrue("$shape $node right", node.x + node.radius <= 380)
+                    assertTrue("$shape $node top", node.y - node.radius >= 0)
+                    assertTrue("$shape $node bottom", node.y + node.radius <= 640)
+                }
+                // A phone page of sections must not overflow away.
+                if (n <= 14) {
+                    assertTrue(
+                        "$shape n=$n overflow",
+                        nodes.none { it.overflow }
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `shapes organize differently from solar rings`() {
+        val items = (1..9).map { OrbitItem("i$it", weight = it.toDouble()) }
+        fun spots(shape: String) = OrbitEngine.layout(
+            items, 380.0, 640.0, OrbitConfig(shapeId = shape)
+        ).associate { it.id to (it.x to it.y) }
+        val solar = spots("orbit-solar")
+        shapeIds.filter { it != "orbit-solar" }.forEach { shape ->
+            assertTrue(shape, spots(shape) != solar)
+        }
+    }
+
+    @Test
+    fun `clusters has three centres, carousel one front planet`() {
+        val items = (1..9).map { OrbitItem("i$it") }
+        val clusters = OrbitEngine.layout(
+            items, 380.0, 640.0, OrbitConfig(shapeId = "orbit-clusters")
+        )
+        assertEquals(3, clusters.count { it.isCenter })
+        val carousel = OrbitEngine.layout(
+            items, 380.0, 640.0, OrbitConfig(shapeId = "orbit-carousel")
+        )
+        val front = carousel.first { it.isCenter }
+        assertTrue(carousel.all { it.radius <= front.radius })
+    }
+
+    @Test
+    fun `gravity pulls heavier items bigger and closer`() {
+        val items = listOf(
+            OrbitItem("center"),
+            OrbitItem("heavy", weight = 50.0),
+            OrbitItem("light", weight = 0.0)
+        )
+        val nodes = OrbitEngine.layout(
+            items, 400.0, 640.0,
+            OrbitConfig(shapeId = "orbit-gravity", centerId = "center")
+        ).associateBy { it.id }
+        assertTrue(nodes.getValue("heavy").radius > nodes.getValue("light").radius)
+    }
+
+    @Test
+    fun `moons survive in shape layouts`() {
+        val items = listOf(
+            OrbitItem("g1"), OrbitItem("a"),
+            OrbitItem("m1", moonOf = "g1"), OrbitItem("m2", moonOf = "g1")
+        )
+        shapeIds.forEach { shape ->
+            val nodes = OrbitEngine.layout(
+                items, 380.0, 640.0, OrbitConfig(shapeId = shape)
+            )
+            assertEquals(shape, 4, nodes.size)
+            assertEquals(shape, 2, nodes.count { it.isMoon })
+        }
+    }
+
+    @Test
+    fun `fallback only for genuinely tiny boxes now`() {
+        val items = (1..9).map { OrbitItem("i$it") }
+        // The screenshot box (chrome-starved) no longer falls back
+        // once the full height is available.
+        assertFalse(OrbitEngine.fallbackNeeded(items, 380.0, 520.0))
+        assertTrue(OrbitEngine.fallbackNeeded(items, 240.0, 200.0))
     }
 }

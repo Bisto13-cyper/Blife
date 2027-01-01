@@ -80,6 +80,8 @@ fun TodayScreen(
     onOpenBlocks: () -> Unit,
     onOpenReview: () -> Unit,
     onOpenSettings: () -> Unit,
+    /** In the shell the one top bar is the shell's (item 8). */
+    embedded: Boolean = false,
     viewModel: TodayViewModel = viewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -114,7 +116,7 @@ fun TodayScreen(
 
     Scaffold(
         topBar = {
-            BlifeTopBar(
+            if (!embedded) BlifeTopBar(
                 title = stringResource(R.string.today_title),
                 subtitle = dateLabel,
                 onSearch = onOpenSearch,

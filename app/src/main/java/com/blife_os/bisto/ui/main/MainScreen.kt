@@ -81,6 +81,8 @@ import com.blife_os.bisto.core.engines.main.MainPlacement
 import com.blife_os.bisto.core.engines.main.MainPresets
 import com.blife_os.bisto.core.engines.main.MainRules
 import com.blife_os.bisto.core.engines.main.MainSettings
+import com.blife_os.bisto.core.engines.main.MainShape
+import com.blife_os.bisto.core.engines.main.MainShapes
 import com.blife_os.bisto.core.engines.main.SlotKind
 import com.blife_os.bisto.core.engines.main.SlotSize
 import com.blife_os.bisto.core.engines.room.FurnitureCatalog
@@ -104,15 +106,36 @@ data class MainCallbacks(
 )
 
 /**
- * Main, shared layer (G6): named pages, Work/Customize with a
- * Done/Cancel edit session, long-press slot tools, live badges,
- * per-type/page/slot settings, first-run builder, open-in-place
- * preview, accessibility list twin and return state. Dashboard
- * rendering is G7; Orbit/Room pages show the dashboard until their
- * groups land, and say so. Vault content never appears here.
+ * Edit-session actions the shell's one top bar shows while
+ * Customize is active (Done/Cancel/Add live in the top bar, not
+ * in a second bar over the content — phone-feedback item 8).
+ */
+data class MainEditActions(
+    val onDone: () -> Unit,
+    val onCancel: () -> Unit,
+    val onAddSlot: () -> Unit
+)
+
+/**
+ * Main, shared layer (G6 + phone-feedback round): named pages in
+ * 30 shapes (Room/Orbit/Dashboard ×10, same placements in every
+ * shape), Work/Customize with a Done/Cancel edit session,
+ * long-press slot tools, live badges, per-type/page/slot
+ * settings, first-run builder, open-in-place preview,
+ * accessibility list twin and return state.
+ *
+ * The screen itself is full content: page chips, Work/Customize
+ * bar, hints and toolbars are gone. Everything they held lives
+ * in Main settings (gear in the shell top bar) or, while
+ * editing, in that same top bar. Vault content never appears.
  */
 @Composable
-fun MainScreen(callbacks: MainCallbacks) {
+fun MainScreen(
+    callbacks: MainCallbacks,
+    settingsOpen: Boolean = false,
+    onSettingsOpenChange: (Boolean) -> Unit = {},
+    onEditingActions: (MainEditActions?) -> Unit = {}
+) {
     val context = LocalContext.current
     val app = context.applicationContext as BlifeApplication
     val repo = app.mainRepository
@@ -161,8 +184,9 @@ fun MainScreen(callbacks: MainCallbacks) {
     var toolsFor by remember { mutableStateOf<String?>(null) }
     var previewFor by remember { mutableStateOf<String?>(null) }
     var showPageSettings by remember { mutableStateOf(false) }
-    var showAppSettings by remember { mutableStateOf(false) }
-    var showTypeSettings by remember { mutableStateOf(false) }
+    var roomSearchRequest by remember { mutableStateOf(0) }
+    var roomFocusRequest by remember { mutableStateOf(0) }
+    var roomTopDownRequest by remember { mutableStateOf(0) }
     var showHistory by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
     var showImport by remember { mutableStateOf(false) }
@@ -196,6 +220,75 @@ fun MainScreen(callbacks: MainCallbacks) {
         val base = draft ?: MainLayout(selected, groups, placements)
         draft = transform(base)
         editing = true
+    }
+
+    val shape = MainShapes.resolve(selected)
+
+    // While Customize is active the shell top bar carries
+    // Done/Cancel/Add; otherwise it carries search/gear/menu.
+    LaunchedEffect(editing) {
+        onEditingActions(
+            if (editing) {
+                MainEditActions(
+                    onDone = { finishEditing(save = true) },
+                    onCancel = { finishEditing(save = false) },
+                    onAddSlot = { pickerFor = "new" }
+                )
+            } else {
+                null
+            }
+        )
+    }
+
+    /** Sections eligible for Main slots, in registry order. */
+    fun eligibleSectionIds(): List<String> = BlifeSectionRegistry
+        .withCapability(SectionCapability.MAIN_PLACEMENT)
+        .filter { !it.isMain && it.id != "vault" }
+        .map { it.id }
+
+    /**
+     * Fill [base] with every eligible section not placed yet.
+     * Snapshot-first via saveLayout, so Undo takes it back.
+     */
+    fun addMissingSections(base: MainLayout, label: String) {
+        val missing = MainShapes.missingSections(base, eligibleSectionIds())
+        if (missing.isEmpty()) return
+        var pos = (base.placements.maxOfOrNull { it.position } ?: -1) + 1
+        val added = missing.map { sectionId ->
+            MainPlacement(
+                id = StableIds.newId(),
+                workspaceId = base.workspace.id,
+                kind = SlotKind.SECTION,
+                sectionId = sectionId,
+                position = pos++,
+                size = SlotSize.M
+            )
+        }
+        scope.launch {
+            repo.saveLayout(
+                base.copy(placements = base.placements + added), label
+            )
+        }
+    }
+
+    /**
+     * Apply a shape to this page (item 5): mode follows the shape
+     * and the shape id persists in page config. A sparse page
+     * (clock/quick/empty only — the screenshot Orbit) is filled
+     * with all sections so the new renderer opens populated; a
+     * page that already holds sections keeps exactly its slots.
+     * The list twin steps aside so the shape actually shows.
+     */
+    fun applyShape(newShape: MainShape) {
+        if (mainState.listTwin) {
+            preferences.setMainState(mainState.copy(listTwin = false))
+        }
+        val applied = MainShapes.applyTo(selected, newShape)
+        scope.launch { repo.updateWorkspace(applied) }
+        val current = MainLayout(applied, groups, placements)
+        if (MainShapes.needsPopulating(current)) {
+            addMissingSections(current, "shape-populate")
+        }
     }
 
     fun openPlacement(p: MainPlacement) {
@@ -242,142 +335,10 @@ fun MainScreen(callbacks: MainCallbacks) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        // Page switcher: unlimited named pages, quick switch (YOUR-1).
-        LazyRow(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            items(workspaces, key = { it.id }) { page ->
-                FilterChip(
-                    selected = page.id == selected.id,
-                    onClick = { if (!editing) selectPage(page.id) },
-                    label = { Text(page.name, maxLines = 1) }
-                )
-            }
-            item {
-                IconButton(onClick = { showBuilder = true }) {
-                    Icon(
-                        Icons.Filled.Add,
-                        contentDescription = stringResource(R.string.main_new_page)
-                    )
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterChip(
-                selected = !editing,
-                onClick = { if (editing) finishEditing(save = false) },
-                label = { Text(stringResource(R.string.main_work)) }
-            )
-            FilterChip(
-                selected = editing,
-                onClick = { if (!editing) startEditing() },
-                label = { Text(stringResource(R.string.main_customize)) }
-            )
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = {
-                scope.launch { refreshedCounts = repo.sectionCountsOnce() }
-            }) {
-                Icon(
-                    Icons.Filled.Refresh,
-                    contentDescription = stringResource(R.string.main_refresh)
-                )
-            }
-            IconButton(onClick = {
-                preferences.setMainState(mainState.copy(listTwin = !mainState.listTwin))
-            }) {
-                Icon(
-                    if (mainState.listTwin) Icons.Filled.Star else Icons.Filled.List,
-                    contentDescription = stringResource(
-                        if (mainState.listTwin) R.string.main_mode_dashboard
-                        else R.string.main_list_twin
-                    )
-                )
-            }
-            MainOverflowMenu(
-                onPageSettings = { showPageSettings = true },
-                onAppSettings = { showAppSettings = true },
-                onTypeSettings = { showTypeSettings = true },
-                onBuilder = { showBuilder = true },
-                onUndo = { scope.launch { repo.undo(selected.id) } },
-                onHistory = { showHistory = true },
-                onExport = { showExport = true },
-                onImport = { showImport = true },
-                onDuplicate = {
-                    scope.launch {
-                        repo.duplicatePage(selected.id, " copy")?.let { selectPage(it.id) }
-                    }
-                },
-                onDelete = { confirmDeletePage = true }
-            )
-        }
-
-        if (editing) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(onClick = { finishEditing(save = true) }) {
-                    Icon(Icons.Filled.Check, contentDescription = null)
-                    Spacer(Modifier.size(6.dp))
-                    Text(stringResource(R.string.main_done))
-                }
-                OutlinedButton(onClick = { finishEditing(save = false) }) {
-                    Icon(Icons.Filled.Close, contentDescription = null)
-                    Spacer(Modifier.size(6.dp))
-                    Text(stringResource(R.string.cancel))
-                }
-                OutlinedButton(onClick = { pickerFor = "new" }) {
-                    Icon(Icons.Filled.Add, contentDescription = null)
-                    Spacer(Modifier.size(6.dp))
-                    Text(stringResource(R.string.main_add_slot))
-                }
-            }
-            Text(
-                stringResource(R.string.main_edit_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
-            )
-        } else {
-            Text(
-                stringResource(R.string.main_work_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
-            )
-        }
-
-        if (!mainState.builderDone || showBuilder) {
-            BuilderCard(
-                onCreate = { presetId, name ->
-                    scope.launch {
-                        val page = repo.createPage(
-                            name.ifBlank { defaultName },
-                            MainLayoutMode.DASHBOARD, presetId
-                        )
-                        preferences.setMainState(
-                            mainState.copy(workspaceId = page.id, builderDone = true)
-                        )
-                        showBuilder = false
-                    }
-                },
-                onSkip = {
-                    preferences.setMainState(mainState.copy(builderDone = true))
-                    showBuilder = false
-                }
-            )
-        }
-
-        Box(Modifier.weight(1f)) {
+    // Full content, no chrome: the shell top bar above is the
+    // only bar. First run shows one invitation card (content,
+    // not a toolbar) into Main settings where the builder lives.
+    Box(Modifier.fillMaxSize()) {
             if (mainState.listTwin) {
                 MainListTwin(
                     layout = layout, counts = liveCounts, mainState = mainState,
@@ -393,7 +354,7 @@ fun MainScreen(callbacks: MainCallbacks) {
             } else if (selected.mode == MainLayoutMode.ORBIT) {
                 OrbitView(
                     layout = layout, counts = liveCounts, mainState = mainState,
-                    editing = editing,
+                    editing = editing, shape = shape,
                     onTap = { onSlotTap(it) },
                     onLongPress = { toolsFor = it.id },
                     onToggleGroup = { group ->
@@ -414,7 +375,10 @@ fun MainScreen(callbacks: MainCallbacks) {
             } else if (selected.mode == MainLayoutMode.ROOM) {
                 RoomView(
                     layout = layout, counts = liveCounts, mainState = mainState,
-                    editing = editing,
+                    editing = editing, shape = shape,
+                    searchRequest = roomSearchRequest,
+                    focusRequest = roomFocusRequest,
+                    topDownRequest = roomTopDownRequest,
                     onTap = { onSlotTap(it) },
                     onLongPress = { toolsFor = it.id },
                     onToggleGroup = { group ->
@@ -462,7 +426,7 @@ fun MainScreen(callbacks: MainCallbacks) {
             } else {
                 DashboardView(
                     layout = layout, counts = liveCounts, mainState = mainState,
-                    editing = editing,
+                    editing = editing, shape = shape,
                     onTap = { onSlotTap(it) },
                     onLongPress = { toolsFor = it.id },
                     onToggleGroup = { group ->
@@ -480,6 +444,30 @@ fun MainScreen(callbacks: MainCallbacks) {
                         }
                     }
                 )
+            }
+        if (!mainState.builderDone && !settingsOpen) {
+            Card(
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .fillMaxWidth().padding(12.dp)
+                    .clickable { onSettingsOpenChange(true) },
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Column(
+                    Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.main_settings_builder_invite),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        stringResource(
+                            R.string.main_settings_builder_invite_body
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }
@@ -599,6 +587,215 @@ fun MainScreen(callbacks: MainCallbacks) {
         )
     }
 
+    if (settingsOpen) {
+        MainSettingsScreen(
+            state = MainSettingsState(
+                workspaces = workspaces,
+                selected = selected,
+                shape = shape,
+                layout = layout,
+                editing = editing,
+                listTwin = mainState.listTwin,
+                appSettings = mainState.appSettings,
+                typeSettings = mainState.typeSettings[selected.mode.name]
+                    .orEmpty(),
+                groupingAvailable =
+                    com.blife_os.bisto.core.engines.room.RoomArranging
+                        .groupingSuggestion(layout) != null
+            ),
+            actions = MainSettingsActions(
+                onClose = { onSettingsOpenChange(false) },
+                onSelectPage = { id ->
+                    if (!editing) {
+                        selectPage(id)
+                        onSettingsOpenChange(false)
+                    }
+                },
+                onNewPage = { showBuilder = true },
+                onApplyShape = { newShape -> applyShape(newShape) },
+                onStartEditing = { startEditing() },
+                onFinishEditing = { save ->
+                    finishEditing(save)
+                    onSettingsOpenChange(false)
+                },
+                onAddSlot = {
+                    if (!editing) startEditing()
+                    onSettingsOpenChange(false)
+                    pickerFor = "new"
+                },
+                onToggleListTwin = {
+                    preferences.setMainState(
+                        mainState.copy(listTwin = !mainState.listTwin)
+                    )
+                },
+                onRefresh = {
+                    scope.launch {
+                        refreshedCounts = repo.sectionCountsOnce()
+                    }
+                },
+                onBuilder = { showBuilder = true },
+                onAddAllSections = {
+                    addMissingSections(layout, "add-all-sections")
+                },
+                onPageSettings = { showPageSettings = true },
+                onDuplicatePage = {
+                    scope.launch {
+                        repo.duplicatePage(selected.id, " copy")
+                            ?.let { selectPage(it.id) }
+                    }
+                },
+                onDeletePage = { confirmDeletePage = true },
+                onAppSettings = { values ->
+                    preferences.setMainState(
+                        mainState.copy(appSettings = values)
+                    )
+                },
+                onTypeSettings = { values ->
+                    preferences.setMainState(
+                        mainState.copy(
+                            typeSettings = mainState.typeSettings +
+                                (selected.mode.name to values)
+                        )
+                    )
+                },
+                onPageConfig = { key, value ->
+                    scope.launch {
+                        repo.updateWorkspace(
+                            selected.copy(
+                                config = if (value == null) {
+                                    selected.config - key
+                                } else {
+                                    selected.config + (key to value)
+                                }
+                            )
+                        )
+                    }
+                },
+                onRoomSearch = {
+                    onSettingsOpenChange(false)
+                    roomSearchRequest++
+                },
+                onRoomTidy = {
+                    val tidy = com.blife_os.bisto.core.engines.room
+                        .RoomArranging.tidy(layout)
+                    scope.launch {
+                        repo.saveLayout(
+                            layout.copy(
+                                placements = layout.placements.map { p ->
+                                    tidy[p.id]?.let { (x, z) ->
+                                        p.copy(
+                                            config = p.config +
+                                                ("roomX" to x.toString()) +
+                                                ("roomZ" to z.toString()) +
+                                                ("roomZone" to
+                                                    com.blife_os.bisto.core
+                                                        .engines.room
+                                                        .RoomEngine
+                                                        .snapZone(x, z).name)
+                                        )
+                                    } ?: p
+                                }
+                            ),
+                            "tidy"
+                        )
+                    }
+                    onSettingsOpenChange(false)
+                },
+                onRoomFocus = {
+                    onSettingsOpenChange(false)
+                    roomFocusRequest++
+                },
+                onRoomTopDown = {
+                    onSettingsOpenChange(false)
+                    roomTopDownRequest++
+                },
+                onRoomGrouping = {
+                    val grouping = com.blife_os.bisto.core.engines.room
+                        .RoomArranging.groupingSuggestion(layout)
+                    if (grouping != null) {
+                        val groupId = StableIds.newId()
+                        val pos = (layout.placements
+                            .maxOfOrNull { it.position } ?: -1) + 1
+                        scope.launch {
+                            repo.saveLayout(
+                                layout.copy(
+                                    groups = layout.groups + MainGroup(
+                                        id = groupId,
+                                        workspaceId = layout.workspace.id,
+                                        name = "Group",
+                                        position = layout.groups.size
+                                    ),
+                                    placements = layout.placements.map { p ->
+                                        if (p.id in grouping.candidateIds) {
+                                            p.copy(groupId = groupId)
+                                        } else {
+                                            p
+                                        }
+                                    } + MainPlacement(
+                                        id = StableIds.newId(),
+                                        workspaceId = layout.workspace.id,
+                                        kind = SlotKind.GROUP,
+                                        position = pos,
+                                        config = mapOf("groupId" to groupId)
+                                    )
+                                ),
+                                "grouping"
+                            )
+                        }
+                    }
+                    onSettingsOpenChange(false)
+                },
+                onResetRoomPositions = {
+                    scope.launch {
+                        repo.saveLayout(
+                            layout.copy(
+                                placements = layout.placements.map { p ->
+                                    p.copy(
+                                        config = p.config - "roomX" -
+                                            "roomZ" - "roomZone"
+                                    )
+                                }
+                            ),
+                            "reset-room-positions"
+                        )
+                    }
+                },
+                onUndo = { scope.launch { repo.undo(selected.id) } },
+                onHistory = { showHistory = true },
+                onExport = { showExport = true },
+                onImport = { showImport = true }
+            )
+        )
+    }
+
+    if (showBuilder) {
+        Dialog(onDismissRequest = { showBuilder = false }) {
+            BuilderCard(
+                onCreate = { presetId, name ->
+                    scope.launch {
+                        val page = repo.createPage(
+                            name.ifBlank { defaultName },
+                            MainLayoutMode.DASHBOARD, presetId
+                        )
+                        preferences.setMainState(
+                            mainState.copy(
+                                workspaceId = page.id, builderDone = true
+                            )
+                        )
+                        showBuilder = false
+                        onSettingsOpenChange(false)
+                    }
+                },
+                onSkip = {
+                    preferences.setMainState(
+                        mainState.copy(builderDone = true)
+                    )
+                    showBuilder = false
+                }
+            )
+        }
+    }
+
     if (showPageSettings) {
         PageSettingsDialog(
             layout = layout,
@@ -607,55 +804,6 @@ fun MainScreen(callbacks: MainCallbacks) {
                 showPageSettings = false
                 scope.launch { repo.updateWorkspace(workspace) }
             }
-        )
-    }
-
-    if (showAppSettings) {
-        SettingsLevelDialog(
-            titleRes = R.string.main_app_settings,
-            values = mainState.appSettings,
-            onDismiss = { showAppSettings = false },
-            onSave = { values ->
-                showAppSettings = false
-                preferences.setMainState(mainState.copy(appSettings = values))
-            }
-        )
-    }
-
-    if (showTypeSettings) {
-        SettingsLevelDialog(
-            titleRes = R.string.main_type_settings,
-            values = mainState.typeSettings[selected.mode.name].orEmpty(),
-            onDismiss = { showTypeSettings = false },
-            onSave = { values ->
-                showTypeSettings = false
-                preferences.setMainState(
-                    mainState.copy(
-                        typeSettings = mainState.typeSettings +
-                            (selected.mode.name to values)
-                    )
-                )
-            },
-            extraKeys = if (selected.mode == MainLayoutMode.ORBIT) {
-                listOf(
-                    MainSettings.ORBIT_AUTO_ROTATE to
-                        R.string.main_orbit_auto_rotate,
-                    MainSettings.ORBIT_MOONS to R.string.main_orbit_moons,
-                    MainSettings.ORBIT_TIMELINE to R.string.main_orbit_timeline,
-                    MainSettings.ORBIT_CALM to R.string.main_orbit_calm
-                )
-            } else if (selected.mode == MainLayoutMode.ROOM) {
-                listOf(
-                    MainSettings.ROOM_FOLLOW_LOOK to
-                        R.string.main_room_follow_look,
-                    MainSettings.ROOM_GRID to R.string.main_room_grid,
-                    MainSettings.ROOM_LIGHT_TIME to
-                        R.string.main_room_light_time,
-                    MainSettings.ROOM_LIVING to R.string.main_room_living,
-                    MainSettings.ROOM_PET to R.string.main_room_pet,
-                    MainSettings.ROOM_PET_FREE to R.string.main_room_pet_free
-                )
-            } else emptyList()
         )
     }
 
@@ -741,47 +889,6 @@ private fun movePlacement(layout: MainLayout, id: String, delta: Int): MainLayou
     return layout.copy(
         placements = sorted.mapIndexed { i, p -> p.copy(position = i) }
     )
-}
-
-@Composable
-private fun MainOverflowMenu(
-    onPageSettings: () -> Unit, onAppSettings: () -> Unit,
-    onTypeSettings: () -> Unit, onBuilder: () -> Unit,
-    onUndo: () -> Unit, onHistory: () -> Unit,
-    onExport: () -> Unit, onImport: () -> Unit,
-    onDuplicate: () -> Unit, onDelete: () -> Unit
-) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }) {
-            Icon(
-                Icons.Filled.MoreVert,
-                contentDescription = stringResource(R.string.main_page_settings)
-            )
-        }
-        androidx.compose.material3.DropdownMenu(
-            expanded = open, onDismissRequest = { open = false }
-        ) {
-            val entries = listOf(
-                R.string.main_page_settings to onPageSettings,
-                R.string.main_app_settings to onAppSettings,
-                R.string.main_type_settings to onTypeSettings,
-                R.string.main_builder_again to onBuilder,
-                R.string.main_undo_layout to onUndo,
-                R.string.main_history to onHistory,
-                R.string.main_export_layout to onExport,
-                R.string.main_import_layout to onImport,
-                R.string.main_duplicate_page to onDuplicate,
-                R.string.main_delete_page to onDelete
-            )
-            entries.forEach { (label, action) ->
-                androidx.compose.material3.DropdownMenuItem(
-                    text = { Text(stringResource(label)) },
-                    onClick = { open = false; action() }
-                )
-            }
-        }
-    }
 }
 
 @Composable
@@ -1625,60 +1732,6 @@ private fun SlotToolsDialog(
             }
         }
     }
-}
-
-@Composable
-private fun SettingsLevelDialog(
-    titleRes: Int,
-    values: Map<String, String>,
-    onDismiss: () -> Unit,
-    onSave: (Map<String, String>) -> Unit,
-    extraKeys: List<Pair<String, Int>> = emptyList()
-) {
-    var current by remember { mutableStateOf(values) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(titleRes)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf(
-                    MainSettings.SHOW_LABELS to R.string.main_show_labels,
-                    MainSettings.SHOW_BADGES to R.string.main_show_badges,
-                    MainSettings.BADGE_DOT to R.string.main_badge_dot,
-                    MainSettings.SHAPE_ONLY to R.string.main_shape_only,
-                    MainSettings.CLOCK_24H to R.string.main_clock_24h,
-                    MainSettings.PREVIEW_ON_TAP to R.string.main_preview_on_tap
-                ).plus(extraKeys).forEach { (key, label) ->
-                    val resolved = current[key] ?: MainSettings.DEFAULTS[key]
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(stringResource(label), modifier = Modifier.weight(1f))
-                        if (key in current) {
-                            TextButton(onClick = { current = current - key }) {
-                                Text(stringResource(R.string.main_reset_inherited))
-                            }
-                        }
-                        Switch(
-                            checked = resolved == "1",
-                            onCheckedChange = { on ->
-                                current = current + (key to if (on) "1" else "0")
-                            }
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(current) }) {
-                Text(stringResource(R.string.save))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-        }
-    )
 }
 
 @Composable

@@ -2455,4 +2455,37 @@
         <item quantity="many">%1$d عنصراً</item>
         <item quantity="other">%1$d عنصر</item>
     </plurals>
+
+    <!-- Main phone-feedback round: unified Main settings, shapes, shell -->
+    <string name="main_settings_title">إعدادات الرئيسية</string>
+    <string name="main_settings_quick_pages">الصفحات — اضغط للتبديل</string>
+    <string name="main_settings_shape">الشكل</string>
+    <string name="main_settings_shape_body">٣٠ تصميم: غرفة ومدار ولوحة، ١٠ لكل نوع. نفس الخانات بتنظيم جديد.</string>
+    <string name="main_settings_work_customize">الشغل والتخصيص</string>
+    <string name="main_settings_work_customize_body">تعديل الخانات، إضافة أقسام، عرض القائمة، تحديث</string>
+    <string name="main_settings_display">العرض والشارات</string>
+    <string name="main_settings_display_body">الأسماء والشارات والساعة في كل مستوى</string>
+    <string name="main_settings_orbit">المدار</string>
+    <string name="main_settings_orbit_body">التكبير والمركز والحركة والأقمار</string>
+    <string name="main_settings_room">الغرفة</string>
+    <string name="main_settings_room_body">الهيكل والكاميرا والنور والبحث والترتيب</string>
+    <string name="main_settings_data">بيانات الترتيب</string>
+    <string name="main_settings_data_body">تراجع وسجل وتصدير واستيراد</string>
+    <string name="main_settings_page_body">الاسم وقاعدة الوقت ونسخ الصفحة أو حذفها</string>
+    <string name="main_settings_add_all_sections">إضافة كل الأقسام</string>
+    <string name="main_settings_add_all_body">املأ الصفحة بكل قسم لسه مش موجود فيها</string>
+    <string name="main_settings_reset_positions">إعادة أماكن الغرفة</string>
+    <string name="main_settings_reset_positions_body">الأثاث المتحرك يرجع لتنظيم الشكل</string>
+    <string name="main_settings_scope_page">النطاق: الصفحة دي</string>
+    <string name="main_settings_scope_type">النطاق: النوع ده بكل صفحاته</string>
+    <string name="main_settings_scope_app">النطاق: الرئيسية كلها</string>
+    <string name="main_settings_zoom">التكبير</string>
+    <string name="main_settings_current">الحالي</string>
+    <string name="main_settings_builder_invite">ابنِ صفحة الرئيسية بتاعتك</string>
+    <string name="main_settings_builder_invite_body">اختار شكل وإيه يروح فين — من إعدادات الرئيسية.</string>
+    <string name="main_settings_filter_all">كل الفئات</string>
+    <string name="main_settings_no_results">لا شيء يطابق. امسح البحث أو التصفية.</string>
+    <string name="main_settings_room_grouping">تجميع الخانات المزدحمة</string>
+    <string name="nav_search_open">بحث</string>
+    <string name="nav_main_settings">إعدادات الرئيسية</string>
 </resources>
