@@ -12,6 +12,8 @@ import com.blife_os.bisto.core.engines.main.MainLayoutMode
 import com.blife_os.bisto.core.engines.main.MainPlacement
 import com.blife_os.bisto.core.engines.main.MainPresets
 import com.blife_os.bisto.core.engines.main.MainRules
+import com.blife_os.bisto.core.engines.main.MainShape
+import com.blife_os.bisto.core.engines.main.MainShapes
 import com.blife_os.bisto.core.engines.main.MainTimeRule
 import com.blife_os.bisto.core.engines.main.MainWorkspace
 import com.blife_os.bisto.core.engines.main.SlotKind
@@ -181,6 +183,56 @@ class MainRepository(
         dao.updateWorkspace(
             workspace.copy(updatedAt = System.currentTimeMillis()).toEntity()
         )
+    }
+
+    /**
+     * Apply a Main shape atomically (0.70.1 audit): one
+     * transaction that reads the current layout from the DB
+     * (never possibly-empty flow state), snapshots it for Undo
+     * — including curated pages, whose shape change previously
+     * recorded no history, so Undo consumed an older entry —
+     * then writes mode+shape and, for a sparse page, the
+     * populate placements. Rapid shape taps serialize through
+     * Room's transaction queue instead of racing two launches.
+     */
+    suspend fun applyShape(
+        workspaceId: String,
+        shape: MainShape,
+        eligibleSectionIds: List<String>
+    ) {
+        db.withTransaction {
+            val current = layout(workspaceId) ?: return@withTransaction
+            recordHistoryLocked(current, "shape")
+            val applied = MainShapes.applyTo(current.workspace, shape)
+            var placements = current.placements
+            if (MainShapes.needsPopulating(current)) {
+                val missing = MainShapes.missingSections(
+                    current, eligibleSectionIds
+                )
+                var pos =
+                    (placements.maxOfOrNull { it.position } ?: -1) + 1
+                placements = placements + missing.map { sectionId ->
+                    MainPlacement(
+                        id = StableIds.newId(),
+                        workspaceId = workspaceId,
+                        kind = SlotKind.SECTION,
+                        sectionId = sectionId,
+                        position = pos++,
+                        size = SlotSize.M
+                    )
+                }
+            }
+            insertLayout(
+                MainLayout(
+                    workspace = applied.copy(
+                        updatedAt = System.currentTimeMillis()
+                    ),
+                    groups = current.groups,
+                    placements = placements.filter { MainRules.isValid(it) }
+                ),
+                replaceChildren = true
+            )
+        }
     }
 
     /**

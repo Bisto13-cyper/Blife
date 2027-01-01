@@ -211,7 +211,15 @@ internal fun MainSettingsScreen(
                         onQuery = { query = it },
                         filter = filter,
                         onFilter = { filter = it },
-                        onCategory = { category = it }
+                        // Clear the overview query on entering a
+                        // category: it leaked into Shape with no
+                        // field to clear it, so searching "Shape"
+                        // then opening Shape showed 1 of 30 shapes
+                        // (0.70.1 audit).
+                        onCategory = {
+                            category = it
+                            query = ""
+                        }
                     )
                     MainSettingsCategory.SHAPE -> ShapeCategory(
                         state = state, actions = actions, query = query
@@ -316,12 +324,13 @@ private fun Overview(
     val categories = MainSettingsCategory.values().filter { candidate ->
         val title = stringResource(candidate.titleRes)
         val body = stringResource(candidate.bodyRes)
-        val matchesQuery = query.isBlank() ||
-            title.contains(query, ignoreCase = true) ||
-            body.contains(query, ignoreCase = true) ||
+        val q = query.trim()
+        val matchesQuery = q.isBlank() ||
+            title.contains(q, ignoreCase = true) ||
+            body.contains(q, ignoreCase = true) ||
             MainShapes.ALL.any {
-                it.nameEn.contains(query, ignoreCase = true) ||
-                    it.nameAr.contains(query)
+                it.nameEn.contains(q, ignoreCase = true) ||
+                    it.nameAr.contains(q)
             } && candidate == MainSettingsCategory.SHAPE
         val matchesFilter = when (filter) {
             SettingsFilter.ALL -> true

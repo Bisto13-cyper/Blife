@@ -471,6 +471,7 @@ fun BlifeApp(
         composable(Routes.SEARCH) {
             SearchScreen(
                 initialQuery = pendingSearchQuery,
+                onInitialQueryConsumed = { pendingSearchQuery = "" },
                 onBack = { navController.popBackStack() },
                 onOpenTask = { id -> navController.navigate(Routes.taskEditor(id)) },
                 onOpenHit = { hit ->

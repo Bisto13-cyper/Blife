@@ -286,13 +286,21 @@ object MainShapes {
     fun roomPosition(shapeId: String, index: Int, count: Int): Pair<Double, Double> {
         val n = count.coerceAtLeast(1)
         val i = index.coerceIn(0, n - 1)
+        // Row spacing compresses to fit the count: at 25 objects
+        // (a shape-populated page) the fixed spacing hit the 0.92
+        // cap and stacked objects exactly behind each other,
+        // occluded and untappable (0.70.1 audit).
+        fun step(base: Double, from: Double, countInLine: Int): Double =
+            if (countInLine <= 1) base
+            else minOf(base, (0.92 - from) / (countInLine - 1))
         fun grid(cols: Int, x0: Double, x1: Double, z0: Double, dz: Double) =
             run {
                 val col = i % cols
                 val row = i / cols
+                val rows = (n + cols - 1) / cols
                 val x = if (cols == 1) (x0 + x1) / 2
                 else x0 + (x1 - x0) * col / (cols - 1)
-                x to (z0 + row * dz).coerceAtMost(0.92)
+                x to (z0 + row * step(dz, z0, rows)).coerceAtMost(0.92)
             }
         return when (shapeId) {
             // Two wings along the back and left walls, hero corner.
@@ -300,11 +308,15 @@ object MainShapes {
                 i == 0 -> 0.22 to 0.30
                 i % 2 == 1 -> {
                     val k = (i - 1) / 2
-                    (0.42 + k * 0.16).coerceAtMost(0.92) to 0.18
+                    val wing = (n - 1 + 1) / 2
+                    (0.42 + k * step(0.16, 0.42, wing))
+                        .coerceAtMost(0.92) to 0.18
                 }
                 else -> {
                     val k = i / 2 - 1
-                    0.14 to (0.48 + k * 0.18).coerceAtMost(0.92)
+                    val wing = (n - 1) / 2
+                    0.14 to (0.48 + k * step(0.18, 0.48, wing))
+                        .coerceAtMost(0.92)
                 }
             }
             // Back half on the mezzanine, front half below.
@@ -318,7 +330,9 @@ object MainShapes {
                     val row = j / cols
                     val x = if (cols == 1) 0.5
                     else 0.16 + 0.68 * col / (cols - 1)
-                    x to (0.58 + row * 0.18).coerceAtMost(0.92)
+                    val rows = (n - half + cols - 1) / cols
+                    x to (0.58 + row * step(0.18, 0.58, rows))
+                        .coerceAtMost(0.92)
                 }
             }
             // Everything on the shelf walls: back rows, then left.
@@ -327,7 +341,8 @@ object MainShapes {
                 if (i < backCols * 2) grid(backCols, 0.12, 0.88, 0.08, 0.14)
                 else {
                     val k = i - backCols * 2
-                    0.08 to (0.30 + k * 0.16).coerceAtMost(0.92)
+                    0.08 to (0.30 + k * step(0.16, 0.30, n - backCols * 2))
+                        .coerceAtMost(0.92)
                 }
             }
             // Hero desk centre-front, the rest around it.
@@ -354,7 +369,9 @@ object MainShapes {
             "room-workshop" -> {
                 val bench = i % 3
                 val row = i / 3
-                (0.20 + bench * 0.30) to (0.24 + row * 0.20).coerceAtMost(0.92)
+                val rows = (n + 2) / 3
+                (0.20 + bench * 0.30) to
+                    (0.24 + row * step(0.20, 0.24, rows)).coerceAtMost(0.92)
             }
             // Ring around the fountain.
             "room-courtyard" -> {

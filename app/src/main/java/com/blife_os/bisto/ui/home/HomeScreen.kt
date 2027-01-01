@@ -63,6 +63,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -158,6 +161,9 @@ fun HomeScreen(
         val def = BlifeSectionRegistry.byId(id) ?: return
         moreOpen = false
         sideOpen = false
+        // Leaving Main closes its settings, so returning to Main
+        // does not unexpectedly reopen them (0.70.1 audit).
+        if (id != SectionIds.MAIN) mainSettingsOpen = false
         if (id in inPlaceSections) {
             selected = id
         } else {
@@ -265,6 +271,11 @@ fun HomeScreen(
                     // The ONE top bar (item 8): avatar/profile,
                     // round search button, gear, sidebar button.
                     // Nothing else crowds the screen in any page.
+                    // While Main settings is open its own header is
+                    // that one bar — the shell bar steps aside
+                    // instead of stacking a second live bar above
+                    // it (0.70.1 audit).
+                    if (!(selected == SectionIds.MAIN && mainSettingsOpen)) {
                     ShellTopBar(
                         showMenu = config.sideEnabled && !wide,
                         isMain = selected == SectionIds.MAIN,
@@ -284,6 +295,7 @@ fun HomeScreen(
                             }
                         }
                     )
+                    }
                     Box(modifier = Modifier.weight(1f)) {
                         when (selected) {
                             SectionIds.IDEAS -> IdeasTabScreen(
@@ -498,18 +510,23 @@ private val HouseShape = GenericShape { size, _ ->
 @Composable
 private fun MainItem(selected: Boolean, onMain: () -> Unit, modifier: Modifier = Modifier) {
     // Resting raise; selection animates up then settles back.
-    val raise = remember { Animatable(if (selected) -16f else -8f) }
+    // Values are dp (converted below): as raw pixels the travel
+    // was ~5dp at phone density, barely visible (0.70.1 audit).
+    // Peak stays inside the bar's 20dp headroom so the house is
+    // never clipped or half-hidden.
+    val density = LocalDensity.current.density
+    val raise = remember { Animatable(if (selected) -10f else -4f) }
     LaunchedEffect(selected) {
         if (selected) {
             raise.animateTo(
-                -30f,
+                -18f,
                 spring(
                     dampingRatio = Spring.DampingRatioMediumBouncy,
                     stiffness = Spring.StiffnessMedium
                 )
             )
             raise.animateTo(
-                -16f,
+                -10f,
                 spring(
                     dampingRatio = Spring.DampingRatioLowBouncy,
                     stiffness = Spring.StiffnessLow
@@ -517,7 +534,7 @@ private fun MainItem(selected: Boolean, onMain: () -> Unit, modifier: Modifier =
             )
         } else {
             raise.animateTo(
-                -8f,
+                -4f,
                 spring(
                     dampingRatio = Spring.DampingRatioNoBouncy,
                     stiffness = Spring.StiffnessMedium
@@ -531,7 +548,7 @@ private fun MainItem(selected: Boolean, onMain: () -> Unit, modifier: Modifier =
     ) {
         Box(
             modifier = Modifier
-                .graphicsLayer { translationY = raise.value }
+                .graphicsLayer { translationY = raise.value * density }
                 .size(width = 52.dp, height = 48.dp)
                 .clip(HouseShape)
                 .background(
@@ -666,6 +683,18 @@ private fun ShellTopBar(
     val profile by preferences.profile.collectAsStateWithLifecycle()
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    // Expanding search must land focused with the keyboard up,
+    // and Back closes it before anything else (0.70.1 audit:
+    // previously a second tap was needed and Back went to
+    // Main/exit with the field still open).
+    val searchFocus = remember { FocusRequester() }
+    LaunchedEffect(searchOpen) {
+        if (searchOpen) searchFocus.requestFocus()
+    }
+    BackHandler(enabled = searchOpen) {
+        searchOpen = false
+        query = ""
+    }
 
     Row(
         modifier = Modifier
@@ -678,7 +707,8 @@ private fun ShellTopBar(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
+                    .focusRequester(searchFocus),
                 placeholder = {
                     Text(stringResource(R.string.nav_search_entry))
                 },

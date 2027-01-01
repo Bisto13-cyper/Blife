@@ -168,9 +168,10 @@ lives in the page config inside the existing backup.
 - [ ] First thing in Main settings is the quick page list:
       tap a page → switches and closes. New page row works.
 - [ ] Work & Customize is inside settings: turn Customize on →
-      settings stay usable, Done/Cancel/Add appear in the top
-      bar; Done saves, Cancel discards; long-press slot tools
-      still work while editing.
+      settings close onto the slots, Done/Cancel/Add appear in
+      the top bar; Done saves, Cancel discards; long-press slot
+      tools work while editing. (0.70.1 audit: settings staying
+      open covered the slots.)
 - [ ] List twin, refresh, builder, Add all sections rows work.
 
 ### The 30 shapes (Main settings → Shape)
@@ -205,3 +206,23 @@ Try each group on the same page:
       appears only while searching.
 - [ ] Arabic UI: top bar, sidebar (still from the right),
       house centred, settings rows mirror, shape names Arabic.
+
+### 0.70.1/vc88 audit fixes (pre-phone-test, local)
+- Sidebar anchors physical-right in RTL too (was CenterEnd =
+  left in Arabic, popping in mid-screen).
+- Populated Orbit (22 sections + clock/quick) no longer falls
+  back to the plain list on 360-390dp phones; fallback only
+  tiny box or >40 top-level.
+- Customize-on closes settings onto the slots; applying a shape
+  over an active draft saves the draft first (Done no longer
+  reverts the shape); Add-all fills the draft while editing.
+- Shape apply is one repository transaction (DB-read, Undo
+  snapshot incl. curated pages, populate inside); populated
+  Room pages (25 objects) compress row spacing instead of
+  stacking objects at the back cap.
+- Search field autofocuses with keyboard, Back closes it, and
+  the shell query is consumed once (no stale re-seed).
+- House raise is dp-based within the 20dp headroom.
+- Main settings header is the one bar (shell bar steps aside);
+  leaving Main closes Main settings; settings search query no
+  longer leaks into the Shape category.

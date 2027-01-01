@@ -63,12 +63,16 @@ fun SearchScreen(
     onRunCommand: (CommandDef, String) -> Unit = { _, _ -> },
     onOpenSection: (String) -> Unit = {},
     initialQuery: String = "",
+    onInitialQueryConsumed: () -> Unit = {},
     viewModel: SearchViewModel = viewModel()
 ) {
     // Query typed in the shell top bar's expanding search field.
+    // Consumed once and cleared by the caller, or every later
+    // plain entry to Search re-seeded the old query (0.70.1).
     androidx.compose.runtime.LaunchedEffect(initialQuery) {
         if (initialQuery.isNotBlank()) {
             viewModel.onQueryChange(initialQuery)
+            onInitialQueryConsumed()
         }
     }
     val query by viewModel.query.collectAsStateWithLifecycle()

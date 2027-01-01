@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -92,7 +93,13 @@ fun SideBar(
                 animationSpec = tween(220),
                 targetOffsetX = { it }
             ),
-            modifier = Modifier.align(Alignment.CenterEnd)
+            // Absolute, not CenterEnd: CenterEnd flips to the
+            // physical left in RTL (Arabic), while the slide
+            // offsets are physical — the panel popped in over the
+            // middle and slid left, the exact "sudden left
+            // opening" of item 1. Physical right in both
+            // directions, as the restored design intends.
+            modifier = Modifier.align(AbsoluteAlignment.CenterRight)
         ) {
             Column(
                 modifier = Modifier

@@ -83,6 +83,19 @@ class MainShapesTest {
     }
 
     @Test
+    fun `populated room page has no stacked objects`() {
+        // 25 = shape-populated page (22 sections + clock/quick/
+        // empty). Fixed row spacing used to hit the z cap and
+        // stack objects exactly behind each other (0.70.1 audit).
+        MainShapes.forMode(MainLayoutMode.ROOM).forEach { shape ->
+            val spots = (0 until 25).map {
+                MainShapes.roomPosition(shape.id, it, 25)
+            }
+            assertEquals(shape.id, 25, spots.toSet().size)
+        }
+    }
+
+    @Test
     fun `room shapes organize differently`() {
         fun spots(id: String) = (0 until 8).map {
             MainShapes.roomPosition(id, it, 8)

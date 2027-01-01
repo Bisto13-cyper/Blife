@@ -93,8 +93,16 @@ object OrbitEngine {
         // as a dashboard-like list. Chrome is gone now; the list
         // fallback is only for genuinely tiny boxes.
         if (width < 260.0 || height < 240.0) return true
+        // Audit fix (0.70.1): capacity at minimum radius is ~20
+        // on a 360-390dp-wide phone, and applying a shape to a
+        // sparse page populates it with all 22 eligible sections
+        // (+ clock/quick slots) — so the populated Orbit fell
+        // straight back to the plain list, masking every orbit
+        // shape again. The renderers shrink nodes and list true
+        // overflow under the orbit; only a genuinely overfull
+        // page (>40 top-level, as layout() documents) falls back.
         val top = items.count { it.moonOf == null }
-        return top > capacity(width, height, MIN_NODE_RADIUS) + 1
+        return top > 40
     }
 
     /** How many ring nodes fit (excluding the center) at [radius]. */

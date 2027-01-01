@@ -264,11 +264,14 @@ fun MainScreen(
                 size = SlotSize.M
             )
         }
-        scope.launch {
-            repo.saveLayout(
-                base.copy(placements = base.placements + added), label
-            )
+        val filled = base.copy(placements = base.placements + added)
+        // While Customize is active the draft is the truth: fill
+        // it, or Done would save the stale draft over this write.
+        if (editing && draft != null) {
+            draft = filled
+            return
         }
+        scope.launch { repo.saveLayout(filled, label) }
     }
 
     /**
@@ -283,11 +286,24 @@ fun MainScreen(
         if (mainState.listTwin) {
             preferences.setMainState(mainState.copy(listTwin = false))
         }
-        val applied = MainShapes.applyTo(selected, newShape)
-        scope.launch { repo.updateWorkspace(applied) }
-        val current = MainLayout(applied, groups, placements)
-        if (MainShapes.needsPopulating(current)) {
-            addMissingSections(current, "shape-populate")
+        // Audit fix (0.70.1): settings can be reopened over an
+        // active Customize draft (builder card). Applying a shape
+        // to the stored page while the draft still held the old
+        // mode/shape/placements meant Done silently reverted the
+        // shape. Save the draft first, in the same coroutine and
+        // in order, then apply on top of it.
+        val pendingDraft = if (editing) draft else null
+        if (pendingDraft != null) {
+            editing = false
+            draft = null
+        }
+        scope.launch {
+            if (pendingDraft != null) {
+                repo.saveLayout(pendingDraft, "customize")
+            }
+            // Atomic in the repository: DB-read, Undo snapshot,
+            // mode+shape, sparse populate — one transaction.
+            repo.applyShape(selected.id, newShape, eligibleSectionIds())
         }
     }
 
@@ -613,7 +629,15 @@ fun MainScreen(
                 },
                 onNewPage = { showBuilder = true },
                 onApplyShape = { newShape -> applyShape(newShape) },
-                onStartEditing = { startEditing() },
+                // Customize lives in settings (item 6), but turning
+                // it on must take the user to the slots: settings is
+                // a full-size surface over them, so staying open
+                // left long-press tools unreachable (0.70.1 audit).
+                // Done/Cancel/Add are in the one top bar from here.
+                onStartEditing = {
+                    startEditing()
+                    onSettingsOpenChange(false)
+                },
                 onFinishEditing = { save ->
                     finishEditing(save)
                     onSettingsOpenChange(false)

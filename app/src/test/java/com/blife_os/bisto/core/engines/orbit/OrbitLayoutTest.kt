@@ -64,6 +64,12 @@ class OrbitLayoutTest {
         assertFalse(OrbitEngine.fallbackNeeded(items(3), 300.0, 520.0))
         assertTrue(OrbitEngine.fallbackNeeded(items(3), 240.0, 200.0))
         assertFalse(OrbitEngine.fallbackNeeded(items(6), 420.0, 640.0))
+        // A shape-populated page (22 sections + clock/quick) on a
+        // 360dp-wide phone must render as orbit, not fall back to
+        // the list and mask the shape (0.70.1 audit).
+        assertFalse(OrbitEngine.fallbackNeeded(items(24), 360.0, 600.0))
+        assertFalse(OrbitEngine.fallbackNeeded(items(40), 360.0, 600.0))
+        assertTrue(OrbitEngine.fallbackNeeded(items(41), 360.0, 600.0))
     }
 
     @Test
