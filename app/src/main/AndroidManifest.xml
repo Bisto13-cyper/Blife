@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Connect with Blife Users: Bluetooth Classic only, so no network permission is ever asked
@@ -107,8 +108,13 @@
             </intent-filter>
         </activity>
 
-        <!-- Clock ring screen: wakes over the lock screen. -->
+        <!-- Clock ring screen: wakes over the lock screen.
+             showWhenLocked/turnScreenOn are API 27+ attributes; on
+             API 26 they are ignored and AlarmRingActivity sets the
+             equivalent window flags behind an SDK check, hence the
+             narrow tools:targetApi. -->
         <activity
+            tools:targetApi="27"
             android:name=".clock.AlarmRingActivity"
             android:exported="false"
             android:excludeFromRecents="true"

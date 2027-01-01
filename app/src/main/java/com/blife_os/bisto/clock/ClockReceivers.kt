@@ -237,11 +237,10 @@ object ClockNotifications {
         manager.createNotificationChannel(timer)
     }
 
-    private fun notificationsAllowed(context: Context): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(
-                context, Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
+    // The POST_NOTIFICATIONS check is inlined in each show* method
+    // (same pattern as notifications/Notifications.kt): lint's
+    // NotificationPermission check cannot see through a helper, and
+    // a helper here is what failed the 0.69.2 lint job.
 
     private fun notificationId(kind: String, id: String): Int =
         ("clock-notif-$kind-$id").hashCode()
@@ -252,7 +251,13 @@ object ClockNotifications {
     }
 
     fun showAlarmRinging(context: Context, alarm: ClockAlarmEntity) {
-        if (!notificationsAllowed(context)) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
         ensureChannels(context)
         val ringIntent = Intent(context, AlarmRingActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -306,7 +311,13 @@ object ClockNotifications {
     }
 
     fun showTimerDone(context: Context, id: String, label: String) {
-        if (!notificationsAllowed(context)) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
         ensureChannels(context)
         val open = PendingIntent.getActivity(
             context, ("timer-open-$id").hashCode(),

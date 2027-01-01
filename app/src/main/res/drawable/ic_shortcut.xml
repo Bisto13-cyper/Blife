@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher-shortcut icon (G13). A drawable, not the launcher
+     mipmap: IconCompat.createWithResource and the shortcuts.xml
+     icon attribute both expect a drawable resource, and passing
+     R.mipmap.ic_launcher is a lint ResourceType error. Same artwork
+     as the adaptive launcher icon, flattened. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/ic_launcher_background" />
+    <item android:drawable="@drawable/ic_launcher_foreground" />
+</layer-list>

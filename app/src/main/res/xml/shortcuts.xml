@@ -5,7 +5,7 @@
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:enabled="true"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/ic_shortcut"
         android:shortcutId="static_clock"
         android:shortcutLongLabel="@string/shortcut_clock_long"
         android:shortcutShortLabel="@string/shortcut_clock">
@@ -21,7 +21,7 @@
     </shortcut>
     <shortcut
         android:enabled="true"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/ic_shortcut"
         android:shortcutId="static_tasks"
         android:shortcutLongLabel="@string/shortcut_tasks_long"
         android:shortcutShortLabel="@string/shortcut_tasks">

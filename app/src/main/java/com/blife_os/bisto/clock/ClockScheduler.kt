@@ -51,12 +51,21 @@ object ClockScheduler {
         return manager?.canScheduleExactAlarms() == true
     }
 
-    /** System screen where the user grants exact-alarm permission. */
-    fun exactAlarmSettingsIntent(context: Context): Intent =
-        Intent(
-            Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-            Uri.parse("package:${context.packageName}")
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    /**
+     * System screen where the user grants exact-alarm permission.
+     * ACTION_REQUEST_SCHEDULE_EXACT_ALARM exists only on API 31+;
+     * below that exact alarms need no grant, so fall back to the
+     * app-details screen instead of an unresolvable intent.
+     */
+    fun exactAlarmSettingsIntent(context: Context): Intent {
+        val action = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM
+        } else {
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+        }
+        return Intent(action, Uri.parse("package:${context.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
 
     private fun requestCode(kind: String, id: String): Int =
         ("clock-$kind-$id").hashCode()
@@ -130,7 +139,12 @@ object ClockScheduler {
             writeTrigger(context, alarm, 0L)
             return
         }
-        if (canScheduleExact(context)) {
+        // canScheduleExactAlarms() is checked inline, not via the
+        // canScheduleExact() helper: lint's exact-alarm permission
+        // check cannot see through a helper (0.69.2 lint failure).
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            manager.canScheduleExactAlarms()
+        ) {
             manager.setAlarmClock(
                 AlarmManager.AlarmClockInfo(triggerMs, showIntent(context)),
                 pending
@@ -169,7 +183,11 @@ object ClockScheduler {
             return
         }
         val triggerMs = maxOf(timer.endAtMs, System.currentTimeMillis() + 500)
-        if (canScheduleExact(context)) {
+        // Inline canScheduleExactAlarms() check, as in armAlarm:
+        // lint cannot trace the permission through a helper.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            manager.canScheduleExactAlarms()
+        ) {
             manager.setExactAndAllowWhileIdle(
                 AlarmManager.RTC_WAKEUP, triggerMs, pending
             )

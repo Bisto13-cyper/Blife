@@ -196,12 +196,25 @@ object ExternalSurfacesManager {
     // ---------- lock-screen glance ----------
 
     private fun updateGlance(context: Context, enabled: Boolean, alarmTime: String?) {
-        val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(
-                context, Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-        val decision = LockGlance.decide(enabled, granted, alarmTime)
         val manager = NotificationManagerCompat.from(context)
+        // Inlined POST_NOTIFICATIONS check (same pattern as
+        // notifications/Notifications.kt): lint cannot trace the
+        // permission through LockGlance.decide, and that failed the
+        // 0.69.2 lint job. Semantics unchanged: no permission means
+        // no glance, and any shown glance is cancelled.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                manager.cancel(GLANCE_ID)
+                return
+            }
+        }
+        val decision = LockGlance.decide(
+            enabled, notificationsGranted = true, alarmTime
+        )
         if (!decision.show) {
             manager.cancel(GLANCE_ID)
             return
@@ -294,7 +307,7 @@ object ExternalSurfacesManager {
                         .setLongLabel(def.titleEn)
                         .setIcon(
                             IconCompat.createWithResource(
-                                context, R.mipmap.ic_launcher
+                                context, R.drawable.ic_shortcut
                             )
                         )
                         .setIntent(intent)

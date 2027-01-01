@@ -1,13 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Base (pre-API 31) widget info. The API 31+ attributes
+     (description, previewLayout, targetCellWidth/Height) live in
+     res/xml-v31/ so lint NewApi stays clean at minSdk 26. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:configure="com.blife_os.bisto.external.WidgetConfigActivity"
-    android:description="@string/widget_next_alarm_desc"
     android:initialLayout="@layout/widget_next_alarm"
     android:minWidth="180dp"
     android:minHeight="80dp"
-    android:previewLayout="@layout/widget_next_alarm"
     android:resizeMode="horizontal|vertical"
-    android:targetCellWidth="3"
-    android:targetCellHeight="1"
     android:updatePeriodMillis="0"
     android:widgetCategory="home_screen" />

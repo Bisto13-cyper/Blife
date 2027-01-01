@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Base (pre-API 31) widget info. The API 31+ attributes
+     (description, previewLayout, targetCellWidth/Height) live in
+     res/xml-v31/ so lint NewApi stays clean at minSdk 26. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:description="@string/widget_room_desc"
     android:initialLayout="@layout/widget_room_glance"
     android:minWidth="110dp"
     android:minHeight="110dp"
-    android:previewLayout="@layout/widget_room_glance"
     android:resizeMode="horizontal|vertical"
-    android:targetCellWidth="2"
-    android:targetCellHeight="2"
     android:updatePeriodMillis="0"
     android:widgetCategory="home_screen" />
