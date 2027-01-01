@@ -10,7 +10,7 @@ import org.junit.Test
 /**
  * The 37 -> 38 step (per-page line-spacing, heading-size and accent
  * overrides) asserted as data: three additive nullable columns on
- * note_pages, nothing destructive, chain unbroken from 1 to 38.
+ * note_pages, nothing destructive, chain unbroken from 1 to 40.
  * Backup v2 is generic over tables/columns, so the new columns ride
  * along with no format change — proven by round-tripping a page row
  * carrying them; an older backup without them restores as inherit.
@@ -38,9 +38,9 @@ class Migration3738Test {
     }
 
     @Test
-    fun `the chain runs unbroken from 1 to 38`() {
+    fun `the chain runs unbroken from 1 to 40`() {
         val all = BlifeMigrations.ALL
-        assertEquals(38, all.size)
+        assertEquals(39, all.size)
         all.forEachIndexed { index, migration ->
             assertEquals(index + 1, migration.startVersion)
             assertEquals(index + 2, migration.endVersion)

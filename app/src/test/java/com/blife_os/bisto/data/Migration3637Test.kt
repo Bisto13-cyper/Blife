@@ -10,7 +10,7 @@ import org.junit.Test
 /**
  * The 36 -> 37 step (roadmap stable identity for @-mentions) asserted
  * as data: one additive column, backfilled per existing roadmap before
- * the unique index lands, chain unbroken from 1 to 38. Backup v2 is
+ * the unique index lands, chain unbroken from 1 to 40. Backup v2 is
  * generic over tables/columns, so the new column rides along with no
  * format change — proven by round-tripping a roadmap row carrying it,
  * and restore mints identities for older backups via
@@ -40,9 +40,9 @@ class Migration3637Test {
     }
 
     @Test
-    fun `the chain runs unbroken from 1 to 38`() {
+    fun `the chain runs unbroken from 1 to 40`() {
         val all = BlifeMigrations.ALL
-        assertEquals(38, all.size)
+        assertEquals(39, all.size)
         all.forEachIndexed { index, migration ->
             assertEquals(index + 1, migration.startVersion)
             assertEquals(index + 2, migration.endVersion)

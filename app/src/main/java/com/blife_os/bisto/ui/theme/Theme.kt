@@ -165,10 +165,14 @@ private val BlifeColorScheme = darkColorScheme(
  * are taller; system font scaling multiplies the sp scale untouched.
  */
 @Composable
-private fun blifeTypography(): Typography =
-    androidx.compose.runtime.remember(isArabicLocale()) {
-        BlifeType.typography(isArabicLocale())
+private fun blifeTypography(): Typography {
+    // isArabicLocale() is @Composable, so read it here — the remember
+    // calculation lambda is not a composable context.
+    val arabic = isArabicLocale()
+    return androidx.compose.runtime.remember(arabic) {
+        BlifeType.typography(arabic)
     }
+}
 
 /**
  * User colour rules (G12) laid over a scheme. With no rules the

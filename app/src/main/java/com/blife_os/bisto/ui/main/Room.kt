@@ -1338,6 +1338,7 @@ private fun RoomPet(
 
 // ---- 2D top-down editor ---------------------------------------------
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TopDownEditor(
     objects: List<RoomObjectUi>,

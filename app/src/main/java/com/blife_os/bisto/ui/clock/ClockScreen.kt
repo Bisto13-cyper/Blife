@@ -482,7 +482,13 @@ private fun repeatSummary(alarm: ClockAlarmEntity): String {
         days == RepeatMask.EVERY_DAY -> stringResource(R.string.clock_repeat_daily)
         days == RepeatMask.WEEKDAYS -> stringResource(R.string.clock_repeat_weekdays)
         days == RepeatMask.WEEKEND -> stringResource(R.string.clock_repeat_weekend)
-        else -> days.sorted().joinToString(" ") { dayLabel(it) }
+        else -> {
+            // dayLabel is @Composable, so resolve the labels here in the
+            // composable body — a joinToString lambda is not composable.
+            val labels = mutableListOf<String>()
+            for (day in days.sorted()) labels += dayLabel(day)
+            labels.joinToString(" ")
+        }
     }
 }
 

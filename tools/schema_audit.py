@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""Audit Room schema JSONs 29-38 against the entities and the migrations.
+"""Audit Room schema JSONs 29-40 against the entities and the migrations.
 
 KSP cannot run in every environment, so the identityHash values in
-29.json-38.json are placeholders awaiting a CI regeneration commit. This
+29.json-40.json are placeholders awaiting a CI regeneration commit. This
 script proves everything else in those files is already exactly what Room
 would generate, so that regeneration is a no-op apart from the hashes:
 
   1. Current entities (parsed from the Kotlin sources, in @Database order)
-     match 38.json exactly: tables, field order/names/affinities/notNull/
+     match 40.json exactly: tables, field order/names/affinities/notNull/
      defaults, primary keys, indices, foreign keys (none), createSql.
-  2. Every schema 29-38 is internally consistent: its createSql is exactly
+  2. Every schema 29-40 is internally consistent: its createSql is exactly
      the SQL Room derives from its own fields/primaryKey, and every index
      createSql matches its name/unique/columns.
-  3. Each step 28->29 ... 37->38 differs by exactly the DDL declared in
+  3. Each step 28->29 ... 39->40 differs by exactly the DDL declared in
      Migrations.kt (MIGRATION_a_b_SQL): added tables, added columns (with
      affinity/notNull/default), added indices, and nothing else changed,
      removed or reordered. One honest exception, mirroring Room itself:
@@ -40,7 +40,7 @@ SCHEMA_DIR = ROOT / "app/schemas/com.blife_os.bisto.data.BlifeDatabase"
 ENTITY_DIR = ROOT / "app/src/main/java/com/blife_os/bisto/data/entity"
 DATABASE_KT = ROOT / "app/src/main/java/com/blife_os/bisto/data/BlifeDatabase.kt"
 MIGRATIONS_KT = ROOT / "app/src/main/java/com/blife_os/bisto/data/Migrations.kt"
-FIRST, LAST = 29, 38
+FIRST, LAST = 29, 40
 
 # Kotlin type -> SQLite affinity. Enum and LocalDate types go through the
 # String type converters in Converters.kt, so they are TEXT.
