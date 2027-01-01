@@ -2217,7 +2217,7 @@
     <string name="main_orbit_zoom_out">Zoom out</string>
     <string name="main_orbit_reset">Reset zoom and rotation</string>
     <string name="main_orbit_timeline">Today</string>
-    <string name="main_orbit_timeline_hint">Today's open things take the inner ring, live.</string>
+    <string name="main_orbit_timeline_hint">Today\'s open things take the inner ring, live.</string>
     <string name="main_orbit_center">Choose center</string>
     <string name="main_orbit_fallback">List view</string>
     <string name="main_orbit_fallback_hint">Everything on this page as a list — nothing is hidden.</string>
