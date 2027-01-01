@@ -124,6 +124,28 @@ class Preferences(context: Context) {
         _navConfig.value = config
     }
 
+    /**
+     * Main return state (G5/G6): selected page, scroll, builder flag
+     * and app/type-level Main settings. One encoded string, rides
+     * whole-store backup, re-read by refreshAll after a restore —
+     * same pattern as navConfig.
+     */
+    private val _mainState = MutableStateFlow(
+        com.blife_os.bisto.core.engines.main.MainReturnState.decode(
+            prefs.getString(KEY_MAIN_STATE, null)
+        )
+    )
+    val mainState:
+        StateFlow<com.blife_os.bisto.core.engines.main.MainReturnState> =
+        _mainState.asStateFlow()
+
+    fun setMainState(
+        state: com.blife_os.bisto.core.engines.main.MainReturnState
+    ) {
+        prefs.edit().putString(KEY_MAIN_STATE, state.encode()).apply()
+        _mainState.value = state
+    }
+
     private val _oneThing = MutableStateFlow(readOneThing())
     val oneThing: StateFlow<PinnedTask?> = _oneThing.asStateFlow()
 
@@ -153,6 +175,183 @@ class Preferences(context: Context) {
     )
     /** The looks he saved himself, by name. */
     val savedLooks: StateFlow<List<com.blife_os.bisto.core.Look>> = _looks.asStateFlow()
+
+    /**
+     * Clock section settings (G11, SECTION level): defaults for new
+     * alarms/timers. Individual keys so the settings inventory,
+     * profiles and whole-store backup each see them; per-alarm fields
+     * (ITEM level) override and are never rewritten by a default
+     * change. Re-read by refreshAll after a restore.
+     */
+    private val _clockSettings = MutableStateFlow(readClockSettings())
+    val clockSettings:
+        StateFlow<com.blife_os.bisto.core.engines.clock.ClockSettings> =
+        _clockSettings.asStateFlow()
+
+    private fun readClockSettings():
+        com.blife_os.bisto.core.engines.clock.ClockSettings {
+        val defaults = com.blife_os.bisto.core.engines.clock.ClockSettings()
+        return com.blife_os.bisto.core.engines.clock.ClockSettings(
+            snoozeMinutes = intPref(KEY_CLOCK_SNOOZE_MINUTES, defaults.snoozeMinutes),
+            snoozeMax = intPref(KEY_CLOCK_SNOOZE_MAX, defaults.snoozeMax),
+            gentleWake = prefs.getBoolean(KEY_CLOCK_GENTLE_WAKE, defaults.gentleWake),
+            gentleRampSeconds = intPref(
+                KEY_CLOCK_GENTLE_RAMP, defaults.gentleRampSeconds
+            ),
+            vibrate = prefs.getBoolean(KEY_CLOCK_VIBRATE, defaults.vibrate),
+            defaultTargetKind = prefs.getString(KEY_CLOCK_DEFAULT_TARGET, "")
+                .orEmpty(),
+            use24Hour = prefs.getBoolean(KEY_CLOCK_24H, defaults.use24Hour),
+            showNextAlarm = prefs.getBoolean(
+                KEY_CLOCK_SHOW_NEXT, defaults.showNextAlarm
+            ),
+            alarmSound = prefs.getString(KEY_CLOCK_SOUND, defaults.alarmSound)
+                .orEmpty().ifBlank { defaults.alarmSound }
+        ).clamped()
+    }
+
+    fun setClockSettings(
+        settings: com.blife_os.bisto.core.engines.clock.ClockSettings
+    ) {
+        val fixed = settings.clamped()
+        prefs.edit()
+            .putInt(KEY_CLOCK_SNOOZE_MINUTES, fixed.snoozeMinutes)
+            .putInt(KEY_CLOCK_SNOOZE_MAX, fixed.snoozeMax)
+            .putBoolean(KEY_CLOCK_GENTLE_WAKE, fixed.gentleWake)
+            .putInt(KEY_CLOCK_GENTLE_RAMP, fixed.gentleRampSeconds)
+            .putBoolean(KEY_CLOCK_VIBRATE, fixed.vibrate)
+            .putString(KEY_CLOCK_DEFAULT_TARGET, fixed.defaultTargetKind)
+            .putBoolean(KEY_CLOCK_24H, fixed.use24Hour)
+            .putBoolean(KEY_CLOCK_SHOW_NEXT, fixed.showNextAlarm)
+            .putString(KEY_CLOCK_SOUND, fixed.alarmSound)
+            .apply()
+        _clockSettings.value = fixed
+    }
+
+    /**
+     * User colour rules (G12): role -> hex, one encoded string.
+     * Applied over every theme mode by ui/theme; empty = the shipped
+     * palette exactly. Rides whole-store backup; refreshAll re-reads.
+     */
+    private val _colorRoleRules = MutableStateFlow(
+        com.blife_os.bisto.core.engines.design.ColorRoleRules.decode(
+            prefs.getString(KEY_COLOR_ROLE_RULES, null)
+        )
+    )
+    val colorRoleRules:
+        StateFlow<Map<com.blife_os.bisto.core.engines.design.ColorRole, String>> =
+        _colorRoleRules.asStateFlow()
+
+    fun setColorRoleRule(
+        role: com.blife_os.bisto.core.engines.design.ColorRole,
+        hex: String?
+    ) {
+        val next = _colorRoleRules.value.toMutableMap()
+        val clean = com.blife_os.bisto.core.BlifeColor.normalize(hex)
+        if (clean == null) next.remove(role) else next[role] = clean
+        prefs.edit().putString(
+            KEY_COLOR_ROLE_RULES,
+            com.blife_os.bisto.core.engines.design.ColorRoleRules.encode(next)
+        ).apply()
+        _colorRoleRules.value = next
+    }
+
+    fun clearColorRoleRules() {
+        prefs.edit().remove(KEY_COLOR_ROLE_RULES).apply()
+        _colorRoleRules.value = emptyMap()
+    }
+
+    /**
+     * H10 time inside the app (G12): recording switch, summary
+     * switch, and the per-day log. Turning recording off stops new
+     * sessions; the log stays until cleared here.
+     */
+    private val _appTimeSettings = MutableStateFlow(readAppTimeSettings())
+    val appTimeSettings:
+        StateFlow<com.blife_os.bisto.core.engines.design.AppTimeSettings> =
+        _appTimeSettings.asStateFlow()
+
+    private fun readAppTimeSettings() =
+        com.blife_os.bisto.core.engines.design.AppTimeSettings(
+            recordingEnabled = prefs.getBoolean(KEY_APP_TIME_RECORDING, true),
+            showInSummary = prefs.getBoolean(KEY_APP_TIME_SUMMARY, true)
+        )
+
+    fun setAppTimeSettings(
+        settings: com.blife_os.bisto.core.engines.design.AppTimeSettings
+    ) {
+        prefs.edit()
+            .putBoolean(KEY_APP_TIME_RECORDING, settings.recordingEnabled)
+            .putBoolean(KEY_APP_TIME_SUMMARY, settings.showInSummary)
+            .apply()
+        _appTimeSettings.value = settings
+    }
+
+    private val _appTimeLog = MutableStateFlow(
+        com.blife_os.bisto.core.engines.design.AppTimeLog.decode(
+            prefs.getString(KEY_APP_TIME_LOG, null)
+        )
+    )
+    val appTimeLog: StateFlow<Map<LocalDate, Long>> = _appTimeLog.asStateFlow()
+
+    /** One foreground session, measured by MainActivity. No-op when off. */
+    fun recordAppTimeSession(day: LocalDate, sessionSeconds: Long) {
+        if (!_appTimeSettings.value.recordingEnabled) return
+        val next = com.blife_os.bisto.core.engines.design.AppTimeLog.record(
+            _appTimeLog.value, day, sessionSeconds
+        )
+        if (next == _appTimeLog.value) return
+        prefs.edit().putString(
+            KEY_APP_TIME_LOG,
+            com.blife_os.bisto.core.engines.design.AppTimeLog.encode(next)
+        ).apply()
+        _appTimeLog.value = next
+    }
+
+    fun clearAppTimeLog() {
+        prefs.edit().remove(KEY_APP_TIME_LOG).apply()
+        _appTimeLog.value = emptyMap()
+    }
+
+    /**
+     * External surfaces (G13): widgets, share target, dynamic
+     * shortcuts, lock-screen glance. Each switch really disables its
+     * surface (component state / shortcut removal / notification
+     * cancel / widget content), it does not just hide a setting.
+     */
+    private val _surfaceSettings = MutableStateFlow(readSurfaceSettings())
+    val surfaceSettings:
+        StateFlow<com.blife_os.bisto.core.engines.external.SurfaceSettings> =
+        _surfaceSettings.asStateFlow()
+
+    private fun readSurfaceSettings() =
+        com.blife_os.bisto.core.engines.external.SurfaceSettings(
+            widgetsEnabled = prefs.getBoolean(KEY_SURFACE_WIDGETS, true),
+            shareTargetEnabled = prefs.getBoolean(KEY_SURFACE_SHARE, true),
+            dynamicShortcutsEnabled =
+                prefs.getBoolean(KEY_SURFACE_SHORTCUTS, true),
+            lockGlanceEnabled = prefs.getBoolean(KEY_SURFACE_GLANCE, false),
+            shortcutSectionIds =
+                com.blife_os.bisto.core.engines.external.ShortcutSelection
+                    .decode(prefs.getString(KEY_SHORTCUT_SECTIONS, null))
+        )
+
+    fun setSurfaceSettings(
+        settings: com.blife_os.bisto.core.engines.external.SurfaceSettings
+    ) {
+        prefs.edit()
+            .putBoolean(KEY_SURFACE_WIDGETS, settings.widgetsEnabled)
+            .putBoolean(KEY_SURFACE_SHARE, settings.shareTargetEnabled)
+            .putBoolean(KEY_SURFACE_SHORTCUTS, settings.dynamicShortcutsEnabled)
+            .putBoolean(KEY_SURFACE_GLANCE, settings.lockGlanceEnabled)
+            .putString(
+                KEY_SHORTCUT_SECTIONS,
+                com.blife_os.bisto.core.engines.external.ShortcutSelection
+                    .encode(settings.shortcutSectionIds)
+            )
+            .apply()
+        _surfaceSettings.value = settings
+    }
 
     private val _pet = MutableStateFlow(readPet())
     val pet: StateFlow<PetChoice> = _pet.asStateFlow()
@@ -2058,6 +2257,21 @@ class Preferences(context: Context) {
             com.blife_os.bisto.core.engines.settings.SettingsProfile.decodeAll(
                 prefs.getString(KEY_SETTINGS_PROFILES, null)
             )
+        _mainState.value =
+            com.blife_os.bisto.core.engines.main.MainReturnState.decode(
+                prefs.getString(KEY_MAIN_STATE, null)
+            )
+        _clockSettings.value = readClockSettings()
+        _colorRoleRules.value =
+            com.blife_os.bisto.core.engines.design.ColorRoleRules.decode(
+                prefs.getString(KEY_COLOR_ROLE_RULES, null)
+            )
+        _appTimeSettings.value = readAppTimeSettings()
+        _appTimeLog.value =
+            com.blife_os.bisto.core.engines.design.AppTimeLog.decode(
+                prefs.getString(KEY_APP_TIME_LOG, null)
+            )
+        _surfaceSettings.value = readSurfaceSettings()
     }
 
     fun setPetCorner(corner: PetCorner) {
@@ -2326,6 +2540,16 @@ class Preferences(context: Context) {
         const val KEY_PROFILE_NAME = "profile_name"
         const val KEY_NAV_CONFIG = "nav_config"
         const val KEY_SETTINGS_PROFILES = "settings_profiles"
+        const val KEY_MAIN_STATE = "main_state"
+        const val KEY_CLOCK_SNOOZE_MINUTES = "clock_snooze_minutes"
+        const val KEY_CLOCK_SNOOZE_MAX = "clock_snooze_max"
+        const val KEY_CLOCK_GENTLE_WAKE = "clock_gentle_wake"
+        const val KEY_CLOCK_GENTLE_RAMP = "clock_gentle_ramp_seconds"
+        const val KEY_CLOCK_VIBRATE = "clock_vibrate"
+        const val KEY_CLOCK_DEFAULT_TARGET = "clock_default_target"
+        const val KEY_CLOCK_24H = "clock_use_24h"
+        const val KEY_CLOCK_SHOW_NEXT = "clock_show_next_alarm"
+        const val KEY_CLOCK_SOUND = "clock_alarm_sound"
         const val KEY_PROFILE_EMOJI = "profile_emoji"
         const val KEY_PROFILE_TAGLINE = "profile_tagline"
         const val KEY_PROFILE_AVATAR = "profile_avatar_uri"
@@ -2412,5 +2636,14 @@ class Preferences(context: Context) {
     private const val KEY_IDEAS_INTERACTIONS = "ideas_interactions"
     private const val KEY_NOTES_READING_MOOD = "notes_reading_mood"
     private const val KEY_IDEAS_READING_MOOD = "ideas_reading_mood"
+    private const val KEY_COLOR_ROLE_RULES = "color_role_rules"
+    private const val KEY_APP_TIME_RECORDING = "app_time_recording_enabled"
+    private const val KEY_APP_TIME_SUMMARY = "app_time_show_in_summary"
+    private const val KEY_APP_TIME_LOG = "app_time_log"
+    private const val KEY_SURFACE_WIDGETS = "surface_widgets_enabled"
+    private const val KEY_SURFACE_SHARE = "surface_share_target_enabled"
+    private const val KEY_SURFACE_SHORTCUTS = "surface_dynamic_shortcuts_enabled"
+    private const val KEY_SURFACE_GLANCE = "surface_lock_glance_enabled"
+    private const val KEY_SHORTCUT_SECTIONS = "shortcut_section_ids"
     }
 }

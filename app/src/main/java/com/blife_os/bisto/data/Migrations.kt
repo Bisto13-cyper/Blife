@@ -895,11 +895,148 @@ object BlifeMigrations {
         }
     }
 
+    /**
+     * The exact DDL of the 38 -> 39 step, as data for the plain unit
+     * test. Four new empty tables only (G5 Main Workspace): pages,
+     * groups, placements, layout history, all with UUID text keys.
+     * No existing row is touched; the first Main page is seeded by
+     * MainRepository, not by migration, so a restored older backup
+     * and a fresh install take the same path. Backup v2 is generic
+     * over sqlite_master tables, so the new tables are carried
+     * automatically; an older backup without them leaves Main as it
+     * is and is named in the restore warnings (verified, not assumed:
+     * restore only replaces tables the backup carries).
+     */
+    val MIGRATION_38_39_SQL: List<String> = listOf(
+        "CREATE TABLE IF NOT EXISTS `main_workspaces` (" +
+            "`id` TEXT NOT NULL, " +
+            "`name` TEXT NOT NULL, " +
+            "`mode` TEXT NOT NULL DEFAULT 'DASHBOARD', " +
+            "`position` INTEGER NOT NULL DEFAULT 0, " +
+            "`isPreset` INTEGER NOT NULL DEFAULT 0, " +
+            "`timeRule` TEXT NOT NULL DEFAULT '', " +
+            "`config` TEXT NOT NULL DEFAULT '', " +
+            "`createdAt` INTEGER NOT NULL DEFAULT 0, " +
+            "`updatedAt` INTEGER NOT NULL DEFAULT 0, " +
+            "PRIMARY KEY(`id`))",
+        "CREATE INDEX IF NOT EXISTS `index_main_workspaces_position` " +
+            "ON `main_workspaces` (`position`)",
+        "CREATE TABLE IF NOT EXISTS `main_groups` (" +
+            "`id` TEXT NOT NULL, " +
+            "`workspaceId` TEXT NOT NULL, " +
+            "`name` TEXT NOT NULL, " +
+            "`position` INTEGER NOT NULL DEFAULT 0, " +
+            "`collapsed` INTEGER NOT NULL DEFAULT 0, " +
+            "`config` TEXT NOT NULL DEFAULT '', " +
+            "PRIMARY KEY(`id`))",
+        "CREATE INDEX IF NOT EXISTS `index_main_groups_workspaceId` " +
+            "ON `main_groups` (`workspaceId`)",
+        "CREATE INDEX IF NOT EXISTS `index_main_groups_workspaceId_position` " +
+            "ON `main_groups` (`workspaceId`, `position`)",
+        "CREATE TABLE IF NOT EXISTS `main_placements` (" +
+            "`id` TEXT NOT NULL, " +
+            "`workspaceId` TEXT NOT NULL, " +
+            "`groupId` TEXT, " +
+            "`kind` TEXT NOT NULL DEFAULT 'EMPTY', " +
+            "`sectionId` TEXT NOT NULL DEFAULT '', " +
+            "`itemKind` TEXT NOT NULL DEFAULT '', " +
+            "`itemId` INTEGER NOT NULL DEFAULT 0, " +
+            "`itemStableId` TEXT NOT NULL DEFAULT '', " +
+            "`titleOverride` TEXT NOT NULL DEFAULT '', " +
+            "`position` INTEGER NOT NULL DEFAULT 0, " +
+            "`size` TEXT NOT NULL DEFAULT 'M', " +
+            "`config` TEXT NOT NULL DEFAULT '', " +
+            "PRIMARY KEY(`id`))",
+        "CREATE INDEX IF NOT EXISTS `index_main_placements_workspaceId` " +
+            "ON `main_placements` (`workspaceId`)",
+        "CREATE INDEX IF NOT EXISTS `index_main_placements_groupId` " +
+            "ON `main_placements` (`groupId`)",
+        "CREATE INDEX IF NOT EXISTS `index_main_placements_workspaceId_position` " +
+            "ON `main_placements` (`workspaceId`, `position`)",
+        "CREATE TABLE IF NOT EXISTS `main_layout_history` (" +
+            "`id` TEXT NOT NULL, " +
+            "`workspaceId` TEXT NOT NULL, " +
+            "`createdAt` INTEGER NOT NULL, " +
+            "`label` TEXT NOT NULL DEFAULT '', " +
+            "`snapshotJson` TEXT NOT NULL, " +
+            "PRIMARY KEY(`id`))",
+        "CREATE INDEX IF NOT EXISTS " +
+            "`index_main_layout_history_workspaceId_createdAt` " +
+            "ON `main_layout_history` (`workspaceId`, `createdAt`)"
+    )
+
+    /** 38 -> 39: Main Workspace tables (G5). Additive only. */
+    val MIGRATION_38_39 = object : Migration(38, 39) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            MIGRATION_38_39_SQL.forEach { sql -> db.execSQL(sql) }
+        }
+    }
+
+    /**
+     * The exact DDL of the 39 -> 40 step, as data for the plain unit
+     * test. Two new empty tables only (G11 Clock): alarms and timers,
+     * UUID text keys like Main Workspace. No existing row is touched.
+     * Backup v2 is generic over sqlite_master tables, so the new
+     * tables are carried automatically; an older backup without them
+     * leaves Clock as it is and is named in the restore warnings.
+     * After a restore, ClockScheduler re-arms every enabled alarm
+     * and running timer (BackupRepository hook, app start, boot).
+     */
+    val MIGRATION_39_40_SQL: List<String> = listOf(
+        "CREATE TABLE IF NOT EXISTS `clock_alarms` (" +
+            "`id` TEXT NOT NULL, " +
+            "`hour` INTEGER NOT NULL, " +
+            "`minute` INTEGER NOT NULL, " +
+            "`label` TEXT NOT NULL DEFAULT '', " +
+            "`purpose` TEXT NOT NULL DEFAULT '', " +
+            "`repeatMask` INTEGER NOT NULL DEFAULT 0, " +
+            "`enabled` INTEGER NOT NULL DEFAULT 1, " +
+            "`targetKind` TEXT NOT NULL DEFAULT 'NONE', " +
+            "`targetId` INTEGER NOT NULL DEFAULT 0, " +
+            "`targetTitle` TEXT NOT NULL DEFAULT '', " +
+            "`snoozeMinutes` INTEGER NOT NULL DEFAULT 5, " +
+            "`snoozeMax` INTEGER NOT NULL DEFAULT 3, " +
+            "`snoozesUsed` INTEGER NOT NULL DEFAULT 0, " +
+            "`snoozedUntil` INTEGER NOT NULL DEFAULT 0, " +
+            "`gentleWake` INTEGER NOT NULL DEFAULT 1, " +
+            "`vibrate` INTEGER NOT NULL DEFAULT 1, " +
+            "`nextTriggerAt` INTEGER NOT NULL DEFAULT 0, " +
+            "`createdAt` INTEGER NOT NULL DEFAULT 0, " +
+            "`updatedAt` INTEGER NOT NULL DEFAULT 0, " +
+            "PRIMARY KEY(`id`))",
+        "CREATE INDEX IF NOT EXISTS `index_clock_alarms_enabled` " +
+            "ON `clock_alarms` (`enabled`)",
+        "CREATE INDEX IF NOT EXISTS `index_clock_alarms_nextTriggerAt` " +
+            "ON `clock_alarms` (`nextTriggerAt`)",
+        "CREATE TABLE IF NOT EXISTS `clock_timers` (" +
+            "`id` TEXT NOT NULL, " +
+            "`label` TEXT NOT NULL DEFAULT '', " +
+            "`durationMs` INTEGER NOT NULL, " +
+            "`state` TEXT NOT NULL DEFAULT 'IDLE', " +
+            "`endAtMs` INTEGER NOT NULL DEFAULT 0, " +
+            "`remainingMs` INTEGER NOT NULL DEFAULT 0, " +
+            "`position` INTEGER NOT NULL DEFAULT 0, " +
+            "`createdAt` INTEGER NOT NULL DEFAULT 0, " +
+            "`updatedAt` INTEGER NOT NULL DEFAULT 0, " +
+            "PRIMARY KEY(`id`))",
+        "CREATE INDEX IF NOT EXISTS `index_clock_timers_state` " +
+            "ON `clock_timers` (`state`)",
+        "CREATE INDEX IF NOT EXISTS `index_clock_timers_position` " +
+            "ON `clock_timers` (`position`)"
+    )
+
+    /** 39 -> 40: Clock alarms/timers tables (G11). Additive only. */
+    val MIGRATION_39_40 = object : Migration(39, 40) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            MIGRATION_39_40_SQL.forEach { sql -> db.execSQL(sql) }
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
         MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
         MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32,
         MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36,
-        MIGRATION_36_37, MIGRATION_37_38
+        MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39, MIGRATION_39_40
     )
 }

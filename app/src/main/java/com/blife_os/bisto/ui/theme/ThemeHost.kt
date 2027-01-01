@@ -69,6 +69,7 @@ fun BlifeThemeHost(
 ) {
     val settings by preferences.theme.collectAsStateWithLifecycle()
     val look by preferences.look.collectAsStateWithLifecycle()
+    val roleRules by preferences.colorRoleRules.collectAsStateWithLifecycle()
     var minute by remember { mutableIntStateOf(nowMinute()) }
 
     val context = LocalContext.current
@@ -146,8 +147,10 @@ fun BlifeThemeHost(
         }
     }
     if (look.isBlife) {
-        BlifeTheme(mode = resolved.mode, accent = resolved.accent) { body() }
+        BlifeTheme(
+            mode = resolved.mode, accent = resolved.accent, roleRules = roleRules
+        ) { body() }
     } else {
-        BlifeTheme(look = look) { body() }
+        BlifeTheme(look = look, roleRules = roleRules) { body() }
     }
 }

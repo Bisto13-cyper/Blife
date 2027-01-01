@@ -48,7 +48,7 @@ class Migration3334Test {
     @Test
     fun `the chain runs unbroken from 1 to 38`() {
         val all = BlifeMigrations.ALL
-        assertEquals(37, all.size)
+        assertEquals(38, all.size)
         all.forEachIndexed { index, migration ->
             assertEquals(index + 1, migration.startVersion)
             assertEquals(index + 2, migration.endVersion)

@@ -71,9 +71,12 @@ import com.blife_os.bisto.ui.sheets.SheetsScreen
 import com.blife_os.bisto.ui.shell.BlifeSectionRegistry
 import com.blife_os.bisto.ui.shell.SectionIds
 import com.blife_os.bisto.ui.shell.defaultNavigationConfig
+import com.blife_os.bisto.ui.shell.moreEligibleIds
 import com.blife_os.bisto.ui.shell.sectionIcon
 import com.blife_os.bisto.ui.shell.sectionLabelRes
 import com.blife_os.bisto.ui.today.TodayScreen
+import com.blife_os.bisto.ui.main.MainCallbacks
+import com.blife_os.bisto.ui.main.MainScreen
 
 /** Sections whose content lives inside the shell; others open by route. */
 private val inPlaceSections = setOf(
@@ -120,7 +123,7 @@ fun HomeScreen(
         val base = if (storedConfig.slots.all { it == null } &&
             storedConfig.moreEntries.isEmpty()
         ) defaultNavigationConfig() else storedConfig
-        base.validated(knownIds)
+        base.validated(knownIds, moreEligibleIds = moreEligibleIds())
     }
     var selected by rememberSaveable {
         mutableStateOf(
@@ -258,13 +261,46 @@ fun HomeScreen(
                                 onOpenProject = onOpenProject,
                                 onOpenPeople = onOpenPeople
                             )
-                            else -> TodayScreen(
+                            SectionIds.TASKS -> TodayScreen(
                                 onAddTask = onAddTask,
                                 onOpenTask = onOpenTask,
                                 onOpenSearch = onOpenSearch,
                                 onOpenBlocks = onOpenMore,
                                 onOpenReview = onOpenReview,
                                 onOpenSettings = onOpenSettings
+                            )
+                            // Main (G6): the workspace pages replace the
+                            // old Today fallback; Today stays reachable
+                            // as the Tasks section and its own route.
+                            else -> MainScreen(
+                                callbacks = MainCallbacks(
+                                    onOpenSectionRoute = { route ->
+                                        val def = BlifeSectionRegistry.byRoute(route)
+                                        if (def != null) openSection(def.id)
+                                        else onOpenSection(route)
+                                    },
+                                    onOpenItem = { kind, id ->
+                                        when (kind) {
+                                            "note" -> onOpenNote(id)
+                                            "idea" -> onOpenIdea(id)
+                                            "sheet" -> onOpenSheet(id)
+                                            "project" -> onOpenProject(id)
+                                            "task" -> onOpenTask(id)
+                                            "person" -> onOpenSection("person/$id")
+                                            "roadmap" -> onOpenSection("roadmap/$id")
+                                            else -> Unit
+                                        }
+                                    },
+                                    onQuickAction = { action ->
+                                        when (action) {
+                                            "task" -> onAddTask()
+                                            "note" -> onOpenNote(0L)
+                                            "idea" -> onOpenIdea(0L)
+                                            "sheet" -> onOpenSheet(0L)
+                                            else -> Unit
+                                        }
+                                    }
+                                )
                             )
                         }
                     }

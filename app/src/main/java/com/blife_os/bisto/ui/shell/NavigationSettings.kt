@@ -57,10 +57,10 @@ fun NavigationSettingsSection() {
         val base = if (stored.slots.all { it == null } && stored.moreEntries.isEmpty()) {
             defaultNavigationConfig()
         } else stored
-        base.validated(knownIds)
+        base.validated(knownIds, moreEligibleIds = moreEligibleIds())
     }
     fun update(next: NavigationConfig) =
-        preferences.setNavConfig(next.validated(knownIds))
+        preferences.setNavConfig(next.validated(knownIds, moreEligibleIds = moreEligibleIds()))
 
     var pickingSlot by remember { mutableStateOf<Int?>(null) }
     var pickingStart by remember { mutableStateOf(false) }

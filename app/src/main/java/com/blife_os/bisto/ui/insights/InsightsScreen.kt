@@ -75,6 +75,22 @@ class InsightsViewModel(application: Application) : AndroidViewModel(application
     private val _messageText = MutableStateFlow<String?>(null)
     val messageText: StateFlow<String?> = _messageText.asStateFlow()
 
+    /** G12 error-with-recovery: failures and partial imports land here. */
+    private val _recovery =
+        MutableStateFlow<com.blife_os.bisto.core.engines.design.RecoveryError?>(null)
+    val recovery:
+        StateFlow<com.blife_os.bisto.core.engines.design.RecoveryError?> =
+        _recovery.asStateFlow()
+
+    /** Which fix the recovery dialog's Fix button retries. */
+    var recoveryFixKind: String = ""
+        private set
+
+    fun consumeRecovery() {
+        _recovery.value = null
+        recoveryFixKind = ""
+    }
+
     /** A backup file read and previewed, waiting for the writer to confirm. */
     private val _pendingImport = MutableStateFlow<Pair<String, BackupPreview>?>(null)
     val pendingImport: StateFlow<Pair<String, BackupPreview>?> = _pendingImport.asStateFlow()
@@ -122,10 +138,20 @@ class InsightsViewModel(application: Application) : AndroidViewModel(application
                     _message.value = R.string.insights_export_ready
                 }
                 .onFailure { failure ->
-                    _messageText.value = app.getString(
-                        R.string.backup_export_failed,
-                        failure.message ?: failure.javaClass.simpleName
-                    )
+                    recoveryFixKind = "export"
+                    _recovery.value =
+                        com.blife_os.bisto.core.engines.design.RecoveryReports
+                            .exportFailed(
+                                title = app.getString(R.string.recovery_export_title),
+                                savedSentence = app.getString(
+                                    R.string.recovery_export_saved
+                                ),
+                                lostSentence = app.getString(
+                                    R.string.recovery_export_lost
+                                ),
+                                detail = failure.message
+                                    ?: failure.javaClass.simpleName
+                            )
                 }
         }
     }
@@ -138,10 +164,20 @@ class InsightsViewModel(application: Application) : AndroidViewModel(application
                     _message.value = R.string.insights_export_ready
                 }
                 .onFailure { failure ->
-                    _messageText.value = app.getString(
-                        R.string.backup_export_failed,
-                        failure.message ?: failure.javaClass.simpleName
-                    )
+                    recoveryFixKind = "export_md"
+                    _recovery.value =
+                        com.blife_os.bisto.core.engines.design.RecoveryReports
+                            .exportFailed(
+                                title = app.getString(R.string.recovery_export_title),
+                                savedSentence = app.getString(
+                                    R.string.recovery_export_saved
+                                ),
+                                lostSentence = app.getString(
+                                    R.string.recovery_export_lost
+                                ),
+                                detail = failure.message
+                                    ?: failure.javaClass.simpleName
+                            )
                 }
         }
     }
@@ -152,10 +188,20 @@ class InsightsViewModel(application: Application) : AndroidViewModel(application
             runCatching { app.backupRepository.previewImport(text) }
                 .onSuccess { preview -> _pendingImport.value = text to preview }
                 .onFailure { failure ->
-                    _messageText.value = app.getString(
-                        R.string.backup_preview_failed,
-                        failure.message ?: failure.javaClass.simpleName
-                    )
+                    recoveryFixKind = "import"
+                    _recovery.value =
+                        com.blife_os.bisto.core.engines.design.RecoveryReports
+                            .importFailed(
+                                title = app.getString(R.string.recovery_import_title),
+                                savedSentence = app.getString(
+                                    R.string.recovery_import_saved
+                                ),
+                                lostSentence = app.getString(
+                                    R.string.recovery_preview_lost
+                                ),
+                                detail = failure.message
+                                    ?: failure.javaClass.simpleName
+                            )
                 }
         }
     }
@@ -171,27 +217,50 @@ class InsightsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             runCatching { app.backupRepository.importJsonDetailed(pending.first) }
                 .onSuccess { result ->
-                    _messageText.value = buildString {
-                        append(
-                            app.getString(
-                                R.string.backup_import_result, result.importedRows
-                            )
+                    if (result.skippedTables.isEmpty() &&
+                        result.warnings.isEmpty()
+                    ) {
+                        _messageText.value = app.getString(
+                            R.string.backup_import_result, result.importedRows
                         )
-                        if (result.skippedTables.isNotEmpty()) {
-                            append("\n")
-                            append(result.skippedTables.joinToString(", "))
-                        }
-                        result.warnings.forEach { warning ->
-                            append("\n").append(warning)
-                        }
+                    } else {
+                        recoveryFixKind = ""
+                        _recovery.value =
+                            com.blife_os.bisto.core.engines.design
+                                .RecoveryReports.importPartial(
+                                    title = app.getString(
+                                        R.string.recovery_import_partial_title
+                                    ),
+                                    savedSentence = app.getString(
+                                        R.string.recovery_import_partial_saved,
+                                        result.importedRows,
+                                        result.restoredAssets,
+                                        result.restoredPreferences
+                                    ),
+                                    skippedTables = result.skippedTables,
+                                    warnings = result.warnings,
+                                    lostPrefix = app.getString(
+                                        R.string.recovery_skipped_table
+                                    )
+                                )
                     }
                     refresh()
                 }
                 .onFailure { failure ->
-                    _messageText.value = app.getString(
-                        R.string.backup_import_failed,
-                        failure.message ?: failure.javaClass.simpleName
-                    )
+                    recoveryFixKind = "import"
+                    _recovery.value =
+                        com.blife_os.bisto.core.engines.design.RecoveryReports
+                            .importFailed(
+                                title = app.getString(R.string.recovery_import_title),
+                                savedSentence = app.getString(
+                                    R.string.recovery_import_saved
+                                ),
+                                lostSentence = app.getString(
+                                    R.string.recovery_import_lost
+                                ),
+                                detail = failure.message
+                                    ?: failure.javaClass.simpleName
+                            )
                 }
         }
     }
@@ -211,6 +280,7 @@ fun InsightsScreen(onBack: () -> Unit, viewModel: InsightsViewModel = viewModel(
     val message by viewModel.message.collectAsStateWithLifecycle()
     val messageText by viewModel.messageText.collectAsStateWithLifecycle()
     val pendingImport by viewModel.pendingImport.collectAsStateWithLifecycle()
+    val recovery by viewModel.recovery.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var pendingExport by remember { mutableStateOf<String?>(null) }
@@ -278,6 +348,36 @@ fun InsightsScreen(onBack: () -> Unit, viewModel: InsightsViewModel = viewModel(
                     RowLine(stringResource(R.string.insights_sleep), SleepStats.formatDuration(week.sleepAverageMinutes))
                     RowLine(stringResource(R.string.insights_spent), BudgetMath.formatMoney(week.spentMinor))
                     RowLine(stringResource(R.string.insights_achievements), week.achievements.toString())
+                }
+                // H10: time inside the app itself, its own row, off-able
+                // in Settings -> Design. Not task time.
+                val appPrefs = remember(context) {
+                    (context.applicationContext as BlifeApplication).preferences
+                }
+                val appTimeSettings by appPrefs.appTimeSettings
+                    .collectAsStateWithLifecycle()
+                val appTimeLog by appPrefs.appTimeLog
+                    .collectAsStateWithLifecycle()
+                if (appTimeSettings.showInSummary) {
+                    val today = LocalDate.now()
+                    RowLine(
+                        stringResource(R.string.insights_app_time_today),
+                        com.blife_os.bisto.core.engines.design.AppTimeLog
+                            .format(
+                                com.blife_os.bisto.core.engines.design
+                                    .AppTimeLog.secondsOn(appTimeLog, today)
+                            )
+                    )
+                    RowLine(
+                        stringResource(R.string.insights_app_time_week),
+                        com.blife_os.bisto.core.engines.design.AppTimeLog
+                            .format(
+                                com.blife_os.bisto.core.engines.design
+                                    .AppTimeLog.secondsBetween(
+                                        appTimeLog, today.minusDays(6), today
+                                    )
+                            )
+                    )
                 }
             }
             item {
@@ -378,6 +478,38 @@ fun InsightsScreen(onBack: () -> Unit, viewModel: InsightsViewModel = viewModel(
             dismissButton = {
                 OutlinedButton(onClick = { viewModel.cancelImport() }) {
                     Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
+    }
+
+    recovery?.let { error ->
+        com.blife_os.bisto.ui.components.RecoveryErrorDialog(
+            error = error,
+            onAction = { action ->
+                val fixKind = viewModel.recoveryFixKind
+                viewModel.consumeRecovery()
+                when (action) {
+                    com.blife_os.bisto.core.engines.design.RecoveryAction.FIX ->
+                        when (fixKind) {
+                            "import" -> openFile.launch(
+                                arrayOf("application/json", "text/plain", "*/*")
+                            )
+                            "export_md" -> viewModel.exportMarkdown { text ->
+                                pendingExport = text
+                                saveFile.launch("blife-backup.md")
+                            }
+                            else -> viewModel.exportJson { text ->
+                                pendingExport = text
+                                saveFile.launch("blife-backup.json")
+                            }
+                        }
+                    com.blife_os.bisto.core.engines.design.RecoveryAction.EXPORT ->
+                        viewModel.exportJson { text ->
+                            pendingExport = text
+                            saveFile.launch("blife-backup.json")
+                        }
+                    else -> Unit
                 }
             }
         )

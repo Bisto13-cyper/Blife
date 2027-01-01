@@ -26,6 +26,23 @@ class NavigationConfigTest {
     }
 
     @Test
+    fun `validation appends newly added sections to more`() {
+        // Existing user config from before Clock existed (G11).
+        val config = NavigationConfig(
+            slots = listOf("ideas", "sheets", "notes", "works"),
+            moreEntries = listOf("people"),
+            moreHidden = setOf("people")
+        ).validated(
+            known + "clock",
+            moreEligibleIds = listOf("ideas", "people", "clock", "search")
+        )
+        // Slotted and already-in-More sections are not duplicated,
+        // the new one lands in More, hidden stays hidden.
+        assertEquals(listOf("people", "clock"), config.moreEntries)
+        assertEquals(listOf("clock"), config.visibleMore())
+    }
+
+    @Test
     fun `withSlot moves instead of duplicating and can empty`() {
         val config = NavigationConfig(slots = listOf("ideas", "sheets", "notes", "works"))
         val moved = config.withSlot(3, "ideas")

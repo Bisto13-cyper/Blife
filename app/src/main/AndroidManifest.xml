@@ -17,6 +17,13 @@
         android:name="android.permission.BLUETOOTH_ADMIN"
         android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Clock (G11): exact alarms are requested in-app with an explanation and an
+         inexact fallback; boot reschedules; vibration is the gentle-wake ramp.
+         No INTERNET: everything is local. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
     <application
         android:name=".BlifeApplication"
@@ -39,7 +46,92 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Static app shortcuts (G13); dynamic ones are user-chosen
+                 in Settings -> Surfaces. -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- Share target (G13): text shared from other apps, filed only
+             where the user chooses. Disable-able in Settings -> Surfaces
+             (component disabled, removed from the share sheet). -->
+        <activity
+            android:name=".external.ShareCaptureActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/share_target_label"
+            android:theme="@style/Theme.Blife">
+            <intent-filter android:label="@string/share_target_label">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!-- Home-screen widgets (G13): next alarm / one-thing and the
+             2x2 room glance. Updated on alarm change and app start;
+             no periodic polling, no network. -->
+        <receiver
+            android:name=".external.NextAlarmWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_next_alarm_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_next_alarm_info" />
+        </receiver>
+
+        <receiver
+            android:name=".external.RoomGlanceWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_room_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_room_glance_info" />
+        </receiver>
+
+        <activity
+            android:name=".external.WidgetConfigActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/widget_config_title"
+            android:theme="@style/Theme.Blife">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <!-- Clock ring screen: wakes over the lock screen. -->
+        <activity
+            android:name=".clock.AlarmRingActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:label="@string/clock_title"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:theme="@style/Theme.Blife"
+            android:turnScreenOn="true" />
+
+        <receiver
+            android:name=".clock.AlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".clock.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Read-only sharing of copied note attachments with viewer apps. -->
         <provider

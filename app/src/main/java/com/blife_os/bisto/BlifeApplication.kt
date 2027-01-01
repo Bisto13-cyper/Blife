@@ -15,11 +15,14 @@ import com.blife_os.bisto.data.repository.SleepRepository
 import com.blife_os.bisto.data.repository.TimeRepository
 import com.blife_os.bisto.data.vault.VaultRepository
 import com.blife_os.bisto.data.repository.SearchRepository
+import com.blife_os.bisto.data.repository.MainRepository
+import com.blife_os.bisto.data.repository.ClockRepository
 import com.blife_os.bisto.data.repository.RoadmapRepository
 import com.blife_os.bisto.data.repository.SideRepository
 import com.blife_os.bisto.data.repository.TaskRepository
 import com.blife_os.bisto.notifications.Notifications
 import com.blife_os.bisto.work.ReminderScheduler
+import kotlinx.coroutines.launch
 
 /**
  * Manual dependency container. Small enough that a DI framework would be noise;
@@ -37,6 +40,12 @@ class BlifeApplication : Application() {
         SearchRepository(database) { preferences.notesThemes.value }
     }
     val habitRepository: HabitRepository by lazy { HabitRepository(database) }
+    val mainRepository: MainRepository by lazy {
+        MainRepository(database, searchRepository)
+    }
+    val clockRepository: ClockRepository by lazy {
+        ClockRepository(database, this)
+    }
     val vaultRepository: VaultRepository by lazy { VaultRepository(database) }
     val notesRepository: NotesRepository by lazy {
         NotesRepository(database) { preferences.protectedFilePaths() }
@@ -64,6 +73,22 @@ class BlifeApplication : Application() {
             previous?.uncaughtException(thread, error)
         }
         Notifications.ensureChannel(this)
+        com.blife_os.bisto.clock.ClockNotifications.ensureChannels(this)
+        // Clock (G11): re-arm alarms/timers from the database on
+        // every app start — covers restore-then-restart and any
+        // trigger the system dropped. Boot has its own receiver.
+        kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.Dispatchers.IO
+        ).launch {
+            runCatching {
+                com.blife_os.bisto.clock.ClockScheduler
+                    .rescheduleAll(this@BlifeApplication)
+            }
+        }
+        // External surfaces (G13): widgets/glance refresh and the
+        // share-target/shortcut switches re-applied on every start,
+        // so a restore or an update cannot leave them stale.
+        com.blife_os.bisto.external.ExternalSurfacesManager.applyAll(this)
         ReminderScheduler.scheduleDailyMaintenance(this)
         ReminderScheduler.scheduleReminderSweep(this)
     }

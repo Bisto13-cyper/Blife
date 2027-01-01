@@ -90,6 +90,28 @@ val BlifeCommandRegistry: CommandRegistry = CommandRegistry().registerAll(
             sectionId = SectionIds.POMODORO
         ),
         CommandDef(
+            id = "alarm", aliases = listOf("alarm", "منبه"),
+            titleEn = "Alarms", titleAr = "المنبهات",
+            descriptionEn = "Open alarms", descriptionAr = "افتح المنبهات",
+            category = "open", keywords = listOf("clock", "ساعة", "wake", "استيقاظ"),
+            sectionId = SectionIds.CLOCK
+        ),
+        CommandDef(
+            id = "timer", aliases = listOf("timer", "مؤقت"),
+            titleEn = "Timers", titleAr = "المؤقتات",
+            descriptionEn = "Open timers", descriptionAr = "افتح المؤقتات",
+            category = "open", keywords = listOf("countdown", "عد"),
+            sectionId = SectionIds.CLOCK
+        ),
+        CommandDef(
+            id = "stopwatch", aliases = listOf("stopwatch", "إيقاف"),
+            titleEn = "Stopwatch", titleAr = "ساعة الإيقاف",
+            descriptionEn = "Open the stopwatch",
+            descriptionAr = "افتح ساعة الإيقاف",
+            category = "open", keywords = listOf("lap", "لفة"),
+            sectionId = SectionIds.CLOCK
+        ),
+        CommandDef(
             id = "settings", aliases = listOf("settings", "إعدادات"),
             titleEn = "Settings", titleAr = "الإعدادات",
             descriptionEn = "Open settings", descriptionAr = "فتح الإعدادات",

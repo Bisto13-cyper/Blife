@@ -42,6 +42,8 @@ import com.blife_os.bisto.data.dao.NoteBlockDao
 import com.blife_os.bisto.data.dao.NotePageDao
 import com.blife_os.bisto.data.dao.RelationDao
 import com.blife_os.bisto.data.dao.HistoryDao
+import com.blife_os.bisto.data.dao.MainDao
+import com.blife_os.bisto.data.dao.ClockDao
 import com.blife_os.bisto.data.entity.DocumentGroupEntity
 import com.blife_os.bisto.data.entity.RelationEntity
 import com.blife_os.bisto.data.entity.HistoryBlobEntity
@@ -99,6 +101,12 @@ import com.blife_os.bisto.data.entity.SleepLogEntity
 import com.blife_os.bisto.data.entity.TaskEntity
 import com.blife_os.bisto.data.entity.TimeEntryEntity
 import com.blife_os.bisto.data.entity.VaultEntryEntity
+import com.blife_os.bisto.data.entity.MainGroupEntity
+import com.blife_os.bisto.data.entity.MainLayoutHistoryEntity
+import com.blife_os.bisto.data.entity.MainPlacementEntity
+import com.blife_os.bisto.data.entity.MainWorkspaceEntity
+import com.blife_os.bisto.data.entity.ClockAlarmEntity
+import com.blife_os.bisto.data.entity.ClockTimerEntity
 
 /**
  * Every block of the plan has its table here, including the blocks that ship later,
@@ -153,9 +161,15 @@ import com.blife_os.bisto.data.entity.VaultEntryEntity
         DocumentGroupEntity::class,
         RelationEntity::class,
         HistoryBlobEntity::class,
-        HistoryVersionEntity::class
+        HistoryVersionEntity::class,
+        MainWorkspaceEntity::class,
+        MainGroupEntity::class,
+        MainPlacementEntity::class,
+        MainLayoutHistoryEntity::class,
+        ClockAlarmEntity::class,
+        ClockTimerEntity::class
     ],
-    version = 38,
+    version = 40,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -218,6 +232,10 @@ abstract class BlifeDatabase : RoomDatabase() {
     abstract fun relationDao(): RelationDao
 
     abstract fun historyDao(): HistoryDao
+
+    abstract fun mainDao(): MainDao
+
+    abstract fun clockDao(): ClockDao
 
     companion object {
         const val NAME = "blife.db"

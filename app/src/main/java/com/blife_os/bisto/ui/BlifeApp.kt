@@ -62,6 +62,7 @@ object Routes {
     const val IDEAS = "ideas"
     const val GOALS = "goals"
     const val POMODORO = "pomodoro"
+    const val CLOCK = "clock"
     const val INSIGHTS = "insights"
     const val TASK_EDITOR = "task/{taskId}"
     const val SETTINGS = "settings"
@@ -105,8 +106,20 @@ object Routes {
 }
 
 @Composable
-fun BlifeApp() {
+fun BlifeApp(
+    routeRequest: androidx.compose.runtime.State<String?>? = null,
+    onRouteConsumed: () -> Unit = {}
+) {
     val navController = rememberNavController()
+    // Alarm dismiss / notification deep links (G11): MainActivity
+    // hands the requested route here; navigate once, then consume.
+    val requestedRoute = routeRequest?.value
+    androidx.compose.runtime.LaunchedEffect(requestedRoute) {
+        if (!requestedRoute.isNullOrBlank()) {
+            navController.navigate(requestedRoute)
+            onRouteConsumed()
+        }
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     // Related Items tap-to-open (Phase 9): relations carry stable ids, routes
@@ -286,6 +299,12 @@ fun BlifeApp() {
         }
         composable(Routes.POMODORO) {
             PomodoroScreen(onBack = { navController.popBackStack() })
+        }
+        composable(Routes.CLOCK) {
+            com.blife_os.bisto.ui.clock.ClockScreen(
+                onBack = { navController.popBackStack() },
+                onOpenFocus = { navController.navigate(Routes.POMODORO) }
+            )
         }
         composable(Routes.INSIGHTS) {
             InsightsScreen(onBack = { navController.popBackStack() })
@@ -479,6 +498,7 @@ fun BlifeApp() {
                         "roadmap" -> Routes.ROADMAP
                         "project" -> Routes.PROJECTS
                         "focus" -> Routes.POMODORO
+                        "alarm", "timer", "stopwatch" -> Routes.CLOCK
                         "settings" -> Routes.SETTINGS
                         "open" -> com.blife_os.bisto.ui.shell.BlifeSectionRegistry
                             .all().firstOrNull { def ->

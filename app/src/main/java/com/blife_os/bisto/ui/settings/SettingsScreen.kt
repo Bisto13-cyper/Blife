@@ -139,7 +139,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 private data class FeatureCopy(val feature: Feature, val title: Int, val body: Int)
 
 /** Where the settings are, one page at a time instead of everything stacked on one screen. */
-private enum class SettingsRoute { HUB, APPEARANCE, THEMES, PEOPLE, FEATURES, HISTORY, SHORTCUTS, CRASH, COLORS, NAVIGATION, PROFILES }
+private enum class SettingsRoute { HUB, APPEARANCE, THEMES, PEOPLE, FEATURES, HISTORY, SHORTCUTS, CRASH, COLORS, NAVIGATION, PROFILES, DESIGN, SURFACES }
 
 /**
  * Settings is a list of sections, and each section opens on its own page. Nothing here is a pile
@@ -170,7 +170,9 @@ fun SettingsScreen(
             onCrash = { route = SettingsRoute.CRASH },
             onColors = { route = SettingsRoute.COLORS },
             onNavigation = { route = SettingsRoute.NAVIGATION },
-            onProfiles = { route = SettingsRoute.PROFILES }
+            onProfiles = { route = SettingsRoute.PROFILES },
+            onDesign = { route = SettingsRoute.DESIGN },
+            onSurfaces = { route = SettingsRoute.SURFACES }
         )
         // Looks is its own full screen now, opened from settings: the saved looks first, then the
         // editor for the one he is working on.
@@ -217,6 +219,20 @@ fun SettingsScreen(
         ) {
             SmartColorsSection()
         }
+        SettingsRoute.DESIGN -> SectionScreen(
+            title = R.string.design_title,
+            body = R.string.design_body,
+            onBack = backToHub
+        ) {
+            DesignSection()
+        }
+        SettingsRoute.SURFACES -> SectionScreen(
+            title = R.string.surfaces_title,
+            body = R.string.surfaces_body,
+            onBack = backToHub
+        ) {
+            SurfacesSection()
+        }
     }
 }
 
@@ -232,7 +248,9 @@ private fun SettingsHub(
     onCrash: () -> Unit,
     onColors: () -> Unit,
     onNavigation: () -> Unit,
-    onProfiles: () -> Unit
+    onProfiles: () -> Unit,
+    onDesign: () -> Unit,
+    onSurfaces: () -> Unit
 ) {
     Scaffold(
         topBar = {
@@ -310,6 +328,18 @@ private fun SettingsHub(
                         title = stringResource(R.string.profiles_title),
                         body = stringResource(R.string.profiles_body),
                         onClick = onProfiles
+                    )
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = stringResource(R.string.design_title),
+                        body = stringResource(R.string.design_body),
+                        onClick = onDesign
+                    )
+                    SettingsDivider()
+                    SettingsNavRow(
+                        title = stringResource(R.string.surfaces_title),
+                        body = stringResource(R.string.surfaces_body),
+                        onClick = onSurfaces
                     )
                     SettingsDivider()
                     SettingsNavRow(

@@ -9,10 +9,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -161,14 +158,76 @@ private val BlifeColorScheme = darkColorScheme(
     scrim = Color(0xCC000000)
 )
 
-private val BlifeTypography = Typography(
-    headlineSmall = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold),
-    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium),
-    bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 22.sp),
-    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
-    labelLarge = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
-    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
-)
+/**
+ * G12: typography comes from the design-language tokens
+ * (core/engines/design/TypeScale via [BlifeType]). Roles the app
+ * already used keep their exact shipped sizes; Arabic line heights
+ * are taller; system font scaling multiplies the sp scale untouched.
+ */
+@Composable
+private fun blifeTypography(): Typography =
+    androidx.compose.runtime.remember(isArabicLocale()) {
+        BlifeType.typography(isArabicLocale())
+    }
+
+/**
+ * User colour rules (G12) laid over a scheme. With no rules the
+ * scheme is returned untouched — current colours are kept exactly.
+ * Success/warning have no Material slot; they stay available as role
+ * colours via [resolvedRoleColors] for components that paint them.
+ */
+private fun applyRoleRules(
+    scheme: ColorScheme,
+    mode: com.blife_os.bisto.core.engines.design.DesignMode,
+    rules: Map<com.blife_os.bisto.core.engines.design.ColorRole, String>
+): ColorScheme {
+    if (rules.isEmpty()) return scheme
+    val colors = resolvedRoleColors(mode, rules)
+    fun role(
+        role: com.blife_os.bisto.core.engines.design.ColorRole,
+        fallback: Color
+    ): Color = if (role in rules) colors[role] ?: fallback else fallback
+    val text = role(
+        com.blife_os.bisto.core.engines.design.ColorRole.TEXT, scheme.onSurface
+    )
+    val secondary = role(
+        com.blife_os.bisto.core.engines.design.ColorRole.TEXT_SECONDARY,
+        scheme.onSurfaceVariant
+    )
+    val surface = role(
+        com.blife_os.bisto.core.engines.design.ColorRole.SURFACE, scheme.surface
+    )
+    val raised = role(
+        com.blife_os.bisto.core.engines.design.ColorRole.SURFACE_RAISED,
+        scheme.surfaceVariant
+    )
+    val outline = role(
+        com.blife_os.bisto.core.engines.design.ColorRole.OUTLINE, scheme.outline
+    )
+    return scheme.copy(
+        primary = role(
+            com.blife_os.bisto.core.engines.design.ColorRole.ACCENT, scheme.primary
+        ),
+        background = role(
+            com.blife_os.bisto.core.engines.design.ColorRole.BACKGROUND,
+            scheme.background
+        ),
+        surface = surface,
+        surfaceContainer = surface,
+        surfaceVariant = raised,
+        surfaceContainerHigh = raised,
+        onBackground = text,
+        onSurface = text,
+        onPrimaryContainer = text,
+        secondary = secondary,
+        onSurfaceVariant = secondary,
+        outline = outline,
+        outlineVariant = outline,
+        error = role(
+            com.blife_os.bisto.core.engines.design.ColorRole.DANGER, scheme.error
+        )
+    )
+}
 
 private val BlifeShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
@@ -185,7 +244,7 @@ private val BlifeShapes = Shapes(
 fun BlifeTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = BlifeColorScheme,
-        typography = BlifeTypography,
+        typography = blifeTypography(),
         shapes = BlifeShapes,
         content = content
     )
@@ -197,12 +256,28 @@ fun BlifeTheme(content: @Composable () -> Unit) {
  * it changes nothing at all.
  */
 @Composable
-fun BlifeTheme(look: Look, content: @Composable () -> Unit) {
+fun BlifeTheme(
+    look: Look,
+    roleRules: Map<com.blife_os.bisto.core.engines.design.ColorRole, String> =
+        emptyMap(),
+    content: @Composable () -> Unit
+) {
     val safe = Looks.withReadableInk(look)
-    val scheme = remember(safe) { if (safe.isBlife) BlifeColorScheme else schemeFor(safe) }
+    val base = remember(safe) { if (safe.isBlife) BlifeColorScheme else schemeFor(safe) }
+    val scheme = remember(base, safe.dark, roleRules) {
+        applyRoleRules(
+            base,
+            if (safe.dark) {
+                com.blife_os.bisto.core.engines.design.DesignMode.DARK
+            } else {
+                com.blife_os.bisto.core.engines.design.DesignMode.LIGHT
+            },
+            roleRules
+        )
+    }
     val shapes = remember(safe) { shapesFor(safe) }
     CompositionLocalProvider(LocalLook provides safe) {
-        MaterialTheme(colorScheme = scheme, typography = BlifeTypography, shapes = shapes, content = content)
+        MaterialTheme(colorScheme = scheme, typography = blifeTypography(), shapes = shapes, content = content)
     }
 }
 
@@ -276,6 +351,8 @@ private fun shapesFor(look: Look): Shapes {
 fun BlifeTheme(
     mode: ThemeMode,
     accent: AccentChoice,
+    roleRules: Map<com.blife_os.bisto.core.engines.design.ColorRole, String> =
+        emptyMap(),
     content: @Composable () -> Unit
 ) {
     val accentColor = BlifePalette.accent(accent)
@@ -300,9 +377,19 @@ fun BlifeTheme(
         )
         else -> lightScheme(accent = accentColor, accentContainer = container)
     }
+    val designMode = when (mode) {
+        ThemeMode.DARK ->
+            com.blife_os.bisto.core.engines.design.DesignMode.DARK
+        ThemeMode.LIGHT ->
+            com.blife_os.bisto.core.engines.design.DesignMode.LIGHT
+        ThemeMode.AMOLED ->
+            com.blife_os.bisto.core.engines.design.DesignMode.OLED
+    }
     MaterialTheme(
-        colorScheme = scheme,
-        typography = BlifeTypography,
+        colorScheme = remember(scheme, designMode, roleRules) {
+            applyRoleRules(scheme, designMode, roleRules)
+        },
+        typography = blifeTypography(),
         shapes = BlifeShapes,
         content = content
     )

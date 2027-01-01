@@ -26,8 +26,8 @@ val releaseKeyPassword: String? =
     envOrProperty("RELEASE_KEY_PASSWORD", "blife.keyPassword") ?: System.getenv("BLIFE_KEY_PASSWORD")
 // Two separate versions, on purpose. The debug build keeps counting where it is, and the release
 // line starts its own life at 0.1 / code 1 and grows on its own.
-val debugVersionCode = 72
-val debugVersionName = "0.59.2"
+val debugVersionCode = 82
+val debugVersionName = "0.69.0"
 val releaseVersionCode = 1
 val releaseVersionName = "0.1"
 
@@ -80,8 +80,12 @@ android {
             // The debug build is its own app: it installs next to the release one instead of
             // fighting it, and the two can never overwrite each other's data.
             applicationIdSuffix = ".debug"
+            // Static shortcuts (G13) name their target package in XML;
+            // it must follow the applicationId or the shortcut is dead.
+            resValue("string", "shortcut_target_package", "com.blife_os.bisto.debug")
         }
         release {
+            resValue("string", "shortcut_target_package", "com.blife_os.bisto")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

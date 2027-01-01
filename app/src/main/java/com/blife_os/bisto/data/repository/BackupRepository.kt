@@ -421,6 +421,23 @@ class BackupRepository(
             warnings += "idea reminders could not be rescheduled: ${failure.message}"
         }
 
+        // Clock (G11): clock_alarms/clock_timers ride the generic
+        // table backup; AlarmManager state does not. Re-arm from the
+        // restored rows now (app start and boot also re-arm, so a
+        // failure here is a warning, not a lost alarm). An older
+        // backup without the tables leaves Clock untouched and is
+        // already named in the absent-tables warning above.
+        runCatching {
+            com.blife_os.bisto.clock.ClockScheduler.rescheduleAll(appContext)
+            if ("clock_alarms" in data.tables) {
+                warnings += "clock alarms and timers were rescheduled " +
+                    "from the restored rows"
+            }
+        }.onFailure { failure ->
+            warnings += "clock alarms could not be rescheduled yet " +
+                "(${failure.message}); they re-arm on next app start"
+        }
+
         return BackupImportResult(
             importedRows = importedRows,
             skippedTables = skippedTables,

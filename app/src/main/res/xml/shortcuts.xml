@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Static launcher shortcuts (G13). These ship with the app and
+     cannot be removed at runtime; Settings -> Surfaces controls the
+     dynamic, user-chosen ones and says so plainly. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="static_clock"
+        android:shortcutLongLabel="@string/shortcut_clock_long"
+        android:shortcutShortLabel="@string/shortcut_clock">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.blife_os.bisto.MainActivity"
+            android:targetPackage="@string/shortcut_target_package">
+            <extra
+                android:name="open_route"
+                android:value="clock" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="static_tasks"
+        android:shortcutLongLabel="@string/shortcut_tasks_long"
+        android:shortcutShortLabel="@string/shortcut_tasks">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.blife_os.bisto.MainActivity"
+            android:targetPackage="@string/shortcut_target_package">
+            <extra
+                android:name="open_route"
+                android:value="today" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>

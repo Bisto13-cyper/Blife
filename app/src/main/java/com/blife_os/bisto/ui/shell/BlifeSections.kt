@@ -45,6 +45,7 @@ object SectionIds {
     const val VAULT = "vault"
     const val GOALS = "goals"
     const val POMODORO = "pomodoro"
+    const val CLOCK = "clock"
     const val INSIGHTS = "insights"
     const val SLEEP = "sleep"
     const val EXPENSES = "expenses"
@@ -178,6 +179,14 @@ val BlifeSectionRegistry: SectionRegistry = SectionRegistry().registerAll(
             commandIds = listOf("focus")
         ),
         SectionDef(
+            id = SectionIds.CLOCK, titleEn = "Clock", titleAr = "الساعة",
+            iconKey = "clock", route = Routes.CLOCK, sortOrder = 165,
+            capabilities = everywhere + SectionCapability.COMMANDS +
+                SectionCapability.BADGE + SectionCapability.SETTINGS,
+            commandIds = listOf("alarm", "timer", "stopwatch"),
+            settingsSchemaId = "clock"
+        ),
+        SectionDef(
             id = SectionIds.TIME, titleEn = "Time", titleAr = "الوقت",
             iconKey = "date", route = Routes.TIME, sortOrder = 170,
             capabilities = everywhere
@@ -253,6 +262,7 @@ fun sectionIcon(def: SectionDef): ImageVector = when (def.iconKey) {
     "info" -> Icons.Filled.Info
     "lock" -> Icons.Filled.Lock
     "play" -> Icons.Filled.PlayArrow
+    "clock" -> Icons.Filled.DateRange
     "settings" -> Icons.Filled.Settings
     "account" -> Icons.Filled.AccountCircle
     "search" -> Icons.Filled.Search
@@ -280,6 +290,7 @@ fun sectionLabelRes(def: SectionDef): Int = when (def.id) {
     SectionIds.GOALS -> R.string.ideas_goals
     SectionIds.REVIEW -> R.string.review_title
     SectionIds.POMODORO -> R.string.pomodoro_title
+    SectionIds.CLOCK -> R.string.clock_title
     SectionIds.TIME -> R.string.time_title
     SectionIds.SLEEP -> R.string.sleep_title
     SectionIds.EXPENSES -> R.string.expenses_title
@@ -291,6 +302,10 @@ fun sectionLabelRes(def: SectionDef): Int = when (def.id) {
     SectionIds.SEARCH -> R.string.nav_search
     else -> R.string.nav_main
 }
+
+/** Sections that belong in More, registry order (new sections land here). */
+fun moreEligibleIds(): List<String> = BlifeSectionRegistry
+    .withCapability(SectionCapability.MORE_ACTIONS).map { it.id }
 
 /** First-launch navigation: today's four tabs around Main, everything else in More/side. */
 fun defaultNavigationConfig(): com.blife_os.bisto.core.engines.navigation.NavigationConfig {

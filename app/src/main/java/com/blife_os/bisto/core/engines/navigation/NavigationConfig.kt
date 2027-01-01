@@ -46,7 +46,18 @@ data class NavigationConfig(
      * keep their first slot only, lists are de-duplicated. Never throws
      * on user data — a section removed by an update must not crash nav.
      */
-    fun validated(knownIds: Set<String>, mainId: String = "main"): NavigationConfig {
+    fun validated(
+        knownIds: Set<String>,
+        mainId: String = "main",
+        /**
+         * Sections eligible for More, in registry order. Any of them
+         * not placed in a slot or already in More is appended to
+         * More — so a section added by an update (Clock, G11) shows
+         * up for existing users instead of hiding until they reset
+         * navigation. Hiding stays possible via moreHidden.
+         */
+        moreEligibleIds: List<String> = emptyList()
+    ): NavigationConfig {
         val seen = mutableSetOf<String>()
         val cleanSlots = (slots + List(4) { null }).take(4).map { id ->
             when {
@@ -57,9 +68,14 @@ data class NavigationConfig(
         }
         fun cleanList(ids: List<String>): List<String> =
             ids.filter { it != mainId && it in knownIds }.distinct()
+        val cleanedMore = cleanList(moreEntries)
+        val placed = cleanSlots.filterNotNull().toSet() + cleanedMore
+        val appended = moreEligibleIds.filter {
+            it != mainId && it in knownIds && it !in placed
+        }.distinct()
         return copy(
             slots = cleanSlots,
-            moreEntries = cleanList(moreEntries),
+            moreEntries = cleanedMore + appended,
             moreHidden = moreHidden.filter { it in knownIds }.toSet(),
             sideEntries = cleanList(sideEntries),
             startSectionId = startSectionId.takeIf { it in knownIds } ?: mainId,

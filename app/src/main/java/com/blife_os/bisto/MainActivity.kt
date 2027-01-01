@@ -26,7 +26,43 @@ import com.blife_os.bisto.ui.theme.BlifeThemeHost
 
 class MainActivity : FragmentActivity() {
 
+    /** Route asked for by an alarm dismiss / notification (G11). */
+    private val routeRequest =
+        androidx.compose.runtime.mutableStateOf<String?>(null)
+
+    /** H10: foreground stretch start; flushed to the log on pause. */
+    private var foregroundSinceMs: Long = 0L
+
+    override fun onResume() {
+        super.onResume()
+        foregroundSinceMs = System.currentTimeMillis()
+    }
+
+    override fun onPause() {
+        val started = foregroundSinceMs
+        foregroundSinceMs = 0L
+        if (started > 0L) {
+            val seconds = (System.currentTimeMillis() - started) / 1000L
+            // Recording off = the preference call is a no-op; the log
+            // is per-day totals only, never a usage timeline.
+            (application as BlifeApplication).preferences
+                .recordAppTimeSession(java.time.LocalDate.now(), seconds)
+        }
+        super.onPause()
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        routeRequest.value = intent.getStringExtra(
+            com.blife_os.bisto.clock.ClockScheduler.EXTRA_ROUTE
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        routeRequest.value = intent?.getStringExtra(
+            com.blife_os.bisto.clock.ClockScheduler.EXTRA_ROUTE
+        )
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -69,7 +105,10 @@ class MainActivity : FragmentActivity() {
                         .background(com.blife_os.bisto.ui.theme.BlifePalette.groundColor(isDark, scheme.background == androidx.compose.ui.graphics.Color.Black))
                         .background(page)
                 ) {
-                    BlifeApp()
+                    BlifeApp(
+                        routeRequest = routeRequest,
+                        onRouteConsumed = { routeRequest.value = null }
+                    )
                     com.blife_os.bisto.ui.pets.PetOverlay(
                         pet = pet,
                         corner = petCorner,

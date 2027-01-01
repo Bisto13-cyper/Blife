@@ -340,7 +340,7 @@ Insights بخريطة حرارية وإحصاءات أسبوعية.
 |---|---|---|---|---|---|---|
 | **Adaptive Shell / هيكل متكيف** | موبايل: تبويبات سفلية؛ تابلت/قابل للطي: Rail؛ شاشة واسعة: Rail + شريط جانبي — نفس التنقل | [من المستخدم — في طلب المعمارية] | Main Tab | UI & Layout | عالية/كبير | 🔨 مخطط NEW-ARCHITECTURE |
 | **Main Tab Customization / تخصيص التبويبات** | اختيار وترتيب وتبويب بداية (Q1) | [من المستخدم] | Settings | UI, Settings | عالية/متوسط | ❓ Q1 |
-| **Home Widgets / ودجت الشاشة الرئيسية** | Today، عادات بضغطة، التقاط سريع، On This Day (Q11) | [من تطبيق: TickTick/Streaks](https://www.doeveryday.app/compare) | Capture, Habits | UI | عالية/متوسط | ❓ Q11 |
+| **Home Widgets / ودجت الشاشة الرئيسية** | Today، عادات بضغطة، التقاط سريع، On This Day (Q11) | [من تطبيق: TickTick/Streaks](https://www.doeveryday.app/compare) | Capture, Habits | UI | عالية/متوسط | ✅ جزئياً G13 (منبه/شيء واحد + غرفة) |
 | **Quick Settings Tile / بلاطة إعدادات سريعة** | التقاط سريع أو بدء تركيز من ستارة الإشعارات | [مني] | Capture, Pomodoro | UI | متوسطة/صغير | 💡 |
 | **Swipe Actions Everywhere / سحب موحد** | سحب يمين/شمال بإجراءات قابلة للتخصيص في كل القوائم، مع تراجع | [من تطبيق: Things/TickTick] | كل القوائم | UI, Settings | متوسطة/متوسط | 💡 |
 | **Empty States with Soul / حالات فارغة حية** | شاشة فاضية تعلمك الميزة بمثال وتقترح أول خطوة، مش فراغ وخلاص | [من تطبيق: Things/Day One] | كل الأقسام | UI | متوسطة/صغير | 💡 |
@@ -505,7 +505,7 @@ Bluetooth (قرار Q9) — دول مش في الفهرس. اللي اتضح إ�
 - [ ] [ربط] Archive Everything — أرشفة عامة
 - [ ] [تصميم] Adaptive Shell — هيكل متكيف 🔨
 - [ ] [تصميم] ❓ Main Tab Customization — تخصيص التبويبات (Q1)
-- [ ] [تصميم] ❓ Home Widgets — ودجت الشاشة الرئيسية (Q11)
+- [x] [تصميم] ✅ جزئياً Home Widgets — ودجت الشاشة الرئيسية (G13)
 - [ ] [تصميم] Quick Settings Tile — بلاطة إعدادات سريعة
 - [ ] [تصميم] Swipe Actions Everywhere — سحب موحد
 - [ ] [تصميم] Empty States with Soul — حالات فارغة حية
