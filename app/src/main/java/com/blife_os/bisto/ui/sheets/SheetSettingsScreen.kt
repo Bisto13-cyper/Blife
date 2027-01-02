@@ -42,6 +42,7 @@ import com.blife_os.bisto.ui.components.BlifeTopBar
 import com.blife_os.bisto.ui.components.SettingsActionRow
 import com.blife_os.bisto.ui.components.SettingsDivider
 import com.blife_os.bisto.ui.components.SettingsNote
+import com.blife_os.bisto.ui.components.SettingsScaffold
 import com.blife_os.bisto.ui.components.SettingsSection
 
 /**
@@ -77,29 +78,18 @@ fun SheetSettingsScreen(
         R.string.sheet_groups_title
     )
 
-    Column(modifier = modifier.fillMaxSize()) {
-        BlifeTopBar(
-            title = stringResource(R.string.sheet_settings_hub),
-            onBack = onBack
-        )
-        ScrollableTabRow(
-            selectedTabIndex = tab,
-            containerColor = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.primary,
-            edgePadding = 12.dp
-        ) {
-            tabs.forEachIndexed { index, title ->
-                Tab(
-                    selected = tab == index,
-                    onClick = { tab = index },
-                    text = { Text(text = stringResource(title), style = MaterialTheme.typography.labelLarge) }
-                )
-            }
-        }
+    // One shape everywhere (round 3): title, tabs under it, one
+    // organised screen inside each tab.
+    SettingsScaffold(
+        title = stringResource(R.string.sheet_settings_hub),
+        tabs = tabs,
+        selectedTab = tab,
+        onSelectTab = { tab = it },
+        onBack = onBack
+    ) {
         Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+            modifier = modifier
+                .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(top = 12.dp, bottom = 32.dp)

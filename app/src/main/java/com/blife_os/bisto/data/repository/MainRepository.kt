@@ -462,8 +462,7 @@ class MainRepository(
 
 private fun MainWorkspaceEntity.toModel() = MainWorkspace(
     id = id, name = name,
-    mode = runCatching { MainLayoutMode.valueOf(mode) }
-        .getOrDefault(MainLayoutMode.DASHBOARD),
+    mode = MainLayoutMode.fromStored(mode) ?: MainLayoutMode.DASHBOARD,
     position = position, isPreset = isPreset,
     timeRule = MainTimeRule.decode(timeRule),
     config = MainConfigCodec.decode(config),

@@ -114,7 +114,7 @@ class MainActivity : FragmentActivity() {
                         corner = petCorner,
                         modifier = androidx.compose.ui.Modifier
                             .fillMaxSize()
-                            .padding(bottom = 72.dp)
+                            .padding(bottom = com.blife_os.bisto.ui.shell.ShellMetrics.BarFootprint)
                     )
                 }
             }

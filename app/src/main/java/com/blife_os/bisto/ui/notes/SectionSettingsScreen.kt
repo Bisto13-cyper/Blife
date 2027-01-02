@@ -26,8 +26,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.Tab
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -161,6 +164,10 @@ fun SectionSettingsDialog(
     val look = defaults.look
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(SettingsFilter.ALL) }
+    // One shape everywhere (round 3): the same title, then the tabs that
+    // belong to it, then one organised screen per tab. A search or a
+    // filter reaches across every tab, so nothing can hide from it.
+    var tab by remember { mutableStateOf(0) }
     var themesOpen by remember { mutableStateOf(false) }
     var confirmingDiscard by remember { mutableStateOf(false) }
     var storage by remember { mutableStateOf<Pair<Int, Long>?>(null) }
@@ -467,15 +474,51 @@ fun SectionSettingsDialog(
                 filter = filter,
                 onFilterChange = { filter = it }
             )
+            val groupTabs = buildList {
+                add(groupAppearance)
+                add(groupLook)
+                add(groupLayout)
+                add(groupToolbar)
+                add(groupGeneral)
+                if (todoContent != null || doneContent != null) add(groupTodo)
+                add(groupImportExport)
+                add(groupStorage)
+            }
+            val searching = query.isNotBlank() || filter != SettingsFilter.ALL
+            val current = groupTabs.getOrNull(tab.coerceIn(0, groupTabs.size - 1))
+            fun inTab(label: String): Boolean = searching || current == label
+            ScrollableTabRow(
+                selectedTabIndex = tab.coerceIn(0, groupTabs.size - 1),
+                containerColor = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.primary,
+                edgePadding = 4.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                groupTabs.forEachIndexed { index, label ->
+                    Tab(
+                        selected = tab == index,
+                        onClick = { tab = index },
+                        text = {
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1
+                            )
+                        }
+                    )
+                }
+            }
+            Spacer(Modifier.size(4.dp))
             if (!anyVisible) {
                 Spacer(Modifier.size(14.dp))
                 SettingsNote(stringResource(R.string.settings_search_no_results))
             }
 
-            if (showPageBg || showMargin || showTopToolbar ||
-                showBottomToolbar || showTextColor || showPaper ||
-                showAlignment || showTextSize || showLineSpacing ||
-                showHeadingSize || showAccent || showThemes
+            if (inTab(groupAppearance) && (showPageBg || showMargin ||
+                    showTopToolbar || showBottomToolbar || showTextColor ||
+                    showPaper || showAlignment || showTextSize ||
+                    showLineSpacing || showHeadingSize || showAccent ||
+                    showThemes)
             ) {
                 SettingsSection(groupAppearance, scopeLabel) {
                     SettingsNote(
@@ -744,7 +787,7 @@ fun SectionSettingsDialog(
                 }
             }
 
-            if (showExternal) {
+            if (inTab(groupLook) && showExternal) {
                 SettingsSection(groupLook, scopeLabel) {
                     SettingsNote(stringResource(R.string.settings_external_note))
                     SettingsColorRow(
@@ -785,8 +828,9 @@ fun SectionSettingsDialog(
                 )
             }
 
-            if (showMoving || showDirection || showMarginDp || showSeparator ||
-                showAnimations || showTransition || showTransitionSpeed
+            if (inTab(groupLayout) && (showMoving || showDirection ||
+                    showMarginDp || showSeparator || showAnimations ||
+                    showTransition || showTransitionSpeed)
             ) {
                 SettingsSection(groupLayout, scopeLabel) {
                     if (showMoving) {
@@ -992,7 +1036,7 @@ fun SectionSettingsDialog(
                 }
             }
 
-            if (showIconSize || showDensity) {
+            if (inTab(groupToolbar) && (showIconSize || showDensity)) {
                 SettingsSection(groupToolbar, scopeLabel) {
                     if (showIconSize) {
                         SettingsLabelledContent(
@@ -1052,7 +1096,7 @@ fun SectionSettingsDialog(
                 }
             }
 
-            if (showTemplate || showConfirmDelete) {
+            if (inTab(groupGeneral) && (showTemplate || showConfirmDelete)) {
                 SettingsSection(groupGeneral, scopeLabel) {
                     if (showTemplate) {
                         SettingsLabelledContent(
@@ -1120,11 +1164,11 @@ fun SectionSettingsDialog(
 
             // Default To-do settings and Done belong to general Ideas
             // settings, not to a page and not to Notes.
-            if (showTodo) todoContent?.invoke()
-            if (showDone) doneContent?.invoke()
+            if (inTab(groupTodo) && showTodo) todoContent?.invoke()
+            if (inTab(groupTodo) && showDone) doneContent?.invoke()
 
-            if (showBackup || showRestore || showExportThemes ||
-                showImportThemes
+            if (inTab(groupImportExport) && (showBackup || showRestore ||
+                    showExportThemes || showImportThemes)
             ) {
                 SettingsSection(groupImportExport, scopeLabel) {
                     if (showBackup) {
@@ -1161,7 +1205,7 @@ fun SectionSettingsDialog(
                 }
             }
 
-            if (showStorage) {
+            if (inTab(groupStorage) && showStorage) {
                 SettingsSection(groupStorage, scopeLabel) {
                     val totals = storage
                     if (totals != null) {

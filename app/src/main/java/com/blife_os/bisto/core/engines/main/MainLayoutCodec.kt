@@ -75,9 +75,8 @@ object MainLayoutCodec {
         val workspace = MainWorkspace(
             id = w.str("id") ?: return null,
             name = w.str("name") ?: "",
-            mode = runCatching {
-                MainLayoutMode.valueOf(w.str("mode") ?: "")
-            }.getOrDefault(MainLayoutMode.DASHBOARD),
+            mode = MainLayoutMode.fromStored(w.str("mode"))
+                ?: MainLayoutMode.DASHBOARD,
             position = w.int("position"),
             isPreset = w["isPreset"] == true,
             timeRule = MainTimeRule.decode(w.str("timeRule")),

@@ -86,11 +86,20 @@ fun ProfilePage(
         }
         Spacer(Modifier.size(8.dp))
 
-        // 2. the clouds, sitting on top of the picture
-        if (clouds.isNotEmpty() || editable) {
+        // 2. his thoughts, one at a time, changing on their own above the picture. The picture
+        //    itself is untouched; only the way his emoji are shown has changed.
+        if (clouds.isNotEmpty()) {
+            com.blife_os.bisto.ui.components.ThoughtRow(
+                thoughts = clouds,
+                bubbleSize = 40,
+                modifier = Modifier.padding(start = 4.dp)
+            )
+        }
+        if (editable) {
+            // Editing still needs the bubbles themselves, so they stay behind an explicit edit.
             EmojiClouds(
                 clouds = clouds,
-                editable = editable,
+                editable = true,
                 onRemove = onRemoveCloud,
                 onAdd = onAddCloud,
                 bubbleSize = 38

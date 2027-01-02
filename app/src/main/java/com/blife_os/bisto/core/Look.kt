@@ -15,6 +15,13 @@ data class Look(
     val surface: String = "#12141A",
     val accent: String = "#7AA2FF",
     val ink: String = "#ECEDEF",
+    /** The design's colour roles beside the first four: paper is the warm raised tone, outline the
+     *  edge between surfaces, muted the secondary text, success the quiet green. They travel with
+     *  the look, so a look file carries all eight. */
+    val paper: String = "#12141A",
+    val outline: String = "#242833",
+    val muted: String = "#9AA1AD",
+    val success: String = "#4C9A6A",
     /** Corner radius in dp. */
     val corner: Int = 16,
     /** 0..5, where 0 is flat and 5 is the deepest shadow the app draws. */
@@ -27,7 +34,32 @@ data class Look(
 
     companion object {
         const val NAME = "Blife"
+        /** The look the app shipped with before the Centaurus A identity. */
         val BLIFE = Look()
+
+        /**
+         * Centaurus A, the identity the design settled on: a warm near-black ground, a warm raised
+         * surface, cream paper, and the orange that marks everything he can act on. These are the
+         * design's own IDENTITY values, not an approximation of them.
+         */
+        val CENTAURUS_A = Look(
+            name = "Centaurus A",
+            dark = true,
+            background = "#0C0908",
+            surface = "#1B1512",
+            accent = "#C96A3A",
+            ink = "#F6EFE6",
+            paper = "#DCC9B2",
+            outline = "#6E4A2E",
+            muted = "#A08F7C",
+            success = "#9FC3A8",
+            corner = 20,
+            shadow = 2,
+            motion = 3
+        )
+
+        /** What a phone with no look of its own wears. */
+        val DEFAULT = CENTAURUS_A
     }
 }
 
@@ -41,6 +73,52 @@ object Looks {
      * just a different accent, so switching between them is visible at a glance.
      */
     val presets: List<Look> = listOf(
+        Look.CENTAURUS_A,
+        Look(
+            name = "Cigar streak",
+            dark = true,
+            background = "#0A0706",
+            surface = "#1C1310",
+            accent = "#8A4A28",
+            ink = "#FBF1E6",
+            paper = "#E8D6C2",
+            outline = "#4A3524",
+            muted = "#A8917B",
+            success = "#A9C6A4",
+            corner = 14,
+            shadow = 2,
+            motion = 3
+        ),
+        Look(
+            name = "Hoag night",
+            dark = true,
+            background = "#08090C",
+            surface = "#14161C",
+            accent = "#3F5670",
+            ink = "#F2F5F9",
+            paper = "#D8DEE9",
+            outline = "#2A3340",
+            muted = "#93A0B2",
+            success = "#9FC3A8",
+            corner = 26,
+            shadow = 1,
+            motion = 3
+        ),
+        Look(
+            name = "Paper light",
+            dark = false,
+            background = "#F3EFE7",
+            surface = "#FFFDF9",
+            accent = "#B98A5E",
+            ink = "#241A13",
+            paper = "#6E4A2E",
+            outline = "#D8CEC0",
+            muted = "#7A6A5B",
+            success = "#4C7A57",
+            corner = 18,
+            shadow = 1,
+            motion = 3
+        ),
         Look.BLIFE,
         Look(
             name = "Paper",
@@ -131,6 +209,10 @@ object Looks {
             "surface" to MiniJson.str(look.surface),
             "accent" to MiniJson.str(look.accent),
             "ink" to MiniJson.str(look.ink),
+            "paper" to MiniJson.str(look.paper),
+            "outline" to MiniJson.str(look.outline),
+            "muted" to MiniJson.str(look.muted),
+            "success" to MiniJson.str(look.success),
             "corner" to MiniJson.num(look.corner),
             "shadow" to MiniJson.num(look.shadow),
             "motion" to MiniJson.num(look.motion)
@@ -139,8 +221,8 @@ object Looks {
 
     /** Reads a look from text, and gives back the original look rather than nothing when it cannot. */
     fun decode(text: String?): Look {
-        if (text.isNullOrBlank()) return Look.BLIFE
-        val value = runCatching { MiniJson.parse(text) }.getOrNull() as? JsonValue.Obj ?: return Look.BLIFE
+        if (text.isNullOrBlank()) return Look.DEFAULT
+        val value = runCatching { MiniJson.parse(text) }.getOrNull() as? JsonValue.Obj ?: return Look.DEFAULT
         return read(value)
     }
 
@@ -167,6 +249,10 @@ object Looks {
                     "surface" to MiniJson.str(look.surface),
                     "accent" to MiniJson.str(look.accent),
                     "ink" to MiniJson.str(look.ink),
+            "paper" to MiniJson.str(look.paper),
+            "outline" to MiniJson.str(look.outline),
+            "muted" to MiniJson.str(look.muted),
+            "success" to MiniJson.str(look.success),
                     "corner" to MiniJson.num(look.corner),
                     "shadow" to MiniJson.num(look.shadow),
                     "motion" to MiniJson.num(look.motion)
@@ -191,6 +277,11 @@ object Looks {
             surface = colourOrNull(str(value, "surface")) ?: base.surface,
             accent = colourOrNull(str(value, "accent")) ?: base.accent,
             ink = colourOrNull(str(value, "ink")) ?: base.ink,
+            // A look saved before these roles existed keeps the old defaults rather than a hole.
+            paper = colourOrNull(str(value, "paper")) ?: base.paper,
+            outline = colourOrNull(str(value, "outline")) ?: base.outline,
+            muted = colourOrNull(str(value, "muted")) ?: base.muted,
+            success = colourOrNull(str(value, "success")) ?: base.success,
             corner = (num(value, "corner") ?: base.corner.toDouble()).toInt().coerceIn(0, 32),
             shadow = (num(value, "shadow") ?: base.shadow.toDouble()).toInt().coerceIn(0, 5),
             motion = (num(value, "motion") ?: base.motion.toDouble()).toInt().coerceIn(0, 5)
@@ -222,6 +313,9 @@ object Looks {
 
     /** The surface a card sits on, lifted a little off the ground so it can be seen. */
     fun raised(look: Look): String {
+        // The look's own paper role wins: the design names that tone, so the app uses it rather
+        // than inventing a blend that only looks close.
+        if (argb(look.paper) != null && look.paper != Look.BLIFE.paper) return look.paper
         val ground = argb(look.background) ?: return look.surface
         val surface = argb(look.surface) ?: return look.surface
         val ink = argb(look.ink) ?: Contrast.WHITE
@@ -230,6 +324,8 @@ object Looks {
 
     /** A quieter ink for captions, mixed towards the ground. */
     fun muted(look: Look): String {
+        // Same rule: a look that names its muted tone keeps it; an old look without one is blended.
+        if (argb(look.muted) != null && look.muted != Look.BLIFE.muted) return look.muted
         val ink = argb(look.ink) ?: return look.ink
         val ground = argb(look.background) ?: return look.ink
         return hex(Contrast.blend(ink, ground, 0.38f))

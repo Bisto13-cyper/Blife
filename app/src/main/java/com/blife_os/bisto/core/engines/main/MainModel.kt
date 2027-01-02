@@ -14,7 +14,34 @@ package com.blife_os.bisto.core.engines.main
  * them. Vault content is never a slot source: [SlotKind] has no
  * vault kind and [MainRules.isAllowedSource] refuses it.
  */
-enum class MainLayoutMode { DASHBOARD, ORBIT, ROOM }
+enum class MainLayoutMode {
+    DASHBOARD,
+    ORBIT,
+
+    /**
+     * The House (round 3): a cutaway of one dwelling holding a list
+     * of named places. It replaces Room as a product surface — the
+     * mode name changed, the data did not: pages stored as "ROOM"
+     * read back as [HOUSE] through [fromStored], and their
+     * placements, groups, dragged positions and settings are all
+     * still here, rendered inside the first dwelling.
+     */
+    HOUSE;
+
+    companion object {
+        /**
+         * Stored / imported mode name to mode. "ROOM" is the pre-House
+         * name of the same mode, so old rows and old layout exports
+         * keep their page instead of falling back to a dashboard.
+         * Unknown names return null; callers decide the fallback.
+         */
+        fun fromStored(raw: String?): MainLayoutMode? {
+            val name = raw?.trim()?.uppercase() ?: return null
+            if (name == "ROOM") return HOUSE
+            return entries.firstOrNull { it.name == name }
+        }
+    }
+}
 
 enum class SlotKind {
     /** A whole section (sectionId set). */
@@ -312,6 +339,19 @@ data class BadgeRule(
  * level falls back to the level above (reset to inherited).
  */
 object MainSettings {
+
+    /**
+     * Per-type settings for a mode. The House kept the Room's data, so
+     * a page whose type settings were saved under the old "ROOM" name
+     * still resolves them instead of falling back to the app defaults.
+     */
+    fun typeValues(
+        all: Map<String, Map<String, String>>,
+        mode: MainLayoutMode
+    ): Map<String, String> = when (mode) {
+        MainLayoutMode.HOUSE -> all["HOUSE"] ?: all["ROOM"].orEmpty()
+        else -> all[mode.name].orEmpty()
+    }
     /** Chosen Main shape id (MainShapes), page level; mode follows it. */
     const val SHAPE = "shapeId"
     const val SHOW_LABELS = "showLabels"
@@ -337,6 +377,9 @@ object MainSettings {
     // Room scene (G9). Placement config keys: roomX/roomZ (relative
     // position), roomZone (explicit zone override, MT33).
     const val ROOM_SHELL = "roomShell"
+
+    /** House: draw the dwelling's shell (walls, roof, floors). "0" hides it. */
+    const val HOUSE_SHELL = "houseShell"
     const val ROOM_CAMERA = "roomCamera"
     const val ROOM_FOLLOW_LOOK = "roomFollowLook"
     const val ROOM_FLOOR_MAT = "roomFloorMat"

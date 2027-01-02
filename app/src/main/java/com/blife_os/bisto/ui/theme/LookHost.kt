@@ -8,4 +8,4 @@ import com.blife_os.bisto.core.Look
  * the corners, the shadow depth and the speed of the small movements come from here, so a screen
  * that cares can ask instead of guessing.
  */
-val LocalLook = staticCompositionLocalOf { Look.BLIFE }
+val LocalLook = staticCompositionLocalOf { Look.DEFAULT }

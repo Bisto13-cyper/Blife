@@ -48,6 +48,7 @@ import com.blife_os.bisto.core.Look
 import com.blife_os.bisto.core.Looks
 import com.blife_os.bisto.ui.components.BlifeTopBar
 import com.blife_os.bisto.ui.components.SettingsDivider
+import com.blife_os.bisto.ui.components.SettingsScaffold
 import com.blife_os.bisto.ui.components.SettingsSection
 import com.blife_os.bisto.ui.settings.SettingsViewModel
 
@@ -76,23 +77,26 @@ fun LooksScreen(
     var nameDraft by remember { mutableStateOf("") }
     var openRecentFor by remember { mutableStateOf<String?>(null) }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            BlifeTopBar(
-                title = stringResource(R.string.looks_title),
-                subtitle = stringResource(R.string.looks_subtitle),
-                onBack = onBack
-            )
-        }
-    ) { padding ->
+    // One shape everywhere (round 3): title, tabs under it, and one
+    // organised screen inside each tab. Colours edits the look you
+    // opened; Saved holds the presets and your own looks.
+    var tab by remember { mutableStateOf(0) }
+    val tabs = listOf(R.string.looks_colours, R.string.looks_saved)
+    SettingsScaffold(
+        title = stringResource(R.string.looks_title),
+        subtitle = stringResource(R.string.looks_subtitle),
+        tabs = tabs,
+        selectedTab = tab,
+        onSelectTab = { tab = it },
+        onBack = onBack
+    ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (tab == 1) {
             item {
                 Button(
                     onClick = { naming = true; nameDraft = Looks.freeName("Look", Looks.presets + saved) },
@@ -105,12 +109,13 @@ fun LooksScreen(
                 LookListRow(
                     look = entry,
                     current = entry.name == look.name,
-                    onOpen = { draft = entry },
+                    onOpen = { draft = entry; tab = 0 },
                     onDelete = if (Looks.presets.any { it.name == entry.name }) null else ({ viewModel.deleteLook(entry.name) })
                 )
                 }
                 }
             }
+            } else {
             item {
                 SettingsSection(title = stringResource(R.string.looks_edit)) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -182,6 +187,7 @@ fun LooksScreen(
                 }
                 }
                 }
+            }
             }
             item { Spacer(Modifier.height(28.dp)) }
         }

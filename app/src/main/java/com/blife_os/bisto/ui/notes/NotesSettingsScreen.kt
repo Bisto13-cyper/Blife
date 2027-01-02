@@ -43,8 +43,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.Tab
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -574,6 +576,44 @@ fun NotesSettingsScreen(
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+        // One shape everywhere (round 3): the title, then the tabs that
+        // belong to it, then one organised screen inside each tab. The
+        // overview stays the first tab, so the search across every
+        // category still has its own home.
+        val tabIndex = category?.let { SettingsCategory.entries.indexOf(it) + 1 } ?: 0
+        ScrollableTabRow(
+            selectedTabIndex = tabIndex,
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.primary,
+            edgePadding = 8.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Tab(
+                selected = tabIndex == 0,
+                onClick = { category = null },
+                text = {
+                    Text(
+                        stringResource(R.string.main_settings_overview),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1
+                    )
+                }
+            )
+            SettingsCategory.entries.forEachIndexed { index, entry ->
+                Tab(
+                    selected = tabIndex == index + 1,
+                    onClick = { category = entry },
+                    text = {
+                        Text(
+                            stringResource(entry.titleRes),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1
+                        )
+                    }
+                )
+            }
+        }
 
         val open = category
         if (open == null) {

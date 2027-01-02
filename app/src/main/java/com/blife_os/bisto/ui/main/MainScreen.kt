@@ -118,7 +118,7 @@ data class MainEditActions(
 
 /**
  * Main, shared layer (G6 + phone-feedback round): named pages in
- * 30 shapes (Room/Orbit/Dashboard ×10, same placements in every
+ * 25 shapes (House×5, Orbit×10, Dashboard×10, same placements in every
  * shape), Work/Customize with a Done/Cancel edit session,
  * long-press slot tools, live badges, per-type/page/slot
  * settings, first-run builder, open-in-place preview,
@@ -388,8 +388,8 @@ fun MainScreen(
                         }
                     }
                 )
-            } else if (selected.mode == MainLayoutMode.ROOM) {
-                RoomView(
+            } else if (selected.mode == MainLayoutMode.HOUSE) {
+                HouseView(
                     layout = layout, counts = liveCounts, mainState = mainState,
                     editing = editing, shape = shape,
                     searchRequest = roomSearchRequest,
@@ -613,8 +613,9 @@ fun MainScreen(
                 editing = editing,
                 listTwin = mainState.listTwin,
                 appSettings = mainState.appSettings,
-                typeSettings = mainState.typeSettings[selected.mode.name]
-                    .orEmpty(),
+                typeSettings = MainSettings.typeValues(
+                    mainState.typeSettings, selected.mode
+                ),
                 groupingAvailable =
                     com.blife_os.bisto.core.engines.room.RoomArranging
                         .groupingSuggestion(layout) != null
@@ -692,6 +693,39 @@ fun MainScreen(
                                     selected.config + (key to value)
                                 }
                             )
+                        )
+                    }
+                },
+                onRenamePlace = { key, name ->
+                    scope.launch {
+                        repo.saveLayout(
+                            renamePlace(layout, key, name), "Place renamed"
+                        )
+                    }
+                },
+                onMovePlace = { key, delta ->
+                    scope.launch {
+                        repo.saveLayout(
+                            movePlace(layout, key, delta), "Place moved"
+                        )
+                    }
+                },
+                onDeletePlace = { key ->
+                    scope.launch {
+                        repo.saveLayout(
+                            deletePlace(layout, key), "Place removed"
+                        )
+                    }
+                },
+                onAddPlace = {
+                    scope.launch {
+                        repo.saveLayout(
+                            addPlace(
+                                layout,
+                                com.blife_os.bisto.core.StableIds.newId(),
+                                "New place"
+                            ),
+                            "Place added"
                         )
                     }
                 },
@@ -897,7 +931,9 @@ internal fun resolvedSettings(
     placement: MainPlacement?
 ): Map<String, String> = MainSettings.resolve(
     app = mainState.appSettings,
-    type = mainState.typeSettings[layout.workspace.mode.name].orEmpty(),
+    type = MainSettings.typeValues(
+        mainState.typeSettings, layout.workspace.mode
+    ),
     page = layout.workspace.config,
     slot = placement?.config.orEmpty()
 )
@@ -1597,105 +1633,9 @@ private fun SlotToolsDialog(
                     }
                 }
 
-                if (layout.workspace.mode == MainLayoutMode.ROOM) {
-                    Text(
-                        stringResource(R.string.main_room_furniture),
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(FurnitureCatalog.ALL, key = { it.kind.name }) { def ->
-                            FilterChip(
-                                selected = FurnitureCatalog
-                                    .resolve(placement).kind == def.kind,
-                                onClick = {
-                                    onChange(
-                                        placement.copy(
-                                            config = placement.config +
-                                                ("roomFurniture" to def.kind.name) +
-                                                ("roomZone" to def.defaultZone.name)
-                                        )
-                                    )
-                                },
-                                label = {
-                                    Text(stringResource(furnitureLabelRes(def.kind)))
-                                }
-                            )
-                        }
-                    }
-                    Text(
-                        stringResource(R.string.main_room_color),
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    FurnitureCatalog.PALETTES.forEach { (_, colors) ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            colors.forEach { argb ->
-                                Box(
-                                    Modifier.size(30.dp).clip(CircleShape)
-                                        .background(Color(argb.toInt()))
-                                        .clickable {
-                                            onChange(
-                                                placement.copy(
-                                                    config = placement.config +
-                                                        ("roomColor" to
-                                                            argb.toString(16))
-                                                )
-                                            )
-                                        }
-                                )
-                            }
-                        }
-                    }
-                    TextButton(onClick = {
-                        onChange(
-                            placement.copy(config = placement.config - "roomColor")
-                        )
-                    }) {
-                        Text(stringResource(R.string.main_reset_inherited))
-                    }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(RoomMaterial.values().toList(), key = { it.name }) { mat ->
-                            FilterChip(
-                                selected = placement.config["roomMaterial"] ==
-                                    mat.name,
-                                onClick = {
-                                    onChange(
-                                        placement.copy(
-                                            config = placement.config +
-                                                ("roomMaterial" to mat.name)
-                                        )
-                                    )
-                                },
-                                label = { Text(mat.name.lowercase()) }
-                            )
-                        }
-                    }
-                    listOf(
-                        "roomPinned" to R.string.main_room_pinned,
-                        "roomAutoOpen" to R.string.main_room_auto_open,
-                        "roomOpen" to R.string.main_room_open
-                    ).forEach { (key, label) ->
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                stringResource(label),
-                                modifier = Modifier.weight(1f)
-                            )
-                            Switch(
-                                checked = placement.config[key] == "1",
-                                onCheckedChange = { on ->
-                                    onChange(
-                                        placement.copy(
-                                            config = placement.config +
-                                                (key to if (on) "1" else "0")
-                                        )
-                                    )
-                                }
-                            )
-                        }
-                    }
-                }
+                // Room-only controls (furniture, pets, season, scale) left with
+                // the Room surface. The House keeps its own settings on the
+                // House tab of Main settings.
                 if (layout.groups.isNotEmpty()) {
                     Text(
                         stringResource(R.string.main_group),
@@ -1794,7 +1734,7 @@ private fun PageSettingsDialog(
                                             MainLayoutMode.DASHBOARD ->
                                                 R.string.main_mode_dashboard
                                             MainLayoutMode.ORBIT -> R.string.main_mode_orbit
-                                            MainLayoutMode.ROOM -> R.string.main_mode_room
+                                            MainLayoutMode.HOUSE -> R.string.main_mode_house
                                         }
                                     )
                                 )
@@ -1859,142 +1799,7 @@ private fun PageSettingsDialog(
                         }
                     }
                 }
-                if (workspace.mode == MainLayoutMode.ROOM) {
-                    listOf(
-                        MainSettings.ROOM_FOLLOW_LOOK to
-                            R.string.main_room_follow_look,
-                        MainSettings.ROOM_GRID to R.string.main_room_grid,
-                        MainSettings.ROOM_LIGHT_TIME to
-                            R.string.main_room_light_time,
-                        MainSettings.ROOM_LIVING to R.string.main_room_living,
-                        MainSettings.ROOM_PET to R.string.main_room_pet,
-                        MainSettings.ROOM_PET_FREE to R.string.main_room_pet_free
-                    ).forEach { (key, label) ->
-                        val resolved =
-                            workspace.config[key] ?: MainSettings.DEFAULTS[key]
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                stringResource(label),
-                                modifier = Modifier.weight(1f)
-                            )
-                            Switch(
-                                checked = resolved == "1",
-                                onCheckedChange = { on ->
-                                    workspace = workspace.copy(
-                                        config = workspace.config +
-                                            (key to if (on) "1" else "0")
-                                    )
-                                }
-                            )
-                        }
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(stringResource(R.string.main_room_scale))
-                        listOf(
-                            "small" to R.string.main_size_s,
-                            "medium" to R.string.main_size_m,
-                            "large" to R.string.main_size_l
-                        ).forEach { (value, label) ->
-                            FilterChip(
-                                selected = (workspace.config[
-                                    MainSettings.ROOM_SCALE
-                                ] ?: "medium") == value,
-                                onClick = {
-                                    workspace = workspace.copy(
-                                        config = workspace.config +
-                                            (MainSettings.ROOM_SCALE to value)
-                                    )
-                                },
-                                label = { Text(stringResource(label)) }
-                            )
-                        }
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(stringResource(R.string.main_room_light_room))
-                        listOf(
-                            "auto" to R.string.main_room_auto,
-                            "1" to R.string.main_room_on,
-                            "0" to R.string.main_room_off
-                        ).forEach { (value, label) ->
-                            FilterChip(
-                                selected = (workspace.config[
-                                    MainSettings.ROOM_LIGHT_ROOM
-                                ] ?: "auto") == value,
-                                onClick = {
-                                    workspace = workspace.copy(
-                                        config = workspace.config +
-                                            (MainSettings.ROOM_LIGHT_ROOM to value)
-                                    )
-                                },
-                                label = { Text(stringResource(label)) }
-                            )
-                        }
-                    }
-                }
 
-                if (workspace.mode == MainLayoutMode.ROOM) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(stringResource(R.string.main_room_season))
-                        listOf(
-                            "off" to R.string.main_room_off,
-                            "auto" to R.string.main_room_auto,
-                            "spring" to R.string.main_season_spring,
-                            "summer" to R.string.main_season_summer,
-                            "autumn" to R.string.main_season_autumn,
-                            "winter" to R.string.main_season_winter
-                        ).forEach { (value, label) ->
-                            FilterChip(
-                                selected = (workspace.config[
-                                    MainSettings.ROOM_SEASON
-                                ] ?: "off") == value,
-                                onClick = {
-                                    workspace = workspace.copy(
-                                        config = workspace.config +
-                                            (MainSettings.ROOM_SEASON to value)
-                                    )
-                                },
-                                label = { Text(stringResource(label)) }
-                            )
-                        }
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(stringResource(R.string.main_room_pet_allowed))
-                        listOf(
-                            "all" to R.string.main_room_pet_all,
-                            "bear" to R.string.main_room_pet_bear,
-                            "duck" to R.string.main_room_pet_duck,
-                            "none" to R.string.main_room_off
-                        ).forEach { (value, label) ->
-                            FilterChip(
-                                selected = (workspace.config[
-                                    MainSettings.ROOM_PET_ALLOWED
-                                ] ?: "all") == value,
-                                onClick = {
-                                    workspace = workspace.copy(
-                                        config = workspace.config +
-                                            (MainSettings.ROOM_PET_ALLOWED to value)
-                                    )
-                                },
-                                label = { Text(stringResource(label)) }
-                            )
-                        }
-                    }
-                }
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically

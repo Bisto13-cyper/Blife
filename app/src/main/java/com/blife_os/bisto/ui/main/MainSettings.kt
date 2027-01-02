@@ -23,13 +23,17 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +67,7 @@ import com.blife_os.bisto.ui.components.SettingsNavRow
 import com.blife_os.bisto.ui.components.SettingsNote
 import com.blife_os.bisto.ui.components.SettingsRow
 import com.blife_os.bisto.ui.components.SettingsSearchFilterBarOptions
+import com.blife_os.bisto.ui.components.SettingsScaffold
 import com.blife_os.bisto.ui.components.SettingsSection
 import com.blife_os.bisto.ui.components.SettingsSwitchRow
 import java.util.Locale
@@ -76,7 +81,7 @@ import java.util.Locale
  *
  * First thing in the overview is the quick page list (item 7):
  * switching pages happens here, not from chips on the screen.
- * Work/Customize lives here too (item 6), as do all 30 shapes
+ * Work/Customize lives here too (item 6), as do all 25 shapes
  * (item 5) and every control that used to crowd the Main screen
  * (zoom, centre, timeline, list twin, room shell/camera/lamp,
  * search, tidy, focus, overflow actions — item 8).
@@ -112,6 +117,11 @@ internal data class MainSettingsActions(
     val onTypeSettings: (Map<String, String>) -> Unit,
     /** Null value removes the key: reset to inherited. */
     val onPageConfig: (String, String?) -> Unit,
+    /** House places: rename, move, remove, add — layout edits with a snapshot. */
+    val onRenamePlace: (String, String) -> Unit = { _, _ -> },
+    val onMovePlace: (String, Int) -> Unit = { _, _ -> },
+    val onDeletePlace: (String) -> Unit = {},
+    val onAddPlace: () -> Unit = {},
     val onRoomSearch: () -> Unit,
     val onRoomTidy: () -> Unit,
     val onRoomFocus: () -> Unit,
@@ -138,7 +148,7 @@ private enum class MainSettingsCategory(
         R.string.main_settings_display, R.string.main_settings_display_body
     ),
     ORBIT(R.string.main_settings_orbit, R.string.main_settings_orbit_body),
-    ROOM(R.string.main_settings_room, R.string.main_settings_room_body),
+    HOUSE(R.string.main_settings_house, R.string.main_settings_house_body),
     DATA(R.string.main_settings_data, R.string.main_settings_data_body)
 }
 
@@ -147,90 +157,65 @@ internal fun MainSettingsScreen(
     state: MainSettingsState,
     actions: MainSettingsActions
 ) {
-    var category by remember { mutableStateOf<MainSettingsCategory?>(null) }
+    // One shape everywhere (round 3): a title, the tabs that belong to
+    // it, and one organised screen inside each tab — the same header
+    // spacing and edges as Themes, Looks, Sheets and the rest.
+    var tab by remember { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(SettingsFilter.ALL) }
     val arabic = Locale.getDefault().language == "ar"
+    val tabs = listOf(
+        R.string.main_settings_overview,
+        R.string.main_settings_shape,
+        R.string.main_settings_work_customize,
+        R.string.main_page_settings,
+        R.string.main_settings_display,
+        R.string.main_settings_orbit,
+        R.string.main_settings_house,
+        R.string.main_settings_data
+    )
 
-    BackHandler {
-        if (category != null) category = null else actions.onClose()
-    }
+    BackHandler { actions.onClose() }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
+    SettingsScaffold(
+        title = stringResource(R.string.main_settings_title),
+        subtitle = state.selected.name + " · " +
+            if (arabic) state.shape.nameAr else state.shape.nameEn,
+        tabs = tabs,
+        selectedTab = tab,
+        onSelectTab = { tab = it },
+        onBack = actions.onClose
     ) {
         Column(
-            Modifier.fillMaxSize().statusBarsPadding()
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
+                .padding(top = 8.dp, bottom = 32.dp)
         ) {
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = {
-                    if (category != null) category = null
-                    else actions.onClose()
-                }) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(R.string.nav_close)
-                    )
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        stringResource(
-                            category?.titleRes ?: R.string.main_settings_title
-                        ),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        state.selected.name + " · " +
-                            if (arabic) state.shape.nameAr
-                            else state.shape.nameEn,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState())
-                    .padding(bottom = 32.dp)
-            ) {
-                when (category) {
-                    null -> Overview(
-                        state = state,
-                        actions = actions,
-                        query = query,
-                        onQuery = { query = it },
-                        filter = filter,
-                        onFilter = { filter = it },
-                        // Clear the overview query on entering a
-                        // category: it leaked into Shape with no
-                        // field to clear it, so searching "Shape"
-                        // then opening Shape showed 1 of 30 shapes
-                        // (0.70.1 audit).
-                        onCategory = {
-                            category = it
-                            query = ""
-                        }
-                    )
-                    MainSettingsCategory.SHAPE -> ShapeCategory(
-                        state = state, actions = actions, query = query
-                    )
-                    MainSettingsCategory.WORK -> WorkCategory(state, actions)
-                    MainSettingsCategory.PAGE -> PageCategory(state, actions)
-                    MainSettingsCategory.DISPLAY -> DisplayCategory(state, actions)
-                    MainSettingsCategory.ORBIT -> OrbitCategory(state, actions)
-                    MainSettingsCategory.ROOM -> RoomCategory(state, actions)
-                    MainSettingsCategory.DATA -> DataCategory(actions)
-                }
+            when (tab) {
+                0 -> Overview(
+                    state = state,
+                    actions = actions,
+                    query = query,
+                    onQuery = { query = it },
+                    filter = filter,
+                    onFilter = { filter = it },
+                    // The overview still lists the categories: tapping
+                    // one opens its tab, and the query is cleared so it
+                    // cannot leak into the next screen (0.70.1 audit).
+                    onCategory = {
+                        tab = it.ordinal + 1
+                        query = ""
+                    }
+                )
+                1 -> ShapeCategory(state = state, actions = actions, query = query)
+                2 -> WorkCategory(state, actions)
+                3 -> PageCategory(state, actions)
+                4 -> DisplayCategory(state, actions)
+                5 -> OrbitCategory(state, actions)
+                6 -> HouseCategory(state, actions)
+                else -> DataCategory(actions)
             }
         }
     }
@@ -336,11 +321,11 @@ private fun Overview(
             SettingsFilter.ALL -> true
             SettingsFilter.BEHAVIOUR -> candidate in listOf(
                 MainSettingsCategory.WORK, MainSettingsCategory.ORBIT,
-                MainSettingsCategory.ROOM, MainSettingsCategory.PAGE
+                MainSettingsCategory.HOUSE, MainSettingsCategory.PAGE
             )
             SettingsFilter.COLORS -> candidate in listOf(
                 MainSettingsCategory.SHAPE, MainSettingsCategory.DISPLAY,
-                MainSettingsCategory.ROOM
+                MainSettingsCategory.HOUSE
             )
             SettingsFilter.CHANGED -> candidate in listOf(
                 MainSettingsCategory.SHAPE, MainSettingsCategory.DATA
@@ -369,7 +354,7 @@ private fun Overview(
 internal fun modeLabelRes(mode: MainLayoutMode): Int = when (mode) {
     MainLayoutMode.DASHBOARD -> R.string.main_mode_dashboard
     MainLayoutMode.ORBIT -> R.string.main_mode_orbit
-    MainLayoutMode.ROOM -> R.string.main_mode_room
+    MainLayoutMode.HOUSE -> R.string.main_mode_house
 }
 
 @Composable
@@ -723,120 +708,123 @@ private fun OrbitCategory(
 }
 
 @Composable
-private fun RoomCategory(
+private fun HouseCategory(
     state: MainSettingsState,
     actions: MainSettingsActions
 ) {
     val config = state.selected.config
-    val shell = RoomShell.fromName(config[MainSettings.ROOM_SHELL])
-    val camera = RoomCamera.decode(config[MainSettings.ROOM_CAMERA])
+    val shape = MainShapes.resolve(state.selected)
+    val places = housePlaces(state.layout, shape, emptyMap())
+    var renaming by remember { mutableStateOf<String?>(null) }
+    var renameText by remember { mutableStateOf("") }
 
     SettingsSection(
-        title = stringResource(R.string.main_room_shell),
-        subtitle = stringResource(R.string.main_settings_scope_page)
+        title = stringResource(R.string.main_house_dwelling),
+        subtitle = stringResource(R.string.main_house_dwelling_body)
     ) {
-        SettingsLabelledContent(
-            title = stringResource(R.string.main_room_shell),
-            body = stringResource(R.string.main_room_shell_hint)
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                RoomShell.values().take(4).forEach { candidate ->
-                    FilterChip(
-                        selected = candidate == shell,
-                        onClick = {
-                            actions.onPageConfig(
-                                MainSettings.ROOM_SHELL, candidate.name
+        Column(Modifier.fillMaxWidth()) {
+            MainShapes.ALL.filter { it.mode == MainLayoutMode.HOUSE }
+                .chunked(2)
+                .forEach { rowShapes ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        rowShapes.forEach { candidate ->
+                            FilterChip(
+                                selected = candidate.id == shape.id,
+                                onClick = { actions.onApplyShape(candidate) },
+                                label = {
+                                    Text(
+                                        if (Locale.getDefault().language == "ar") {
+                                            candidate.nameAr
+                                        } else {
+                                            candidate.nameEn
+                                        }
+                                    )
+                                }
                             )
-                        },
-                        label = { Text(stringResource(shellLabelRes(candidate))) }
-                    )
-                }
-            }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                RoomShell.values().drop(4).forEach { candidate ->
-                    FilterChip(
-                        selected = candidate == shell,
-                        onClick = {
-                            actions.onPageConfig(
-                                MainSettings.ROOM_SHELL, candidate.name
-                            )
-                        },
-                        label = { Text(stringResource(shellLabelRes(candidate))) }
-                    )
-                }
-            }
-        }
-        SettingsDivider()
-        SettingsLabelledContent(
-            title = stringResource(R.string.main_room_camera_reset)
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                CameraPreset.values().forEach { preset ->
-                    FilterChip(
-                        selected = camera.preset == preset,
-                        onClick = {
-                            actions.onPageConfig(
-                                MainSettings.ROOM_CAMERA,
-                                camera.withPreset(preset).encode()
-                            )
-                        },
-                        label = {
-                            Text(stringResource(cameraLabelRes(preset)))
                         }
-                    )
-                }
-            }
-        }
-        SettingsDivider()
-        SettingsSwitchRow(
-            title = stringResource(R.string.main_room_camera_lock),
-            checked = camera.locked,
-            onCheckedChange = { locked ->
-                actions.onPageConfig(
-                    MainSettings.ROOM_CAMERA,
-                    camera.copy(locked = locked).encode()
-                )
-            }
-        )
-        SettingsDivider()
-        SettingsActionRow(
-            title = stringResource(R.string.main_room_camera_reset),
-            onClick = {
-                actions.onPageConfig(
-                    MainSettings.ROOM_CAMERA, camera.reset().encode()
-                )
-            }
-        )
-        SettingsDivider()
-        LevelSwitches(
-            values = config,
-            keys = listOf(
-                MainSettings.ROOM_FOLLOW_LOOK to R.string.main_room_follow_look,
-                MainSettings.ROOM_GRID to R.string.main_room_grid,
-                MainSettings.ROOM_LIGHT_TIME to R.string.main_room_light_time,
-                MainSettings.ROOM_LIVING to R.string.main_room_living,
-                MainSettings.ROOM_PET to R.string.main_room_pet,
-                MainSettings.ROOM_PET_FREE to R.string.main_room_pet_free
-            ),
-            onChange = { changed ->
-                listOf(
-                    MainSettings.ROOM_FOLLOW_LOOK, MainSettings.ROOM_GRID,
-                    MainSettings.ROOM_LIGHT_TIME, MainSettings.ROOM_LIVING,
-                    MainSettings.ROOM_PET, MainSettings.ROOM_PET_FREE
-                ).forEach { key ->
-                    if (changed[key] != config[key]) {
-                        actions.onPageConfig(key, changed[key])
                     }
                 }
+        }
+    }
+
+    SettingsSection(
+        title = stringResource(R.string.main_house_places),
+        subtitle = stringResource(
+            R.string.main_house_places_body,
+            places.size,
+            com.blife_os.bisto.core.engines.main.HouseCells.capacity(shape.id)
+        )
+    ) {
+        places.forEachIndexed { index, place ->
+            if (index > 0) SettingsDivider()
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    Modifier.weight(1f).clickable {
+                        renaming = place.key
+                        renameText = place.name
+                    }
+                ) {
+                    Text(
+                        place.name,
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (place.cell >= 0) {
+                            stringResource(R.string.main_house_place_in_shape)
+                        } else {
+                            stringResource(R.string.main_house_below_fold)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = { actions.onMovePlace(place.key, -1) }) {
+                    Icon(
+                        Icons.Filled.KeyboardArrowUp,
+                        contentDescription = stringResource(R.string.main_house_move_up)
+                    )
+                }
+                IconButton(onClick = { actions.onMovePlace(place.key, 1) }) {
+                    Icon(
+                        Icons.Filled.KeyboardArrowDown,
+                        contentDescription = stringResource(R.string.main_house_move_down)
+                    )
+                }
+                IconButton(onClick = { actions.onDeletePlace(place.key) }) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.main_house_remove)
+                    )
+                }
+            }
+        }
+        SettingsDivider()
+        SettingsActionRow(
+            title = stringResource(R.string.main_house_add_place),
+            onClick = actions.onAddPlace
+        )
+    }
+
+    SettingsSection(
+        title = stringResource(R.string.main_house_look),
+        subtitle = stringResource(R.string.main_settings_scope_page)
+    ) {
+        SettingsSwitchRow(
+            title = stringResource(R.string.main_house_shell),
+            body = stringResource(R.string.main_house_shell_hint),
+            checked = config[MainSettings.HOUSE_SHELL] != "0",
+            onCheckedChange = { on ->
+                actions.onPageConfig(
+                    MainSettings.HOUSE_SHELL, if (on) "1" else "0"
+                )
             }
         )
         SettingsDivider()
@@ -853,9 +841,7 @@ private fun RoomCategory(
                         selected = (config[MainSettings.ROOM_LAMP]
                             ?: "auto") == value,
                         onClick = {
-                            actions.onPageConfig(
-                                MainSettings.ROOM_LAMP, value
-                            )
+                            actions.onPageConfig(MainSettings.ROOM_LAMP, value)
                         },
                         label = { Text(stringResource(label)) }
                     )
@@ -863,34 +849,6 @@ private fun RoomCategory(
             }
         }
         SettingsDivider()
-        SettingsLabelledContent(
-            title = stringResource(R.string.main_room_scale)
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(
-                    "small" to R.string.main_size_s,
-                    "medium" to R.string.main_size_m,
-                    "large" to R.string.main_size_l
-                ).forEach { (value, label) ->
-                    FilterChip(
-                        selected = (config[MainSettings.ROOM_SCALE]
-                            ?: "medium") == value,
-                        onClick = {
-                            actions.onPageConfig(
-                                MainSettings.ROOM_SCALE, value
-                            )
-                        },
-                        label = { Text(stringResource(label)) }
-                    )
-                }
-            }
-        }
-    }
-
-    SettingsSection(
-        title = stringResource(R.string.main_settings_room),
-        subtitle = stringResource(R.string.main_settings_scope_page)
-    ) {
         SettingsActionRow(
             title = stringResource(R.string.main_room_search),
             onClick = actions.onRoomSearch
@@ -900,34 +858,48 @@ private fun RoomCategory(
             title = stringResource(R.string.main_room_tidy),
             onClick = actions.onRoomTidy
         )
-        SettingsDivider()
-        SettingsActionRow(
-            title = stringResource(R.string.main_room_focus),
-            onClick = actions.onRoomFocus
-        )
-        SettingsDivider()
-        SettingsActionRow(
-            title = stringResource(R.string.main_room_topdown),
-            body = stringResource(R.string.main_room_topdown_hint),
-            onClick = actions.onRoomTopDown
-        )
         if (state.groupingAvailable) {
             SettingsDivider()
             SettingsActionRow(
                 title = stringResource(R.string.main_settings_room_grouping),
-                body = stringResource(
-                    R.string.main_room_grouping_hint, 12
-                ),
+                body = stringResource(R.string.main_room_grouping_hint, 12),
                 onClick = actions.onRoomGrouping
             )
         }
         SettingsDivider()
         SettingsActionRow(
             title = stringResource(R.string.main_settings_reset_positions),
-            body = stringResource(
-                R.string.main_settings_reset_positions_body
-            ),
+            body = stringResource(R.string.main_settings_reset_positions_body),
             onClick = actions.onResetRoomPositions
+        )
+    }
+
+    if (renaming != null) {
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text(stringResource(R.string.main_house_rename)) },
+            text = {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val key = renaming
+                    val name = renameText.trim()
+                    renaming = null
+                    if (key != null && name.isNotEmpty()) {
+                        actions.onRenamePlace(key, name)
+                    }
+                }) { Text(stringResource(R.string.main_house_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { renaming = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
         )
     }
 }

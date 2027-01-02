@@ -353,7 +353,7 @@ fun RoadmapMapScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(bottom = 96.dp)
+                    .padding(bottom = com.blife_os.bisto.ui.shell.ShellMetrics.FabClearance)
             ) {
                 rows.forEachIndexed { rowIndex, row ->
                     if (rowIndex > 0) {

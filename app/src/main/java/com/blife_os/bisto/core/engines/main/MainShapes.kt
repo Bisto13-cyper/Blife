@@ -5,9 +5,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * The 30 Main shapes (phone-feedback round, item 5): the exact
- * designs from the approved web prototype
- * (`blife-main-tab-designs/`, Room×10 / Orbit×10 / Dashboard×10),
+ * The Main shapes (phone-feedback round, item 5; House round 3): the
+ * exact designs from the approved web prototypes
+ * (House×5 / Orbit×10 / Dashboard×10),
  * now selectable in Main settings. A shape is organization only —
  * never colours (colours follow the user's rules) and never data:
  * every shape renders the same placements of the same page, so
@@ -36,66 +36,36 @@ data class MainShape(
 object MainShapes {
 
     val ALL: List<MainShape> = listOf(
-        // ---- Room (prototype js/room.js, same order and names) ----
+        // ---- House (round 3): five dwellings over one place list ----
         MainShape(
-            "room-studio", MainLayoutMode.ROOM,
-            "Studio Corner", "ركن الاستوديو",
-            "Wall for hanging things, floor for furniture, depth with distance.",
-            "حيطة للمعلّق وأرضية للأثاث، عمق وتصغير مع البعد."
+            "house-cottage", MainLayoutMode.HOUSE,
+            "Gable cottage", "بيت بجملون",
+            "A pitched roof and four places; the first dwelling.",
+            "سقف جملون و٤ أماكن، البيت الأول."
         ),
         MainShape(
-            "room-lshape", MainLayoutMode.ROOM,
-            "L-Shape Room", "غرفة على شكل L",
-            "A hero corner with two wings.",
-            "ركن بطل + جناحين."
+            "house-building", MainLayoutMode.HOUSE,
+            "Stacked building", "عمارة متعددة الأدوار",
+            "Three floors, two places on each, entrance below.",
+            "٣ أدوار وفوق كل دور مكانين ومدخل تحت."
         ),
         MainShape(
-            "room-loft", MainLayoutMode.ROOM,
-            "Loft Two-Level", "لوفت بمستويين",
-            "A mezzanine level separates daily from occasional.",
-            "ميزانين بسلم ودرابزين، فصل يومي/أحياناً."
+            "house-court", MainLayoutMode.HOUSE,
+            "Courtyard house", "بيت بفناء",
+            "Places around an open court in the middle.",
+            "أماكن حوالين فناء مفتوح في النص."
         ),
         MainShape(
-            "room-library", MainLayoutMode.ROOM,
-            "Library Walls", "حوائط المكتبة",
-            "Shelf columns from floor to ceiling; holds a lot.",
-            "أعمدة رفوف من الأرض للسقف، تستوعب كتير."
+            "house-villa", MainLayoutMode.HOUSE,
+            "Long villa", "فيلا طويلة",
+            "One long wing with a side annex.",
+            "جناح طويل وملحق جانبي."
         ),
         MainShape(
-            "room-office", MainLayoutMode.ROOM,
-            "Office Desk-Centric", "مكتب حول الطاولة",
-            "One giant desk in the middle, everything around it.",
-            "مكتب عملاق في النص وكل حاجة حواليه."
-        ),
-        MainShape(
-            "room-garden", MainLayoutMode.ROOM,
-            "Garden Room", "غرفة الحديقة",
-            "Glasshouse calm: a stone path between plant beds.",
-            "صوبة زجاج وممر حجري وأحواض."
-        ),
-        MainShape(
-            "room-cabin", MainLayoutMode.ROOM,
-            "Night Cabin", "كوخ الليل",
-            "Furniture in an arc around the fireplace.",
-            "مدفأة في النص والأثاث قوس حواليها."
-        ),
-        MainShape(
-            "room-gallery", MainLayoutMode.ROOM,
-            "Gallery Minimal", "معرض بسيط",
-            "A strict grid under spotlights; cleanest reading.",
-            "شبكة صارمة وكشافات، أنضف قراءة."
-        ),
-        MainShape(
-            "room-workshop", MainLayoutMode.ROOM,
-            "Workshop Benches", "طاولات الورشة",
-            "Three benches: ideas, doing, review.",
-            "٣ طاولات: أفكار/تنفيذ/مراجعة."
-        ),
-        MainShape(
-            "room-courtyard", MainLayoutMode.ROOM,
-            "Courtyard Ring", "فناء دائري",
-            "A ring around the fountain, clock at the heart.",
-            "حلقة حول نافورة والساعة في القلب."
+            "house-tower", MainLayoutMode.HOUSE,
+            "Narrow tower", "برج ضيق",
+            "Four places stacked on a narrow plot.",
+            "٤ أماكن فوق بعض في أرض ضيقة."
         ),
 
         // ---- Orbit (prototype js/orbit.js, same order and names) ----
@@ -230,7 +200,7 @@ object MainShapes {
 
     /** The shape a mode opens with before the user chooses one. */
     fun defaultFor(mode: MainLayoutMode): MainShape = when (mode) {
-        MainLayoutMode.ROOM -> byId("room-studio")!!
+        MainLayoutMode.HOUSE -> byId("house-cottage")!!
         MainLayoutMode.ORBIT -> byId("orbit-solar")!!
         MainLayoutMode.DASHBOARD -> byId("dash-bento")!!
     }
@@ -261,20 +231,13 @@ object MainShapes {
         return workspace.copy(mode = shape.mode, config = config)
     }
 
-    /** RoomShell name a room shape opens with; null for non-room. */
-    fun roomShellFor(shapeId: String): String? = when (shapeId) {
-        "room-studio" -> "STUDIO"
-        "room-lshape" -> "L_SHAPE"
-        "room-loft" -> "LOFT"
-        "room-library" -> "LIBRARY"
-        "room-office" -> "STUDIO"
-        "room-garden" -> "GARDEN"
-        "room-cabin" -> "CABIN"
-        "room-gallery" -> "GALLERY"
-        "room-workshop" -> "STUDIO"
-        "room-courtyard" -> "GARDEN"
-        else -> null
-    }
+    /**
+     * RoomShell name a shape opens with; null for everything else.
+     * The House draws its own shell per dwelling, so a house shape
+     * carries no shell name — the old RoomShell pref on a page that
+     * came from Room is simply unused, never rewritten.
+     */
+    fun roomShellFor(shapeId: String): String? = null
 
     /**
      * Where the [index]-th of [count] room objects stands in a room
@@ -286,10 +249,6 @@ object MainShapes {
     fun roomPosition(shapeId: String, index: Int, count: Int): Pair<Double, Double> {
         val n = count.coerceAtLeast(1)
         val i = index.coerceIn(0, n - 1)
-        // Row spacing compresses to fit the count: at 25 objects
-        // (a shape-populated page) the fixed spacing hit the 0.92
-        // cap and stacked objects exactly behind each other,
-        // occluded and untappable (0.70.1 audit).
         fun step(base: Double, from: Double, countInLine: Int): Double =
             if (countInLine <= 1) base
             else minOf(base, (0.92 - from) / (countInLine - 1))
@@ -302,83 +261,23 @@ object MainShapes {
                 else x0 + (x1 - x0) * col / (cols - 1)
                 x to (z0 + row * step(dz, z0, rows)).coerceAtMost(0.92)
             }
-        return when (shapeId) {
-            // Two wings along the back and left walls, hero corner.
-            "room-lshape" -> when {
-                i == 0 -> 0.22 to 0.30
-                i % 2 == 1 -> {
-                    val k = (i - 1) / 2
-                    val wing = (n - 1 + 1) / 2
-                    (0.42 + k * step(0.16, 0.42, wing))
-                        .coerceAtMost(0.92) to 0.18
-                }
-                else -> {
-                    val k = i / 2 - 1
-                    val wing = (n - 1) / 2
-                    0.14 to (0.48 + k * step(0.18, 0.48, wing))
-                        .coerceAtMost(0.92)
-                }
-            }
-            // Back half on the mezzanine, front half below.
-            "room-loft" -> {
-                val half = (n + 1) / 2
-                if (i < half) grid(half.coerceAtMost(4), 0.14, 0.86, 0.12, 0.16)
-                else {
-                    val j = i - half
-                    val cols = (n - half).coerceIn(1, 4)
-                    val col = j % cols
-                    val row = j / cols
-                    val x = if (cols == 1) 0.5
-                    else 0.16 + 0.68 * col / (cols - 1)
-                    val rows = (n - half + cols - 1) / cols
-                    x to (0.58 + row * step(0.18, 0.58, rows))
-                        .coerceAtMost(0.92)
+        val cells = HouseCells.forShape(shapeId)
+        return when {
+            // A place sits in its cell of the dwelling. Places past
+            // the last cell wait below the fold (design: "the rest
+            // wait below the fold and appear when you pick a bigger
+            // shape") — they are still listed and still open.
+            cells.isNotEmpty() -> {
+                if (i < cells.size) {
+                    val c = cells[i]
+                    (c.cx / HouseCells.W).toDouble() to
+                        (c.cy / HouseCells.H).toDouble()
+                } else {
+                    val over = i - cells.size
+                    (0.5 + ((over % 3) - 1) * 0.22) to
+                        (0.90 + (over / 3) * 0.02).coerceAtMost(0.96)
                 }
             }
-            // Everything on the shelf walls: back rows, then left.
-            "room-library" -> {
-                val backCols = 5
-                if (i < backCols * 2) grid(backCols, 0.12, 0.88, 0.08, 0.14)
-                else {
-                    val k = i - backCols * 2
-                    0.08 to (0.30 + k * step(0.16, 0.30, n - backCols * 2))
-                        .coerceAtMost(0.92)
-                }
-            }
-            // Hero desk centre-front, the rest around it.
-            "room-office" -> if (i == 0) 0.5 to 0.62
-            else {
-                val angle = PI * (0.15 + 0.7 * (i - 1) / (n - 1).coerceAtLeast(1))
-                (0.5 + 0.38 * cos(angle + PI)) to
-                    (0.55 - 0.34 * sin(angle)).coerceIn(0.10, 0.92)
-            }
-            // A winding stone path between beds.
-            "room-garden" -> {
-                val t = if (n == 1) 0.5 else i.toDouble() / (n - 1)
-                (0.5 + 0.30 * sin(t * PI * 2.2)) to (0.14 + 0.76 * t)
-            }
-            // Arc around the fireplace at back centre.
-            "room-cabin" -> {
-                val t = if (n == 1) 0.5 else i.toDouble() / (n - 1)
-                val angle = PI * (1.08 - 0.84 * t)
-                (0.5 + 0.40 * cos(angle)) to (0.72 - 0.42 * sin(angle))
-            }
-            // Strict gallery grid.
-            "room-gallery" -> grid(3, 0.18, 0.82, 0.16, 0.24)
-            // Three benches: ideas / doing / review columns.
-            "room-workshop" -> {
-                val bench = i % 3
-                val row = i / 3
-                val rows = (n + 2) / 3
-                (0.20 + bench * 0.30) to
-                    (0.24 + row * step(0.20, 0.24, rows)).coerceAtMost(0.92)
-            }
-            // Ring around the fountain.
-            "room-courtyard" -> {
-                val angle = -PI / 2 + 2 * PI * i / n
-                (0.5 + 0.36 * cos(angle)) to (0.52 + 0.34 * sin(angle))
-            }
-            // Studio Corner and anything unknown: the classic grid.
             else -> grid(
                 when {
                     n <= 4 -> 2
@@ -390,14 +289,8 @@ object MainShapes {
         }.let { (x, z) -> x.coerceIn(0.04, 0.96) to z.coerceIn(0.04, 0.96) }
     }
 
-    /** True when a room shape hangs its objects on the back wall. */
-    fun roomOnWall(shapeId: String, index: Int, count: Int): Boolean =
-        when (shapeId) {
-            "room-library" -> index < 10
-            "room-gallery" -> roomPosition(shapeId, index, count).second <= 0.18
-            "room-loft" -> index < (count.coerceAtLeast(1) + 1) / 2
-            else -> false
-        }
+    /** Nothing hangs on a wall in the House: every place is a room. */
+    fun roomOnWall(shapeId: String, index: Int, count: Int): Boolean = false
 
     /**
      * Sections a page is missing, for the populate mechanism: a
@@ -427,4 +320,67 @@ object MainShapes {
             it.kind == SlotKind.SECTION || it.kind == SlotKind.ITEM ||
                 it.kind == SlotKind.GROUP || it.kind == SlotKind.SAVED_VIEW
         }
+}
+
+
+/**
+ * One place's room inside a dwelling, in the design's 250 x 190
+ * drawing units (round 3, `HOUSE_CELLS` in the prototype). The same
+ * table drives the drawing and the default spot of every placement,
+ * so a place sits exactly where the box is drawn.
+ */
+data class HouseCell(val x: Float, val y: Float, val w: Float, val h: Float) {
+    val cx: Float get() = x + w / 2f
+    val cy: Float get() = y + h / 2f
+}
+
+object HouseCells {
+    const val W = 250f
+    const val H = 190f
+
+    val byKind: Map<String, List<HouseCell>> = mapOf(
+        "cottage" to listOf(
+            HouseCell(40f, 84f, 74f, 42f), HouseCell(118f, 84f, 74f, 42f),
+            HouseCell(40f, 128f, 74f, 40f), HouseCell(118f, 128f, 74f, 40f)
+        ),
+        "building" to listOf(
+            HouseCell(40f, 44f, 74f, 32f), HouseCell(118f, 44f, 74f, 32f),
+            HouseCell(40f, 80f, 74f, 32f), HouseCell(118f, 80f, 74f, 32f),
+            HouseCell(40f, 116f, 74f, 32f), HouseCell(118f, 116f, 74f, 32f)
+        ),
+        "court" to listOf(
+            HouseCell(40f, 44f, 152f, 34f), HouseCell(40f, 82f, 44f, 50f),
+            HouseCell(148f, 82f, 44f, 50f), HouseCell(40f, 136f, 152f, 32f)
+        ),
+        "villa" to listOf(
+            HouseCell(40f, 84f, 74f, 44f), HouseCell(118f, 84f, 74f, 44f),
+            HouseCell(196f, 92f, 40f, 36f), HouseCell(40f, 132f, 74f, 36f),
+            HouseCell(118f, 132f, 74f, 36f)
+        ),
+        "tower" to listOf(
+            HouseCell(76f, 34f, 98f, 30f), HouseCell(76f, 68f, 98f, 30f),
+            HouseCell(76f, 102f, 98f, 30f), HouseCell(76f, 136f, 98f, 30f)
+        )
+    )
+
+    /** "cottage" | "building" | "court" | "villa" | "tower". */
+    fun kindOf(shapeId: String): String =
+        when (shapeId) {
+            "house-building" -> "building"
+            "house-court" -> "court"
+            "house-villa" -> "villa"
+            "house-tower" -> "tower"
+            else -> "cottage"
+        }
+
+    /** The cells of a shape; empty for a non-house shape. */
+    fun forShape(shapeId: String): List<HouseCell> =
+        if (shapeId.startsWith("house-")) {
+            byKind[kindOf(shapeId)] ?: emptyList()
+        } else {
+            emptyList()
+        }
+
+    /** How many places this dwelling shows; the rest wait below. */
+    fun capacity(shapeId: String): Int = forShape(shapeId).size
 }

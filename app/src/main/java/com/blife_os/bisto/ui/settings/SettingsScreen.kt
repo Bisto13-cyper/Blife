@@ -187,7 +187,25 @@ fun SettingsScreen(
         ) {
             PeopleSection(viewModel = viewModel)
         }
-        SettingsRoute.THEMES -> ThemesScreen(viewModel = viewModel, onBack = backToHub)
+        // Themes as the design draws it: identity cards, Customize, and the schedule he already
+        // had as Periods.
+        SettingsRoute.THEMES -> {
+            val themeSettings by viewModel.theme.collectAsStateWithLifecycle()
+            val previewing by viewModel.preview.collectAsStateWithLifecycle()
+            com.blife_os.bisto.ui.theme.ThemesIdentityScreen(
+                viewModel = viewModel,
+                onBack = backToHub,
+                periodsContent = {
+                    ThemeSettingsSection(
+                        settings = themeSettings,
+                        previewing = previewing,
+                        onUpdate = { block -> viewModel.updateTheme(block) },
+                        onPreview = { resolution -> viewModel.preview(resolution) },
+                        onClearPreview = { viewModel.clearPreview() }
+                    )
+                }
+            )
+        }
         SettingsRoute.FEATURES -> FeaturesScreen(viewModel = viewModel, onBack = backToHub)
         SettingsRoute.HISTORY -> SectionScreen(
             title = R.string.history_settings_title,
@@ -379,25 +397,6 @@ private fun SectionScreen(
                 .padding(horizontal = 16.dp)
                 .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp)
         ) { content() }
-    }
-}
-
-@Composable
-private fun ThemesScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
-    val themeSettings by viewModel.theme.collectAsStateWithLifecycle()
-    val previewing by viewModel.preview.collectAsStateWithLifecycle()
-    SectionScreen(
-        title = R.string.settings_hub_themes_title,
-        body = R.string.settings_hub_themes_body,
-        onBack = onBack
-    ) {
-        ThemeSettingsSection(
-            settings = themeSettings,
-            previewing = previewing,
-            onUpdate = { block -> viewModel.updateTheme(block) },
-            onPreview = { resolution -> viewModel.preview(resolution) },
-            onClearPreview = { viewModel.clearPreview() }
-        )
     }
 }
 

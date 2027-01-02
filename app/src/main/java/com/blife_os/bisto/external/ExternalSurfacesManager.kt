@@ -139,7 +139,11 @@ object ExternalSurfacesManager {
         if (roomIds.isNotEmpty()) {
             val workspaces = runCatching { db.mainDao().listWorkspaces() }
                 .getOrDefault(emptyList())
-            val room = workspaces.firstOrNull { it.mode == "ROOM" }
+            // The House replaced the Room: a page stored before the
+            // rename still says "ROOM", a page saved after says "HOUSE".
+            val room = workspaces.firstOrNull {
+                it.mode == "HOUSE" || it.mode == "ROOM"
+            }
                 ?: workspaces.firstOrNull()
             val count = room?.let {
                 runCatching { db.mainDao().listPlacements(it.id).size }

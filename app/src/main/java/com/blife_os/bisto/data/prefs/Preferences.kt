@@ -2335,7 +2335,7 @@ class Preferences(context: Context) {
         val next = com.blife_os.bisto.core.Looks.without(_looks.value, name)
         prefs.edit().putString(KEY_LOOKS, com.blife_os.bisto.core.Looks.encodeSaved(next)).apply()
         _looks.value = next
-        if (_look.value.name.equals(name, ignoreCase = true)) setLook(com.blife_os.bisto.core.Look.BLIFE)
+        if (_look.value.name.equals(name, ignoreCase = true)) setLook(com.blife_os.bisto.core.Look.DEFAULT)
     }
 
     fun updateTheme(block: (ThemeSettings) -> ThemeSettings) {
