@@ -10,20 +10,39 @@ import org.junit.Test
 class LookTest {
 
     @Test
-    fun `the original look is the app as it shipped and changes nothing`() {
+    fun `a fresh install opens on the identity default`() {
         assertTrue(Look.BLIFE.isBlife)
-        assertEquals(Look.BLIFE, Looks.decode(null))
-        assertEquals(Look.BLIFE, Looks.decode(""))
-        assertEquals(Look.BLIFE, Looks.decode("not json at all"))
+        // Nothing stored yet: the app opens on the identity, not on the
+        // look it shipped with before it (round 3).
+        assertEquals(Look.DEFAULT, Looks.decode(null))
+        assertEquals(Look.DEFAULT, Looks.decode(""))
+        assertEquals(Look.DEFAULT, Looks.decode("not json at all"))
+        assertEquals("Centaurus A", Look.DEFAULT.name)
+        // A stored look with no name is read as the original look, never
+        // as the identity: an unreadable file must not restyle the app.
         assertEquals(Look.BLIFE, Looks.decode("{\"name\":\"\"}"))
     }
 
     @Test
-    fun `there are five presets and each one is a whole look`() {
-        assertEquals(5, Looks.presets.size)
+    fun `there are nine presets, the identity first, each a whole look`() {
+        assertEquals(9, Looks.presets.size)
         assertEquals(Looks.presets.size, Looks.presets.map { it.name }.distinct().size)
-        assertEquals("Blife", Looks.presets.first().name)
+        assertEquals("Centaurus A", Looks.presets.first().name)
+        assertEquals(Look.DEFAULT, Looks.presets.first())
         assertNotEquals(Looks.presets[0].background, Looks.presets[1].background)
+        // The four identities lead; the looks that shipped before them stay.
+        assertTrue(
+            Looks.presets.map { it.name }.containsAll(
+                listOf("Cigar streak", "Hoag night", "Paper light", "Blife")
+            )
+        )
+        // Every preset carries all eight roles, not only the first four.
+        Looks.presets.forEach {
+            assertTrue(it.name, Looks.argb(it.paper) != null)
+            assertTrue(it.name, Looks.argb(it.outline) != null)
+            assertTrue(it.name, Looks.argb(it.muted) != null)
+            assertTrue(it.name, Looks.argb(it.success) != null)
+        }
     }
 
     @Test

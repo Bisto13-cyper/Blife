@@ -2,6 +2,7 @@ package com.blife_os.bisto.core.engines.main
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -13,18 +14,17 @@ import org.junit.Test
 class MainShapesTest {
 
     @Test
-    fun `thirty shapes ten per mode with prototype names`() {
-        assertEquals(30, MainShapes.ALL.size)
-        MainLayoutMode.values().forEach { mode ->
-            assertEquals(mode.name, 10, MainShapes.forMode(mode).size)
-        }
-        assertEquals(30, MainShapes.ALL.map { it.id }.toSet().size)
+    fun `twenty five shapes five houses ten orbit ten dashboard`() {
+        assertEquals(25, MainShapes.ALL.size)
+        assertEquals(5, MainShapes.forMode(MainLayoutMode.HOUSE).size)
+        assertEquals(10, MainShapes.forMode(MainLayoutMode.ORBIT).size)
+        assertEquals(10, MainShapes.forMode(MainLayoutMode.DASHBOARD).size)
+        assertEquals(25, MainShapes.ALL.map { it.id }.toSet().size)
         val names = MainShapes.ALL.map { it.nameEn }
         listOf(
-            "Studio Corner", "L-Shape Room", "Loft Two-Level",
-            "Library Walls", "Office Desk-Centric", "Garden Room",
-            "Night Cabin", "Gallery Minimal", "Workshop Benches",
-            "Courtyard Ring", "Solar System", "Priority Rings",
+            "Gable cottage", "Stacked building", "Courtyard house",
+            "Long villa", "Narrow tower",
+            "Solar System", "Priority Rings",
             "Constellation", "Atom", "Clock Orbit", "Spiral Galaxy",
             "Clusters", "Carousel Orbit", "Gravity Wells",
             "Timeline Orbit", "Bento Grid", "Today Focus",
@@ -39,6 +39,18 @@ class MainShapesTest {
     }
 
     @Test
+    fun `the old room mode reads back as the house`() {
+        // Pages stored before the House still say ROOM; the decode must
+        // keep their mode instead of falling back to a dashboard.
+        assertEquals(MainLayoutMode.HOUSE, MainLayoutMode.fromStored("ROOM"))
+        assertEquals(MainLayoutMode.HOUSE, MainLayoutMode.fromStored("house"))
+        assertEquals(MainLayoutMode.ORBIT, MainLayoutMode.fromStored("ORBIT"))
+        assertNull(MainLayoutMode.fromStored(null))
+        assertNull(MainLayoutMode.fromStored(""))
+        assertNull(MainLayoutMode.fromStored("ROOMY"))
+    }
+
+    @Test
     fun `applying a shape sets mode and stores id, placements untouched`() {
         val page = MainWorkspace(
             id = "p1", name = "Home", mode = MainLayoutMode.DASHBOARD
@@ -49,9 +61,11 @@ class MainShapesTest {
         assertEquals("orbit-atom", applied.config[MainSettings.SHAPE])
         assertEquals(orbit, MainShapes.resolve(applied))
 
-        val room = MainShapes.applyTo(page, MainShapes.byId("room-library")!!)
-        assertEquals(MainLayoutMode.ROOM, room.mode)
-        assertEquals("LIBRARY", room.config[MainSettings.ROOM_SHELL])
+        val house = MainShapes.applyTo(page, MainShapes.byId("house-villa")!!)
+        assertEquals(MainLayoutMode.HOUSE, house.mode)
+        assertEquals("house-villa", house.config[MainSettings.SHAPE])
+        // A dwelling draws its own shell, so no Room shell is written.
+        assertNull(house.config[MainSettings.ROOM_SHELL])
     }
 
     @Test
@@ -65,13 +79,20 @@ class MainShapesTest {
         // No stored shape: mode default, still that mode.
         val bare = page.copy(config = emptyMap())
         assertEquals("orbit-solar", MainShapes.resolve(bare).id)
-        val room = bare.copy(mode = MainLayoutMode.ROOM)
-        assertEquals("room-studio", MainShapes.resolve(room).id)
+        val house = bare.copy(mode = MainLayoutMode.HOUSE)
+        assertEquals("house-cottage", MainShapes.resolve(house).id)
+        // A page carrying a shape id that no longer exists (an old Room
+        // page) lands on the first dwelling, never on a dashboard.
+        val old = bare.copy(
+            mode = MainLayoutMode.HOUSE,
+            config = mapOf(MainSettings.SHAPE to "room-library")
+        )
+        assertEquals("house-cottage", MainShapes.resolve(old).id)
     }
 
     @Test
-    fun `room positions stay inside the room for every shape`() {
-        MainShapes.forMode(MainLayoutMode.ROOM).forEach { shape ->
+    fun `house positions stay inside the drawing for every dwelling`() {
+        MainShapes.forMode(MainLayoutMode.HOUSE).forEach { shape ->
             listOf(1, 3, 8, 14, 25).forEach { count ->
                 repeat(count) { index ->
                     val (x, z) = MainShapes.roomPosition(shape.id, index, count)
@@ -83,35 +104,37 @@ class MainShapesTest {
     }
 
     @Test
-    fun `populated room page has no stacked objects`() {
-        // 25 = shape-populated page (22 sections + clock/quick/
-        // empty). Fixed row spacing used to hit the z cap and
-        // stack objects exactly behind each other (0.70.1 audit).
-        MainShapes.forMode(MainLayoutMode.ROOM).forEach { shape ->
-            val spots = (0 until 25).map {
-                MainShapes.roomPosition(shape.id, it, 25)
+    fun `a place sits in its own room up to the dwelling capacity`() {
+        MainShapes.forMode(MainLayoutMode.HOUSE).forEach { shape ->
+            val cells = HouseCells.capacity(shape.id)
+            assertTrue(shape.id, cells >= 4)
+            val spots = (0 until cells).map {
+                MainShapes.roomPosition(shape.id, it, cells)
             }
-            assertEquals(shape.id, 25, spots.toSet().size)
+            // One place per room, no two on the same spot.
+            assertEquals(shape.id, cells, spots.toSet().size)
+            // And the spots are the cell centres the drawing uses.
+            spots.forEachIndexed { index, spot ->
+                val cell = HouseCells.forShape(shape.id)[index]
+                assertEquals(cell.cx / HouseCells.W, spot.first.toFloat(), 0.0001f)
+                assertEquals(cell.cy / HouseCells.H, spot.second.toFloat(), 0.0001f)
+            }
         }
     }
 
     @Test
-    fun `room shapes organize differently`() {
-        fun spots(id: String) = (0 until 8).map {
-            MainShapes.roomPosition(id, it, 8)
+    fun `house dwellings organize differently`() {
+        fun spots(id: String) = (0 until 4).map {
+            MainShapes.roomPosition(id, it, 4)
         }
-        val studio = spots("room-studio")
+        val cottage = spots("house-cottage")
         listOf(
-            "room-lshape", "room-loft", "room-library", "room-office",
-            "room-garden", "room-cabin", "room-gallery",
-            "room-workshop", "room-courtyard"
+            "house-building", "house-court", "house-villa", "house-tower"
         ).forEach { id ->
-            assertTrue(id, spots(id) != studio)
+            assertTrue(id, spots(id) != cottage)
         }
-        // Library hangs on the wall; courtyard rings the centre.
-        assertTrue(MainShapes.roomOnWall("room-library", 0, 8))
-        val ring = spots("room-courtyard")
-        assertTrue(ring.any { it.first < 0.3 } && ring.any { it.first > 0.7 })
+        // Nothing hangs on a wall in a house.
+        assertFalse(MainShapes.roomOnWall("house-cottage", 0, 4))
     }
 
     private fun layout(vararg placements: MainPlacement) = MainLayout(
